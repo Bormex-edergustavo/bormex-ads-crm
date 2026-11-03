@@ -1308,8 +1308,40 @@ function renderActiveView(view = getActiveView()) {
     renderSpendTable();
     return;
   }
-  if (view === "settings") fillRules();
+  if (view === "settings") { fillRules(); loadAdsFaqAdmin(); }
 }
+
+let adsFaqAdminState = null;
+let adsFaqAdminLoading = false;
+async function loadAdsFaqAdmin(force = false) {
+  if (accessRole !== "ads" || adsFaqAdminLoading || (adsFaqAdminState && !force)) return;
+  const status = document.getElementById("adsFaqStatus");
+  if (!serverAvailable || !status) return;
+  adsFaqAdminLoading = true;
+  try {
+    adsFaqAdminState = await api("/api/whatsapp/faq");
+    const enabled = adsFaqAdminState.config.enabled;
+    status.textContent = enabled ? "Activo: solo inicia con un mensaje nuevo que traiga una referencia de anuncio confirmada." : "Pausado: no inicia menús ni envía respuestas automáticas.";
+    const button = document.getElementById("adsFaqToggle");
+    button.textContent = enabled ? "Pausar menú automático" : "Activar menú automático";
+    button.disabled = false;
+    document.getElementById("adsFaqPreview").innerHTML = adsFaqAdminState.questions.map(q =>
+      `<details style="padding:10px 0;border-top:1px solid var(--border)"><summary>${escapeHtml(q[0])}. ${escapeHtml(q[2])}</summary><p>${escapeHtml(q[3])}</p></details>`
+    ).join("");
+  } catch (error) { status.textContent = error.message || "No se pudo consultar el menú."; }
+  finally { adsFaqAdminLoading = false; }
+}
+
+document.getElementById("adsFaqRefresh").addEventListener("click", () => loadAdsFaqAdmin(true));
+document.getElementById("adsFaqToggle").addEventListener("click", async (event) => {
+  if (!adsFaqAdminState || adsFaqAdminLoading) return;
+  event.target.disabled = true;
+  try {
+    await api("/api/whatsapp/faq", { method: "POST", body: JSON.stringify({ enabled: !adsFaqAdminState.config.enabled }) });
+    await loadAdsFaqAdmin(true);
+    toast("Estado del menú actualizado");
+  } catch (error) { toast(error.message || "No se pudo cambiar el menú"); event.target.disabled = false; }
+});
 
 function render() {
   applyRoleAccess();

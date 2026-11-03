@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261029-delivery-status-2" />
+    <link rel="stylesheet" href="styles.css?v=20261103-ads-faq-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -410,6 +410,15 @@
         </section>
 
         <section class="view" id="settingsView">
+          <section class="panel" id="adsFaqPanel" style="margin-bottom:20px">
+            <div class="panel-header">
+              <div><h2>Preguntas automáticas de WhatsApp</h2><p>Menú de 30 dudas para quienes escriben desde un anuncio. Se detiene al pedir un asesor o al responder desde el CRM.</p></div>
+              <button class="secondary-button" id="adsFaqRefresh" type="button">Actualizar</button>
+            </div>
+            <p id="adsFaqStatus" role="status">Abre esta sección con conexión al CRM para consultar el menú.</p>
+            <button class="primary-button" id="adsFaqToggle" type="button" disabled>Consultar estado</button>
+            <div id="adsFaqPreview" style="margin-top:16px"></div>
+          </section>
           <div class="content-grid">
             <section class="panel">
               <div class="panel-header">
@@ -470,7 +479,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="app.js?v=20261029-delivery-status-2"></script>
+    <script src="app.js?v=20261103-ads-faq-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

@@ -64,6 +64,230 @@ const CONVERSATION_SEARCH_LIMIT = 100;
 
 type Collection = keyof typeof tableMap;
 
+declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
+
+const ADS_FAQ_SETTING = "whatsappAdsFaq";
+const ADS_FAQ_PREFIX = "bormex:faq:v1:";
+const ADS_FAQ_CATEGORIES = [
+  { id: "precios", title: "Precios y paquetes", description: "Costos, mínimos y diseños incluidos" },
+  { id: "personalizar", title: "Personalizar souvenirs", description: "Tu idea, materiales, tamaño y colores" },
+  { id: "diseno", title: "Diseño y empaque", description: "Previas, cambios, empaques y exhibidores" },
+  { id: "pagos", title: "Pedidos y pagos", description: "Anticipo, saldo, formas de pago y factura" },
+  { id: "envios", title: "Tiempos y envíos", description: "Fechas, paqueterías, rastreo y seguro" },
+];
+const ADS_FAQ_QUESTIONS = [
+  ["01", "precios", "¿Cuánto cuestan?", "Dinos qué producto quieres y cuántas piezas necesitas. Te compartimos el paquete que te corresponde y el total antes de comenzar."],
+  ["02", "precios", "Pedido mínimo", "Nuestros paquetes de souvenirs empiezan desde 50 piezas. Te confirmamos las opciones del producto que elijas."],
+  ["03", "precios", "Precio de mayoreo", "¡Sí! Manejamos mayoreo a partir de 100 piezas. Te mostramos las opciones para tu negocio."],
+  ["04", "precios", "Diseños por paquete", "Puedes tener variedad. En los paquetes estándar de llaveros 3D, 50 piezas pueden incluir hasta 3 diseños y 100 piezas hasta 4. Te confirmamos lo incluido al cotizar."],
+  ["05", "personalizar", "Mi negocio o destino", "¡Sí! Podemos adaptar tu negocio, un lugar representativo o una figura. Mándanos tu idea y revisamos cómo convertirla en souvenir."],
+  ["06", "personalizar", "No tengo diseño listo", "No necesitas tenerlo listo. Puedes enviarnos una idea o imágenes de referencia y te ayudamos con la adaptación."],
+  ["07", "personalizar", "¿Qué debo mandar?", "Mándanos fotos claras, tu logotipo si quieres incluirlo y los textos que llevará. Así podemos entender lo que buscas."],
+  ["08", "personalizar", "Tamaño de llaveros 3D", "Los llaveros 3D del paquete estándar se realizan a 4 centímetros de altura. Si buscas otra medida, la revisamos y cotizamos por separado."],
+  ["09", "personalizar", "Material de llaveros 3D", "Son de PLA, un plástico rígido que trabajamos mediante impresión 3D."],
+  ["10", "personalizar", "Colores del llavero 3D", "Nuestros llaveros 3D estándar llevan hasta 4 colores sólidos. Te ayudamos a adaptar tu idea para que se vea clara."],
+  ["11", "diseno", "Ver antes de fabricar", "¡Sí! Te enviamos una vista previa del diseño para que la revises y apruebes antes de comenzar la producción."],
+  ["12", "diseno", "Cambios en el diseño", "Revisa la propuesta y dinos qué quieres ajustar antes de aprobarla. Si ya comenzó la producción, primero tenemos que revisar qué cambios son posibles."],
+  ["13", "diseno", "Muestra física", "Normalmente trabajamos con vistas previas digitales de tu pedido. Una muestra física requiere confirmar disponibilidad, costo y tiempo con un asesor."],
+  ["14", "diseno", "¿Incluye empaque?", "Los llaveros 3D incluyen su empaque individual y su placa personalizada. Definimos contigo qué texto llevarán."],
+  ["15", "diseno", "Empaques diferentes", "Normalmente trabajamos un diseño general de empaque por paquete. Si quieres varios empaques distintos, lo revisamos desde la cotización."],
+  ["16", "diseno", "¿Qué es un exhibidor?", "Es la base donde acomodas tus souvenirs para mostrarlos en tu negocio. Tenemos opciones planas y de mesa."],
+  ["17", "diseno", "¿Incluye exhibidor?", "Depende del paquete. Antes de confirmar te explicamos qué exhibidor corresponde y cuánto cuesta."],
+  ["18", "pagos", "¿Cómo hago mi pedido?", "Elegimos el producto, la cantidad y los diseños. Preparamos tu nota y, al confirmar el anticipo, comenzamos a trabajar en tus propuestas."],
+  ["19", "pagos", "Anticipo para empezar", "Trabajamos con un 50% de anticipo para comenzar tu pedido."],
+  ["20", "pagos", "¿Cuándo pago el resto?", "Cuando tu pedido esté terminado, antes de enviarlo. En ese momento liquidas el saldo pendiente y el costo de la guía."],
+  ["21", "pagos", "Formas de pago", "Puedes hacer transferencia o depósito. Si prefieres pagar con tarjeta, solicita a un asesor un enlace de pago para tu pedido."],
+  ["22", "pagos", "Enviar comprobante", "Envíanos tu comprobante para identificar el pago y actualizar tu nota."],
+  ["23", "pagos", "¿Pueden facturar?", "Sí. Avísanos desde el principio y comparte tus datos fiscales. Te confirmamos el total con IVA antes de pagar."],
+  ["24", "envios", "¿Cuánto tarda?", "La fecha depende del diseño y de nuestra agenda de producción. Un asesor te confirma la fecha de tu pedido; el tiempo de traslado se calcula por separado."],
+  ["25", "envios", "¿Incluye envío?", "El envío se paga aparte. Te compartimos las opciones de guía para que conozcas el costo."],
+  ["26", "envios", "Costo del envío", "Mándanos tu código postal y los datos de entrega. Con eso te cotizamos las opciones disponibles para tu pedido."],
+  ["27", "envios", "¿Qué paquetería usan?", "Cotizamos opciones como DHL y FedEx, según la cobertura de tu destino. Te mostramos las alternativas disponibles."],
+  ["28", "envios", "Rastrear mi pedido", "Te compartimos tu número de rastreo para que puedas consultar el recorrido con la paquetería."],
+  ["29", "envios", "Seguro de envío", "Puedes solicitarlo. Antes de comprar la guía te explicamos el costo y las condiciones de cobertura."],
+  ["30", "confianza", "Referencias de Bormex", "Puedes pedirnos referencias y ejemplos de trabajos realizados. Llevamos tu pedido con nota, aprobación del diseño, fotos finales y número de rastreo."],
+];
+
+async function readAdsFaqConfig() {
+  const params = new URLSearchParams({ select: "value", key: "eq." + ADS_FAQ_SETTING, limit: "1" });
+  const response = await supabaseFetch("/rest/v1/bormex_settings?" + params);
+  const rows = await response.json();
+  if (!response.ok) throw new HttpError(503, "No se pudo consultar el menú automático");
+  return rows[0]?.value || { enabled: false };
+}
+
+async function adsFaqAdmin(req: Request) {
+  if (req.method === "POST") {
+    const input = await readJson(req);
+    if (typeof input.enabled !== "boolean") throw new HttpError(400, "Indica si el menú debe estar activo");
+    const previous = await readAdsFaqConfig();
+    if (input.enabled && (dualhookRuntimeEnabled() || !whatsappSendAccessToken() ||
+      !Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || !Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") ||
+      !(Deno.env.get("WHATSAPP_SEND_APP_SECRET") || Deno.env.get("WHATSAPP_MEDIA_APP_SECRET")))) {
+      throw new HttpError(503, "Hace falta la conexión oficial y la firma de WhatsApp");
+    }
+    await setSetting(ADS_FAQ_SETTING, {
+      enabled: input.enabled, version: 1,
+      activatedAt: input.enabled && !previous.enabled ? new Date().toISOString() : previous.activatedAt || null,
+      updatedAt: new Date().toISOString(),
+      phoneNumberId: Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "",
+      wabaId: Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "",
+    });
+  }
+  return json({ config: await readAdsFaqConfig(), categories: ADS_FAQ_CATEGORIES, questions: ADS_FAQ_QUESTIONS,
+    preview: buildAdsFaqReply("home", "") });
+}
+
+function buildAdsFaqReply(selection: string, to: string): any {
+  const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
+  const human = { id: ADS_FAQ_PREFIX + "human", title: "Hablar con un asesor" };
+  if (selection === "human") return { ...base, type: "text",
+    text: { preview_url: false, body: "De acuerdo. Dejamos tu consulta para un asesor de Bormex. Puedes escribir aquí lo que necesitas." } };
+  if (selection === "home") return { ...base, type: "interactive", interactive: {
+    type: "list", body: { text: "¡Hola! 👋 Somos Bormex. ¿Qué te gustaría saber de nuestros souvenirs?\nElige un tema. También puedes escribir tu consulta o pedir un asesor." },
+    action: { button: "Ver dudas", sections: [{ title: "¿En qué te ayudamos?", rows: [
+      ...ADS_FAQ_CATEGORIES.map(c => ({ id: ADS_FAQ_PREFIX + "cat:" + c.id, title: c.title, description: c.description })),
+      { id: ADS_FAQ_PREFIX + "q:30", title: "Referencias de Bormex" }, human,
+    ] }] },
+  } };
+  if (selection.startsWith("cat:")) {
+    const category = ADS_FAQ_CATEGORIES.find(c => c.id === selection.slice(4));
+    if (!category) return null;
+    return { ...base, type: "interactive", interactive: {
+      type: "list", body: { text: category.title + "\nSelecciona tu duda para recibir la respuesta." },
+      action: { button: "Elegir pregunta", sections: [{ title: category.title, rows: [
+        ...ADS_FAQ_QUESTIONS.filter(q => q[1] === category.id).map(q => ({ id: ADS_FAQ_PREFIX + "q:" + q[0], title: q[2] })),
+        { id: ADS_FAQ_PREFIX + "home", title: "Volver al menú" }, human,
+      ] }] },
+    } };
+  }
+  const question = ADS_FAQ_QUESTIONS.find(q => "q:" + q[0] === selection);
+  if (!question) return null;
+  return { ...base, type: "interactive", interactive: {
+    type: "button", body: { text: question[2] + "\n\n" + question[3] },
+    action: { buttons: [
+      { type: "reply", reply: { id: ADS_FAQ_PREFIX + "home", title: "Otra pregunta" } },
+      { type: "reply", reply: { id: human.id, title: human.title } },
+    ] },
+  } };
+}
+
+function adsFaqReplyIds(body: any): string[] {
+  if (body?.interactive?.type === "list") return body.interactive.action.sections.flatMap((s: any) => s.rows.map((r: any) => r.id));
+  if (body?.interactive?.type === "button") return body.interactive.action.buttons.map((b: any) => b.reply.id);
+  return [];
+}
+
+function normalizeWhatsAppEventPhone(value: unknown) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (/^521\d{10}$/.test(digits)) return "52" + digits.slice(3);
+  return /^\d{11,15}$/.test(digits) ? digits : normalizePhone(value);
+}
+
+function extractAdsFaqInputs(payload: any): any[] {
+  const result: any[] = [];
+  const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  const wabaId = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID");
+  if (!phoneId || !wabaId || payload.object !== "whatsapp_business_account") return result;
+  for (const entry of payload.entry || []) {
+    if (String(entry.id) !== wabaId) continue;
+    for (const change of entry.changes || []) {
+      if (change.field !== "messages" || String(change.value?.metadata?.phone_number_id) !== phoneId) continue;
+      for (const message of change.value?.messages || []) {
+        const from = String(message.from || "");
+        // Preserve international numbers; only strip Mexico's historic mobile 1.
+        const phone = /^521\d{10}$/.test(from) ? "52" + from.slice(3) : from;
+        const seconds = Number(message.timestamp);
+        if (!/^\d{11,15}$/.test(phone) || !String(message.id || "") ||
+          !Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(new Date(seconds * 1000).getTime()) ||
+          isWhatsAppEcho(message, "messages", phone, normalizePhone(Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "")) ||
+          ["reaction", "status", "system", "unsupported"].includes(String(message.type))) continue;
+        const referral = message.referral || {};
+        const adId = String(referral.source_id || "");
+        const sourceIsAd = referral.source_type === "ad" && /^\d{14,20}$/.test(adId) && adId !== phone && adId !== from;
+        const replyId = String(message.interactive?.list_reply?.id || message.interactive?.button_reply?.id || "");
+        const text = String(message.text?.body || "").trim().toLocaleLowerCase("es");
+        const selection = replyId.startsWith(ADS_FAQ_PREFIX) ? replyId.slice(ADS_FAQ_PREFIX.length)
+          : /^(men[uú]|dudas|preguntas)$/.test(text) ? "home"
+          : /^(asesor|persona|humano|hablar con (?:un )?asesor)$/.test(text) ? "human" : "";
+        result.push({
+          id: String(message.id), conversationId: "whatsapp_" + phone, phone,
+          at: new Date(seconds * 1000).toISOString(), sourceIsAd, adId: sourceIsAd ? adId : "",
+          clickId: sourceIsAd ? String(referral.ctwa_clid || "") : "",
+          replyId, contextId: String(message.context?.id || ""), selection,
+          kind: sourceIsAd ? "welcome" : selection ? (selection === "human" ? "human" : "reply") : "free_text",
+          phoneNumberId: phoneId, wabaId,
+        });
+      }
+    }
+  }
+  return result.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+}
+
+async function faqRpc(name: string, body: any) {
+  const response = await supabaseFetch("/rest/v1/rpc/" + name, { method: "POST", body: JSON.stringify(body) });
+  const value = await response.json();
+  if (!response.ok) throw new HttpError(503, "No se pudo guardar el estado del menú automático");
+  return value;
+}
+
+async function pauseAdsFaq(conversationId: string) {
+  if (!conversationId.startsWith("whatsapp_")) return;
+  await faqRpc("bormex_pause_ads_faq", { p_conversation_id: conversationId });
+}
+
+async function handleAdsFaqWebhook(body: any, verified: boolean) {
+  if (!verified || dualhookRuntimeEnabled()) return { skipped: "unverified_or_unsupported" };
+  const inputs = extractAdsFaqInputs(body);
+  if (!inputs.length) return { skipped: "no_customer_messages" };
+  const config = await readAdsFaqConfig();
+  if (!config.enabled) return { skipped: "disabled" };
+  const results: any[] = [];
+  for (const input of inputs) {
+    const selection = input.kind === "welcome" ? "home" : input.selection;
+    const outgoing = selection ? buildAdsFaqReply(selection, input.phone) : null;
+    if (selection && !outgoing) continue;
+    const claim = await faqRpc("bormex_claim_ads_faq", { p_event: input, p_payload: outgoing });
+    if (!claim.claimed) { results.push({ status: "skipped", reason: claim.reason }); continue; }
+    let sentId = "";
+    let sendAttempted = false;
+    try {
+      const permit = await faqRpc("bormex_authorize_ads_faq", { p_event_id: input.id });
+      if (!permit.allowed) { results.push({ status: "skipped", reason: "paused" }); continue; }
+      const token = whatsappSendAccessToken();
+      sendAttempted = true;
+      // One attempt only. An uncertain response is never automatically retried.
+      const response = await postWhatsAppMessage(input.phoneNumberId, token, outgoing, AbortSignal.timeout(10000));
+      const provider = await response.json();
+      if (!response.ok) {
+        await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: "failed", p_message_id: null, p_reply_ids: [] });
+        results.push({ status: "failed", code: Number(provider.error?.code) || 0 });
+        continue;
+      }
+      sentId = String(provider.messages?.[0]?.id || "");
+      if (!sentId) throw new Error("Unconfirmed FAQ send");
+      const now = new Date().toISOString();
+      const textBody = outgoing.interactive?.body?.text || outgoing.text?.body || "";
+      const record = {
+        id: sentId, conversationId: input.conversationId, channel: "whatsapp", direction: "outbound",
+        from: channelSenderId("whatsapp"), to: input.phone, text: textBody, at: now, status: "sent", attachments: [],
+        automation: { type: "ads_faq", version: 1, eventId: input.id },
+        ...(outgoing.interactive ? { interactive: outgoing.interactive } : {}),
+      };
+      // Preserve the customer's unread state; an automatic answer is not a human read.
+      await upsertItems("messages", [record]);
+      await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: "sent", p_message_id: sentId, p_reply_ids: adsFaqReplyIds(outgoing) });
+      results.push({ status: "sent", messageId: sentId });
+    } catch {
+      try { await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: sendAttempted ? "uncertain" : "cancelled", p_message_id: sentId || null, p_reply_ids: [] }); } catch { /* The durable reservation still prevents replay. */ }
+      console.error("ads_faq_dispatch_attention", JSON.stringify({ eventId: input.id, providerAccepted: Boolean(sentId) }));
+      results.push({ status: "attention_required", providerAccepted: Boolean(sentId) });
+    }
+  }
+  return { results };
+}
+
+
 Deno.serve(async (req) => {
   try {
     if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }));
@@ -177,6 +401,11 @@ Deno.serve(async (req) => {
       const limit = clampInteger(url.searchParams.get("limit"), 1, CONVERSATION_MESSAGE_LIMIT, CONVERSATION_MESSAGE_LIMIT);
       const before = normalizeSyncCursor(url.searchParams.get("before"));
       return json(await readConversationMessages(conversationId, { limit, before }));
+    }
+
+    if (pathname === "/api/whatsapp/faq" && ["GET", "POST"].includes(req.method)) {
+      if (accessRole !== "ads") return text("Acceso no permitido para este usuario", 403);
+      return await adsFaqAdmin(req);
     }
 
     if (pathname === "/api/messages" && req.method === "POST") {
@@ -371,15 +600,22 @@ Deno.serve(async (req) => {
       await verifyMetaSignature(req, rawBody);
       const body = rawBody ? JSON.parse(rawBody) : {};
       const payload = extractWhatsAppEvents(body);
-      const receipts = await verifyWhatsAppReceiptSignature(req, rawBody) ? extractWhatsAppReceipts(body) : [];
+      const whatsappSignatureVerified = await verifyWhatsAppReceiptSignature(req, rawBody);
+      const receipts = whatsappSignatureVerified ? extractWhatsAppReceipts(body) : [];
       await upsertItems("leads", payload.leads);
       await upsertItems("conversations", payload.conversations);
       await upsertItems("messages", payload.messages);
       await storeWhatsAppMessages(receipts, true);
+      let adsFaq: any = { skipped: "not_processed" };
+      const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified).catch(() => {
+        console.error("ads_faq_webhook_attention"); return { attentionRequired: true };
+      });
+      if (typeof EdgeRuntime !== "undefined") { EdgeRuntime.waitUntil(faqWork); adsFaq = { queued: true }; }
+      else adsFaq = await faqWork;
       const metaCapi = await sendWhatsAppLeadsToMetaCapi(body);
       await rememberWebhookEvent("whatsapp", body, { ...payload, receipts, metaCapi });
       await setSetting("lastWebhookAt", new Date().toISOString());
-      return json({ ok: true, leads: payload.leads.length, messages: payload.messages.length, receipts: receipts.length, metaCapi });
+      return json({ ok: true, leads: payload.leads.length, messages: payload.messages.length, receipts: receipts.length, metaCapi, adsFaq });
     }
 
     if (pathname === "/webhooks/meta" && req.method === "GET") {
@@ -1358,7 +1594,10 @@ async function sendCrmMessage(body: any) {
   if (!channel || !conversationId || !to || (!textBody && !media.url && !media.id)) throw new Error("Faltan datos para enviar el mensaje");
 
   let providerMessageId: string = crypto.randomUUID();
-  if (channel === "whatsapp") providerMessageId = await sendWhatsAppMessage(to, textBody, media);
+  if (channel === "whatsapp") {
+    await pauseAdsFaq(conversationId);
+    providerMessageId = await sendWhatsAppMessage(to, textBody, media);
+  }
   else if (channel === "messenger") providerMessageId = await sendMessengerMessage(to, textBody, media);
   else if (channel === "instagram") providerMessageId = await sendInstagramMessage(to, textBody, media);
   else throw new Error(`Canal no soportado: ${channel}`);
@@ -1503,7 +1742,7 @@ function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: s
       };
 }
 
-async function postWhatsAppMessage(phoneNumberId: string, token: string, body: Record<string, unknown>) {
+async function postWhatsAppMessage(phoneNumberId: string, token: string, body: Record<string, unknown>, signal?: AbortSignal) {
   const endpoint = await whatsappSendEndpoint(phoneNumberId, "messages", token);
   // The phone may have several Messaging Accounts. Select our configured
   // business explicitly instead of letting Meta infer one from the token.
@@ -1513,6 +1752,7 @@ async function postWhatsAppMessage(phoneNumberId: string, token: string, body: R
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({ ...body, ...(messagingAccountId ? { messaging_account_id: messagingAccountId } : {}) }),
+    ...(signal ? { signal } : {}),
     redirect: "error",
   });
 }
@@ -2462,8 +2702,8 @@ function extractWhatsAppEvents(payload: any) {
         });
       }
       for (const message of getWhatsAppMessageItems(value)) {
-        const fromPhone = normalizePhone(message.from || message.sender?.wa_id || message.sender?.id || "");
-        const toPhone = normalizePhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
+        const fromPhone = normalizeWhatsAppEventPhone(message.from || message.sender?.wa_id || message.sender?.id || "");
+        const toPhone = normalizeWhatsAppEventPhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
         const phone = isEcho ? toPhone || fromPhone : fromPhone || toPhone;
         if (!phone) continue;

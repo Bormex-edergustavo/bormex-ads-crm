@@ -11,10 +11,32 @@ function harness(overrides={}) {
   const env={PANEL_PASSWORD:'test-password',SUPABASE_URL:'https://storage.test',SUPABASE_SERVICE_ROLE_KEY:'test-service',MESSENGER_PAGE_ACCESS_TOKEN:'page-token',MESSENGER_PAGE_ID:'page123',INSTAGRAM_ACCOUNT_ID:'ig123',INSTAGRAM_ACCESS_TOKEN:'ig-token',WHATSAPP_SEND_ACCESS_TOKEN:'wa-send',WHATSAPP_PHONE_NUMBER_ID:'wa123',...overrides};
   const tables=Object.fromEntries(["conversations","messages","settings","sales","leads","spend","ads"].map(name=>[`bormex_${name}`,new Map()]));
   for(const channel of ['whatsapp','messenger','instagram'])tables.bormex_conversations.set(`${channel}_contact`,{id:`${channel}_contact`,channel,contactId:'contact',phone:'521234567890',name:'Prueba',tags:['keep'],unread:3,lastAt:'2026-10-27T12:00:00Z'});
+  const faqSessions=new Map(),faqDispatches=new Map();
   const calls=[];const errorLogs=[];const storedObjects=new Map();let handler,bucket=false,sequence=0;
   const response=(x,status=200,headers={})=>new Response(JSON.stringify(x),{status,headers:{'content-type':'application/json',...headers}});
   const fetch=async(input,options={})=>{
     const url=new URL(input);const method=options.method||'GET';calls.push({url:String(url),method,options});
+    if(url.hostname==='storage.test'&&url.pathname.startsWith('/rest/v1/rpc/bormex_')&&url.pathname.includes('ads_faq')){
+      const p=JSON.parse(options.body),name=url.pathname.split('/').at(-1);
+      const pause=cid=>{const s=faqSessions.get(cid);if(s)s.status='human';for(const d of faqDispatches.values())if(d.conversationId===cid&&d.status==='reserved')d.status='cancelled';};
+      if(name==='bormex_pause_ads_faq'){pause(p.p_conversation_id);return response({ok:true});}
+      if(name==='bormex_claim_ads_faq'){
+        const e=p.p_event,cfg=tables.bormex_settings.get('whatsappAdsFaq')||{},skip=reason=>response({claimed:false,reason});
+        if(!cfg.enabled)return skip('disabled');
+        if(e.phoneNumberId!==cfg.phoneNumberId||e.wabaId!==cfg.wabaId)return skip('wrong_account');
+        const stamp=Date.parse(e.at);if(stamp<Date.parse(cfg.activatedAt)||stamp<Date.now()-300000||stamp>Date.now()+60000)return skip('stale_event');
+        if(e.kind==='welcome'){if(!e.sourceIsAd)return skip('not_an_ad');if(faqSessions.has(e.conversationId))return skip('already_started');faqSessions.set(e.conversationId,{status:'active',lastAt:e.at});}
+        const session=faqSessions.get(e.conversationId);if(!session||session.status!=='active')return skip('no_active_ad_session');
+        if(e.at<session.lastAt)return skip('out_of_order');
+        if(faqDispatches.has(e.id))return skip('duplicate');
+        if(e.replyId&&![...faqDispatches.values()].some(d=>d.conversationId===e.conversationId&&d.status==='sent'&&d.providerId===e.contextId&&d.replyIds.includes(e.replyId)))return skip('unknown_reply_context');
+        if(e.kind==='free_text'){pause(e.conversationId);return skip('human_question');}
+        faqDispatches.set(e.id,{conversationId:e.conversationId,status:'reserved',kind:e.kind,replyIds:[],payload:p.p_payload});session.lastAt=e.at;if(e.kind==='human')session.status='human';return response({claimed:true});
+      }
+      if(name==='bormex_authorize_ads_faq'){const d=faqDispatches.get(p.p_event_id);return response({allowed:Boolean(d&&d.status==='reserved'&&(faqSessions.get(d.conversationId)?.status==='active'||d.kind==='human'))});}
+      if(name==='bormex_finish_ads_faq'){const d=faqDispatches.get(p.p_event_id);if(d){d.status=p.p_status;d.providerId=p.p_message_id;d.replyIds=p.p_reply_ids;if(['failed','uncertain'].includes(p.p_status))pause(d.conversationId);}return response({ok:true});}
+      throw Error('Unknown FAQ RPC');
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_store_whatsapp_messages'){
       const payload=JSON.parse(options.body);assert(Array.isArray(payload.p_messages));
       // SQL merge/race behavior is covered separately against Postgres.
@@ -70,7 +92,7 @@ function harness(overrides={}) {
   const upload=async(channel,type='image/png',name='foto.png',size=10)=>{
     const f=new FormData();f.set('channel',channel);f.set('conversationId',`${channel}_contact`);f.set('file',new File([new Uint8Array(size)],name,{type}));return request('/api/media/upload','POST',f);
   };
-  return{c,env,tables,calls,request,upload,storedObjects,errorLogs};
+  return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches};
 }
 await test('Protected upload, media and inbox reject unauthenticated requests',async()=>{
   const h=harness();for(const [path,method]of [['/api/media/upload','POST'],['/api/media/message/id/0/photo.jpg','GET'],['/api/meta/inbox/sync','POST']])assert.equal((await h.request(path,method,undefined,false)).status,401);
@@ -279,6 +301,121 @@ await test('Signed delivery callbacks persist receipts without creating conversa
   const rpc=h.calls.find(x=>x.url.endsWith('/rpc/bormex_store_whatsapp_messages'));assert(rpc);const sent=JSON.parse(rpc.options.body);assert.equal(sent.p_receipts,true);assert.equal(sent.p_messages[0].id,'message-from-api');assert.equal(sent.p_messages[0].status,'read');
   assert.equal(h.tables.bormex_conversations.size,3);assert.equal(h.tables.bormex_messages.size,0);assert.equal(h.tables.bormex_leads.size,0);assert(!h.calls.some(x=>x.url.includes('graph.facebook.com')));
 });
+
+
+function faqHarness(overrides={}) {
+  const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:'363434497629717',WHATSAPP_SEND_APP_SECRET:'faq-secret',...overrides});
+  h.tables.bormex_settings.set('whatsappAdsFaq',{enabled:true,activatedAt:new Date(Date.now()-60000).toISOString(),phoneNumberId:'wa123',wabaId:'363434497629717'});
+  h.faqPhone='525512345678';h.faqCid='whatsapp_'+h.faqPhone;
+  h.faqPayload=(message={},field='messages')=>({object:'whatsapp_business_account',entry:[{id:'363434497629717',changes:[{field,value:{metadata:{phone_number_id:'wa123',display_phone_number:'522211738150'},messages:[{id:'faq-in-1',from:h.faqPhone,timestamp:String(Math.floor(Date.now()/1000)),type:'text',text:{body:'Quiero información'},referral:{source_type:'ad',source_id:'120123456789001',ctwa_clid:'real-click'},...message}]}}]}]});
+  h.faqPost=async(payload,signed=true)=>{
+    const raw=JSON.stringify(payload),signature='sha256='+Buffer.from(await webcrypto.subtle.sign('HMAC',await webcrypto.subtle.importKey('raw',new TextEncoder().encode('faq-secret'),{name:'HMAC',hash:'SHA-256'},false,['sign']),new TextEncoder().encode(raw))).toString('hex');
+    return h.request('/webhooks/whatsapp','POST',payload,false,signed?{'x-hub-signature-256':signature}:{});
+  };
+  h.faqSends=()=>h.calls.filter(c=>new URL(c.url).hostname==='graph.facebook.com'&&new URL(c.url).pathname.endsWith('/messages')&&c.method==='POST');
+  return h;
+}
+await test('FAQ: all 30 answers and every menu meet WhatsApp interactive limits',()=>{
+  const h=faqHarness(),home=h.c.buildAdsFaqReply('home',h.faqPhone);
+  const categories=home.interactive.action.sections[0].rows.filter(r=>r.id.includes('cat:'));
+  const bodies=[home,...categories.map(r=>h.c.buildAdsFaqReply(r.id.replace('bormex:faq:v1:',''),h.faqPhone))];
+  const questionIds=bodies.flatMap(b=>h.c.adsFaqReplyIds(b)).filter(x=>/:q:\d{2}$/.test(x));
+  assert.equal(new Set(questionIds).size,30);
+  for(const id of new Set(questionIds))bodies.push(h.c.buildAdsFaqReply(id.replace('bormex:faq:v1:',''),h.faqPhone));
+  for(const body of bodies){
+    assert(body.interactive.body.text.length<=1024);
+    if(body.interactive.type==='list'){
+      assert(body.interactive.action.button.length<=20);
+      const rows=body.interactive.action.sections.flatMap(s=>s.rows);assert(rows.length<=10);
+      for(const row of rows){assert(row.title.length<=24,row.title);assert((row.description||'').length<=72);}
+    }else for(const b of body.interactive.action.buttons)assert(b.reply.title.length<=20);
+  }
+  assert.equal(h.c.buildAdsFaqReply('q:99',h.faqPhone),null);
+});
+await test('FAQ: verified fresh ad receives one native menu and preserves unread attention',async()=>{
+  const h=faqHarness();const r=await h.faqPost(h.faqPayload());assert.equal(r.status,200,await r.clone().text());
+  assert.equal(h.faqSends().length,1);const body=JSON.parse(h.faqSends()[0].options.body);
+  assert.equal(body.type,'interactive');assert.equal(body.interactive.type,'list');assert.equal(body.to,h.faqPhone);
+  assert.equal(h.tables.bormex_conversations.get(h.faqCid).unread,1);
+  const sent=[...h.tables.bormex_messages.values()].find(m=>m.direction==='outbound');
+  assert.equal(sent.automation.type,'ads_faq');assert.equal(sent.interactive.type,'list');
+});
+await test('FAQ: unsigned, organic, post and saved ad labels never start the menu',async()=>{
+  for(const mode of ['unsigned','organic','post','saved']){
+    const h=faqHarness();if(mode==='saved')h.tables.bormex_conversations.set(h.faqCid,{id:h.faqCid,channel:'whatsapp',phone:h.faqPhone,adId:'120123456789001',tags:['Anuncio']});
+    const changes=mode==='organic'||mode==='saved'?{referral:undefined,text:{body:'Vi su anuncio en Facebook'}}:mode==='post'?{referral:{source_type:'post',source_id:'120123456789001'}}:{};
+    await h.faqPost(h.faqPayload(changes),mode!=='unsigned');assert.equal(h.faqSends().length,0,mode);
+  }
+});
+await test('FAQ: wrong WABA/phone, echoes, history and old timestamps cannot trigger sends',async()=>{
+  for(const mode of ['waba','phone','echo','history','old','bad-ad','future']){
+    const h=faqHarness(),payload=h.faqPayload();
+    if(mode==='waba')payload.entry[0].id='personal-account';
+    if(mode==='phone')payload.entry[0].changes[0].value.metadata.phone_number_id='another-phone';
+    if(mode==='echo')payload.entry[0].changes[0].value.messages[0].from_me=true;
+    if(mode==='history')payload.entry[0].changes[0].field='history';
+    if(mode==='old')payload.entry[0].changes[0].value.messages[0].timestamp=String(Math.floor(Date.now()/1000)-86400);
+    if(mode==='future')payload.entry[0].changes[0].value.messages[0].timestamp=String(Math.floor(Date.now()/1000)+3600);
+    if(mode==='bad-ad')payload.entry[0].changes[0].value.messages[0].referral.source_id=h.faqPhone;
+    await h.faqPost(payload);assert.equal(h.faqSends().length,0,mode);
+  }
+});
+await test('FAQ: duplicate callbacks and a repeated ad entry do not repeat the welcome',async()=>{
+  const h=faqHarness();await Promise.all([h.faqPost(h.faqPayload()),h.faqPost(h.faqPayload())]);
+  await h.faqPost(h.faqPayload({id:'second-ad-entry'}));
+  assert.equal(h.faqSends().length,1);
+});
+await test('FAQ: a real category selection and question return the correct short answer',async()=>{
+  const h=faqHarness();await h.faqPost(h.faqPayload());
+  const welcome=[...h.faqDispatches.values()][0];
+  await h.faqPost(h.faqPayload({id:'category',referral:undefined,type:'interactive',text:undefined,context:{id:welcome.providerId},interactive:{list_reply:{id:'bormex:faq:v1:cat:pagos',title:'Pedidos y pagos'}}}));
+  const category=h.faqDispatches.get('category');assert(category);
+  await h.faqPost(h.faqPayload({id:'question',referral:undefined,type:'interactive',text:undefined,context:{id:category.providerId},interactive:{list_reply:{id:'bormex:faq:v1:q:19',title:'Anticipo para empezar'}}}));
+  assert.equal(h.faqSends().length,3);
+  const answer=JSON.parse(h.faqSends().at(-1).options.body);assert.match(answer.interactive.body.text,/50%/);assert.equal(answer.interactive.action.buttons.length,2);
+  await h.faqPost(h.faqPayload({id:'question',referral:undefined,type:'interactive',text:undefined,context:{id:category.providerId},interactive:{list_reply:{id:'bormex:faq:v1:q:19'}}}));assert.equal(h.faqSends().length,3);
+});
+await test('FAQ: another chat, unissued answer and forged context are not accepted',async()=>{
+  const h=faqHarness();await h.faqPost(h.faqPayload());const welcome=[...h.faqDispatches.values()][0];
+  for(const [n,context,id,from]of [['fake','not-issued','bormex:faq:v1:q:19',h.faqPhone],['unissued',welcome.providerId,'bormex:faq:v1:q:19',h.faqPhone],['other',welcome.providerId,'bormex:faq:v1:cat:pagos','525599999999']]){
+    await h.faqPost(h.faqPayload({id:n,from,referral:undefined,type:'interactive',text:undefined,context:{id:context},interactive:{list_reply:{id}}}));
+  }assert.equal(h.faqSends().length,1);
+});
+await test('FAQ: human handoff acknowledges once and stops further automatic replies',async()=>{
+  const h=faqHarness();await h.faqPost(h.faqPayload());const welcome=[...h.faqDispatches.values()][0];
+  await h.faqPost(h.faqPayload({id:'handoff',referral:undefined,type:'interactive',text:undefined,context:{id:welcome.providerId},interactive:{list_reply:{id:'bormex:faq:v1:human'}}}));
+  assert.equal(h.faqSends().length,2);assert.equal(h.faqSessions.get(h.faqCid).status,'human');
+  await h.faqPost(h.faqPayload({id:'after-human',referral:undefined,text:{body:'menu'}}));assert.equal(h.faqSends().length,2);
+});
+await test('FAQ: a typed question hands over without producing an unrelated answer',async()=>{
+  const h=faqHarness();await h.faqPost(h.faqPayload());
+  await h.faqPost(h.faqPayload({id:'real-question',referral:undefined,text:{body:'Quiero cotizar 300 llaveros de mi restaurante'}}));
+  assert.equal(h.faqSends().length,1);assert.equal(h.faqSessions.get(h.faqCid).status,'human');
+});
+await test('FAQ: a manual CRM reply pauses the menu before sending',async()=>{
+  const h=faqHarness();await h.faqPost(h.faqPayload());
+  const r=await h.request('/api/messages','POST',{channel:'whatsapp',conversationId:h.faqCid,to:h.faqPhone,text:'Con gusto revisamos tu pedido'});assert.equal(r.status,200,await r.clone().text());
+  assert.equal(h.faqSessions.get(h.faqCid).status,'human');
+  const sendIndex=h.calls.findIndex(c=>c.url.includes('graph.facebook.com')&&c.options.body?.includes('Con gusto revisamos'));
+  assert(h.calls.slice(0,sendIndex).some(c=>c.url.endsWith('/rpc/bormex_pause_ads_faq')));
+});
+await test('FAQ: Meta denial or uncertain acceptance stays reserved and is not retried',async()=>{
+  for(const flags of [{TEST_SEND_DENIED:true},{TEST_SEND_EMPTY:true}]){
+    const h=faqHarness(flags);await h.faqPost(h.faqPayload());await h.faqPost(h.faqPayload());
+    assert.equal(h.faqSends().length,1);const d=[...h.faqDispatches.values()][0];assert(['failed','uncertain'].includes(d.status));assert.equal(h.faqSessions.get(h.faqCid).status,'human');
+  }
+});
+await test('FAQ: disabled menu never sends and the admin endpoint requires the ads role',async()=>{
+  const h=faqHarness();h.tables.bormex_settings.get('whatsappAdsFaq').enabled=false;
+  await h.faqPost(h.faqPayload());assert.equal(h.faqSends().length,0);
+  assert.equal((await h.request('/api/whatsapp/faq','GET',undefined,false)).status,401);
+  assert(!h.c.isPathAllowed('/api/whatsapp/faq','POST','sales'));
+  const preview=await h.request('/api/whatsapp/faq');assert.equal(preview.status,200);assert.equal((await preview.json()).questions.length,30);
+  assert.equal((await h.request('/api/whatsapp/faq','POST',{enabled:'yes'})).status,400);
+});
+
+
+await test('FAQ: WhatsApp international country codes stay intact in the inbox and menu',()=>{const h=faqHarness();const payload=h.faqPayload({from:'14155552671'});assert.equal(h.c.extractAdsFaqInputs(payload)[0].phone,'14155552671');assert.equal(h.c.extractWhatsAppEvents(payload).messages[0].conversationId,'whatsapp_14155552671');});
 
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');
 if(checks.some(c=>!c.pass))process.exitCode=1;
