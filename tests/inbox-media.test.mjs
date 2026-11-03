@@ -19,7 +19,21 @@ function harness(overrides={}) {
     if(url.hostname==='storage.test'&&url.pathname.startsWith('/rest/v1/rpc/bormex_')&&url.pathname.includes('ads_faq')){
       const p=JSON.parse(options.body),name=url.pathname.split('/').at(-1);
       const pause=cid=>{const s=faqSessions.get(cid);if(s)s.status='human';for(const d of faqDispatches.values())if(d.conversationId===cid&&d.status==='reserved')d.status='cancelled';};
+      if(name==='bormex_save_ads_faq_content'){
+        const before=tables.bormex_settings.get('whatsappAdsFaqContent'),revision=before?.revision||0;
+        if(p.p_expected_revision!==revision)return response({conflict:true,currentRevision:revision});
+        if(before)tables.bormex_settings.set('whatsappAdsFaqContent:previous',structuredClone(before));
+        tables.bormex_settings.set('whatsappAdsFaqContent',{...p.p_content,revision:revision+1,updatedAt:new Date().toISOString(),schemaVersion:1});
+        return response({conflict:false,revision:revision+1});
+      }
       if(name==='bormex_pause_ads_faq'){pause(p.p_conversation_id);return response({ok:true});}
+      if(name==='bormex_claim_ads_faq_media'){
+        const parent=faqDispatches.get(p.p_parent_id),media=parent?.payload.faqMedia?.[p.p_index],cfg=tables.bormex_settings.get('whatsappAdsFaq');
+        const id=p.p_parent_id+':media:'+p.p_index;
+        if(!cfg?.enabled||parent?.status!=='sent'||faqSessions.get(parent.conversationId)?.status!=='active'||!media||faqDispatches.has(id))return response({claimed:false});
+        faqDispatches.set(id,{conversationId:parent.conversationId,status:'reserved',kind:'media',payload:media,replyIds:[]});
+        return response({claimed:true,eventId:id,media});
+      }
       if(name==='bormex_claim_ads_faq'){
         const e=p.p_event,cfg=tables.bormex_settings.get('whatsappAdsFaq')||{},skip=reason=>response({claimed:false,reason});
         if(!cfg.enabled)return skip('disabled');
@@ -33,7 +47,7 @@ function harness(overrides={}) {
         if(e.kind==='free_text'){pause(e.conversationId);return skip('human_question');}
         faqDispatches.set(e.id,{conversationId:e.conversationId,status:'reserved',kind:e.kind,replyIds:[],payload:p.p_payload});session.lastAt=e.at;if(e.kind==='human')session.status='human';return response({claimed:true});
       }
-      if(name==='bormex_authorize_ads_faq'){const d=faqDispatches.get(p.p_event_id);return response({allowed:Boolean(d&&d.status==='reserved'&&(faqSessions.get(d.conversationId)?.status==='active'||d.kind==='human'))});}
+      if(name==='bormex_authorize_ads_faq'){const d=faqDispatches.get(p.p_event_id);return response({allowed:Boolean(tables.bormex_settings.get('whatsappAdsFaq')?.enabled&&d&&d.status==='reserved'&&(faqSessions.get(d.conversationId)?.status==='active'||d.kind==='human'))});}
       if(name==='bormex_finish_ads_faq'){const d=faqDispatches.get(p.p_event_id);if(d){d.status=p.p_status;d.providerId=p.p_message_id;d.replyIds=p.p_reply_ids;if(['failed','uncertain'].includes(p.p_status))pause(d.conversationId);}return response({ok:true});}
       throw Error('Unknown FAQ RPC');
     }
@@ -417,5 +431,151 @@ await test('FAQ: disabled menu never sends and the admin endpoint requires the a
 
 await test('FAQ: WhatsApp international country codes stay intact in the inbox and menu',()=>{const h=faqHarness();const payload=h.faqPayload({from:'14155552671'});assert.equal(h.c.extractAdsFaqInputs(payload)[0].phone,'14155552671');assert.equal(h.c.extractWhatsAppEvents(payload).messages[0].conversationId,'whatsapp_14155552671');});
 
+
+await test('FAQ editor: saves sections, questions and messages without changing ad-only activation',async()=>{
+  const h=faqHarness(),before=structuredClone(h.tables.bormex_settings.get('whatsappAdsFaq'));
+  const initial=await(await h.request('/api/whatsapp/faq')).json(),draft=initial.content;
+  assert.equal(draft.questions.length,30);assert.equal(draft.categories.length,6);assert.equal(draft.revision,0);
+  draft.messages.welcome='Bienvenido al menú editado';
+  draft.categories.reverse();draft.categories[0].title='Ayuda y referencias';
+  draft.questions[0].answer='Respuesta modificada desde el CRM';
+  draft.questions[0].categoryId=draft.categories[0].id;
+  draft.categories.push({id:'extras',title:'Más información',description:'Una sección nueva',enabled:true});
+  draft.questions.push({id:'nueva',categoryId:'extras',title:'Pregunta nueva',question:'¿Cómo funciona este cambio?',answer:'Esta respuesta se guardó en el CRM.',description:'Descripción nueva',enabled:true});
+  const r=await h.request('/api/whatsapp/faq','POST',{content:draft,expectedRevision:0});
+  assert.equal(r.status,200,await r.clone().text());const saved=await r.json();
+  assert.equal(saved.content.revision,1);assert.equal(saved.content.messages.welcome,draft.messages.welcome);assert.equal(saved.content.questions[0].answer,draft.questions[0].answer);
+  assert.equal(saved.content.questions.at(-1).id,'nueva');assert.equal(saved.content.categories[0].id,'confianza');
+  assert.deepEqual(h.tables.bormex_settings.get('whatsappAdsFaq'),before);assert.equal(h.faqSends().length,0);
+  const read=await(await h.request('/api/whatsapp/faq')).json();assert.deepEqual(read.content,saved.content);
+});
+await test('FAQ editor: a stale save returns 409 and preserves the current menu and backup',async()=>{
+  const h=faqHarness(),content=h.c.defaultAdsFaqContent();
+  assert.equal((await h.request('/api/whatsapp/faq','POST',{content,expectedRevision:0})).status,200);
+  content.messages.welcome='Versión dos';
+  assert.equal((await h.request('/api/whatsapp/faq','POST',{content,expectedRevision:1})).status,200);
+  content.messages.welcome='No debe sobrescribir';
+  assert.equal((await h.request('/api/whatsapp/faq','POST',{content,expectedRevision:1})).status,409);
+  const read=await(await h.request('/api/whatsapp/faq')).json();
+  assert.equal(read.content.messages.welcome,'Versión dos');assert.equal(read.content.revision,2);
+  assert.notEqual(read.previousContent.messages.welcome,'Versión dos');assert.equal(read.previousContent.revision,1);
+});
+await test('FAQ editor: invalid labels, answers, IDs and orphan questions are rejected before persistence',async()=>{
+  for(const mutate of [
+    c=>c.categories.push({...c.categories[0]}),c=>c.questions.push({...c.questions[0]}),
+    c=>c.questions[0].categoryId='missing',c=>c.questions[0].answer='',
+    c=>c.questions[0].answer='a'.repeat(901),c=>c.categories[0].title='a'.repeat(25),
+    c=>c.messages.rootButton='a'.repeat(21),c=>c.questions[0].id='bad:id',
+    c=>c.questions[0].enabled='false',c=>c.categories[0].enabled='yes',
+  ]){
+    const h=faqHarness(),content=h.c.defaultAdsFaqContent();mutate(content);
+    assert.equal((await h.request('/api/whatsapp/faq','POST',{content,expectedRevision:0})).status,400);
+    assert(!h.calls.some(c=>c.url.endsWith('/rpc/bormex_save_ads_faq_content')));
+  }
+});
+await test('FAQ editor: large menus paginate within ten rows and retain all enabled content',()=>{
+  const h=faqHarness(),content=h.c.defaultAdsFaqContent();
+  content.categories=Array.from({length:20},(_,i)=>({id:'c'+i,title:'Sección '+i,description:'',enabled:true}));
+  content.questions=Array.from({length:150},(_,i)=>({id:'q'+i,categoryId:i<120?'c0':'c'+(1+(i%19)),title:'Pregunta '+i,question:'Pregunta '+i,answer:'Respuesta '+i,description:'',enabled:true}));
+  const valid=h.c.normalizeAdsFaqContent(content),pending=['home'],seen=new Set(),questionIds=new Set(),categories=new Set();
+  while(pending.length){
+    const action=pending.shift();if(seen.has(action))continue;seen.add(action);
+    const body=h.c.buildAdsFaqReply(action,'525512345678',valid);assert(body);assert(body.interactive.body.text.length<=1024);
+    if(body.interactive.type!=='list')continue;
+    const rows=body.interactive.action.sections.flatMap(s=>s.rows);assert(rows.length<=10,action);
+    for(const row of rows){assert(row.title.length<=24);const next=row.id.replace('bormex:faq:v1:','');if(next.startsWith('q:'))questionIds.add(next);else if(next.startsWith('cat:')){categories.add(next.split(':')[1]);pending.push(next);}else if(next.startsWith('home:'))pending.push(next);}
+  }
+  assert.equal(questionIds.size,150);assert.equal(categories.size,20);
+});
+await test('FAQ editor: future automatic replies use persisted edits and keep stable question IDs',async()=>{
+  const h=faqHarness(),content=h.c.defaultAdsFaqContent();content.messages.welcome='Bienvenida guardada';content.questions.find(q=>q.id==='19').answer='Anticipo actualizado para este ejemplo local';
+  h.tables.bormex_settings.set('whatsappAdsFaqContent',{...content,revision:1});
+  await h.faqPost(h.faqPayload());assert.equal(JSON.parse(h.faqSends()[0].options.body).interactive.body.text,'Bienvenida guardada');
+  const welcome=[...h.faqDispatches.values()][0];
+  await h.faqPost(h.faqPayload({id:'editor-category',referral:undefined,type:'interactive',text:undefined,context:{id:welcome.providerId},interactive:{list_reply:{id:'bormex:faq:v1:cat:pagos'}}}));
+  const category=h.faqDispatches.get('editor-category');
+  await h.faqPost(h.faqPayload({id:'editor-answer',referral:undefined,type:'interactive',text:undefined,context:{id:category.providerId},interactive:{list_reply:{id:'bormex:faq:v1:q:19'}}}));
+  assert.match(JSON.parse(h.faqSends().at(-1).options.body).interactive.body.text,/Anticipo actualizado/);
+});
+await test('FAQ editor: hidden sections disappear and deleted old options lead to the refreshed menu',async()=>{
+  const h=faqHarness(),content=h.c.defaultAdsFaqContent();
+  content.categories.find(c=>c.id==='envios').enabled=false;
+  const home=h.c.buildAdsFaqReply('home',h.faqPhone,content);
+  assert(!h.c.adsFaqReplyIds(home).includes('bormex:faq:v1:cat:envios'));
+  assert.equal(h.c.buildAdsFaqReply('q:24',h.faqPhone,content),null);
+  await h.faqPost(h.faqPayload());const welcome=[...h.faqDispatches.values()][0];
+  await h.faqPost(h.faqPayload({id:'old-cat',referral:undefined,type:'interactive',text:undefined,context:{id:welcome.providerId},interactive:{list_reply:{id:'bormex:faq:v1:cat:pagos'}}}));
+  const category=h.faqDispatches.get('old-cat');content.questions=content.questions.filter(q=>q.id!=='19');
+  h.tables.bormex_settings.set('whatsappAdsFaqContent',{...content,revision:1});
+  await h.faqPost(h.faqPayload({id:'old-question',referral:undefined,type:'interactive',text:undefined,context:{id:category.providerId},interactive:{list_reply:{id:'bormex:faq:v1:q:19'}}}));
+  assert.equal(JSON.parse(h.faqSends().at(-1).options.body).interactive.body.text,content.messages.updatedMenu);
+});
+
+
+async function faqUpload(h,qid='19',mime='image/png',size=20) {
+  const form=new FormData();form.set('questionId',qid);form.set('file',new File([new Uint8Array(size)],mime.startsWith('video')?'ejemplo.mp4':'ejemplo.png',{type:mime}));
+  const r=await h.request('/api/whatsapp/faq/media','POST',form);assert.equal(r.status,200,await r.clone().text());return r.json();
+}
+async function faqChoose(h) {
+  await h.faqPost(h.faqPayload());
+  const welcome=h.faqDispatches.get('faq-in-1');
+  await h.faqPost(h.faqPayload({id:'category',referral:undefined,type:'interactive',text:undefined,context:{id:welcome.providerId},interactive:{list_reply:{id:'bormex:faq:v1:cat:pagos'}}}));
+  const payload=h.faqPayload({id:'question',referral:undefined,type:'interactive',text:undefined,context:{id:h.faqDispatches.get('category').providerId},interactive:{list_reply:{id:'bormex:faq:v1:q:19'}}});
+  await h.faqPost(payload);return payload;
+}
+await test('FAQ media: uploads stay private and do not send or call Meta; only owner role can access',async()=>{
+  const h=faqHarness(),m=await faqUpload(h);
+  assert.equal(m.purpose,'ads_faq');assert.equal(m.questionId,'19');
+  assert(!h.calls.some(c=>c.url.includes('graph.facebook.com')));
+  const file=await h.request('/api/whatsapp/faq/media/file/'+encodeURIComponent(m.storagePath));
+  assert.equal(file.status,200);assert.equal((await file.arrayBuffer()).byteLength,20);
+  for(const path of ['/api/whatsapp/faq/media','/api/whatsapp/faq/media/session','/api/whatsapp/faq/media/file/'+encodeURIComponent(m.storagePath)]){
+    assert(!h.c.isPathAllowed(path,path.includes('/file/')?'GET':'POST','sales'));
+    assert.equal((await h.request(path,'GET',undefined,false)).status,401);
+  }
+});
+await test('FAQ media: only files owned by that question persist and server metadata defeats tampering',async()=>{
+  const h=faqHarness(),m=await faqUpload(h),c=h.c.defaultAdsFaqContent(),q=c.questions.find(q=>q.id==='19');
+  q.media=[{...m,type:'document',filename:'forged',size:1,caption:'Mira este ejemplo'}];
+  let r=await h.request('/api/whatsapp/faq','POST',{content:c,expectedRevision:0});assert.equal(r.status,200,await r.clone().text());
+  const saved=(await r.json()).content.questions.find(q=>q.id==='19').media[0];assert.equal(saved.type,'image');assert.equal(saved.filename,m.filename);assert.equal(saved.size,m.size);
+  c.questions.find(q=>q.id==='20').media=[m];r=await h.request('/api/whatsapp/faq','POST',{content:c,expectedRevision:1});assert.equal(r.status,400);
+  q.media=Array(11).fill(m);assert.equal((await h.request('/api/whatsapp/faq','POST',{content:c,expectedRevision:1})).status,400);
+  const form=new FormData();form.set('questionId','19');form.set('file',new File(['x'],'x.pdf',{type:'application/pdf'}));assert.equal((await h.request('/api/whatsapp/faq/media','POST',form)).status,400);
+});
+await test('FAQ media: chunk upload keeps bytes and cannot be accessed through generic chat routes',async()=>{
+  const h=faqHarness(),size=1024*1024+7,session=await(await h.request('/api/whatsapp/faq/media/session','POST',{questionId:'19',filename:'full.mp4',mimeType:'video/mp4',size})).json();
+  assert.equal((await h.request('/api/media/upload/finish','POST',{uploadId:session.uploadId})).status,403);
+  for(let i=0;i<2;i++){const f=new FormData();f.set('uploadId',session.uploadId);f.set('index',String(i));f.set('file',new File([new Uint8Array(i?7:1024*1024).fill(i+1)],'part'));assert.equal((await h.request('/api/whatsapp/faq/media/part','POST',f)).status,200);}
+  const r=await h.request('/api/whatsapp/faq/media/finish','POST',{uploadId:session.uploadId});assert.equal(r.status,200,await r.clone().text());const m=await r.json();
+  const again=await(await h.request('/api/whatsapp/faq/media/finish','POST',{uploadId:session.uploadId})).json();assert.equal(m.storagePath,again.storagePath);assert.equal(m.questionId,'19');
+  const bytes=new Uint8Array(await h.storedObjects.get('bormex-crm-media/'+m.storagePath).arrayBuffer());assert.equal(bytes.length,size);assert.equal(bytes.at(-1),2);
+  assert(!h.calls.some(c=>c.url.includes('graph.facebook.com')));
+});
+await test('FAQ media: answer precedes ordered attachments, provider payload is clean and duplicates send nothing',async()=>{
+  const h=faqHarness(),c=h.c.defaultAdsFaqContent(),image=await faqUpload(h),video=await faqUpload(h,'19','video/mp4');
+  c.questions.find(q=>q.id==='19').media=[{...video,caption:'Primero video'},{...image,caption:'Después foto'}];
+  assert.equal((await h.request('/api/whatsapp/faq','POST',{content:c,expectedRevision:0})).status,200);
+  const payload=await faqChoose(h),sent=h.faqSends().map(c=>JSON.parse(c.options.body));
+  assert.deepEqual(sent.map(s=>s.type),['interactive','interactive','interactive','video','image']);assert(!sent[2].faqMedia);
+  assert.equal(sent[3].video.caption,'Primero video');assert.equal(sent[4].image.caption,'Después foto');assert(sent[3].video.link.startsWith('https://storage.test/'));
+  assert.equal([...h.tables.bormex_messages.values()].filter(m=>m.automation?.type==='ads_faq_media').length,2);
+  await h.faqPost(payload);assert.equal(h.faqSends().length,5);
+});
+await test('FAQ media: global pause, human pause and uncertain send stop remaining attachments without retry',async()=>{
+  for(const mode of ['global','human','uncertain']){
+    const h=faqHarness(),m=await faqUpload(h),parent={conversationId:h.faqCid,status:'sent',kind:'reply',payload:{faqMedia:[m,m]},replyIds:[]};
+    h.faqDispatches.set('parent',parent);h.faqSessions.set(h.faqCid,{status:mode==='human'?'human':'active'});
+    if(mode==='global')h.tables.bormex_settings.get('whatsappAdsFaq').enabled=false;
+    if(mode==='uncertain')h.env.TEST_SEND_EMPTY=true;
+    await h.c.sendAdsFaqAttachments({id:'parent',phone:h.faqPhone,conversationId:h.faqCid,phoneNumberId:'wa123'},'wa-send',[]);
+    assert.equal(h.faqSends().length,mode==='uncertain'?1:0);
+    await h.c.sendAdsFaqAttachments({id:'parent',phone:h.faqPhone,conversationId:h.faqCid,phoneNumberId:'wa123'},'wa-send',[]);
+    assert.equal(h.faqSends().length,mode==='uncertain'?1:0);
+  }
+});
+
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');
 if(checks.some(c=>!c.pass))process.exitCode=1;
+
+export { faqHarness };

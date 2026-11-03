@@ -2150,6 +2150,71 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .reply-feedback { font-size: 13px; color: #54656f; padding: 8px 12px; background: #fff; border-radius: 8px; overflow-wrap: anywhere; }
 #crmView .reply-feedback.is-error { color: #8b1d28; background: #fff0f1; border: 1px solid #ecc5cb; }
 
+
+.faq-editor-toolbar,.faq-inline-actions,.faq-section-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.faq-editor-toolbar{margin-top:20px;position:sticky;top:88px;z-index:3;padding:12px 0;background:var(--surface-strong)}
+.faq-editor-status{font-size:13px;color:var(--muted);line-height:1.5}
+.faq-editor-fields{border:0;margin:0;padding:0;min-width:0}
+.faq-general{margin:16px 0;padding:14px;border:1px solid var(--border);border-radius:10px}
+.faq-general summary{cursor:pointer;font-weight:700}
+.faq-general-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.faq-editor-layout{display:grid;grid-template-columns:190px minmax(240px,1fr) 275px;gap:18px;align-items:start}
+.faq-section-heading{justify-content:space-between;margin:0 0 14px}
+.faq-section-heading h3{margin:0;font-size:16px}
+.faq-sections{display:grid;gap:8px;min-width:0}
+.faq-section-item{display:grid;gap:5px;text-align:left;border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface);color:var(--text);overflow-wrap:anywhere}
+.faq-section-item.is-selected{border-color:var(--primary);background:var(--primary-soft)}
+.faq-section-item small,.faq-field small{color:var(--muted);font-size:11px;font-weight:400}
+.faq-section-editor{min-width:0}
+.faq-field{display:grid;gap:6px;margin-bottom:13px;font-size:13px;font-weight:700;min-width:0}
+.faq-field input,.faq-field select,.faq-field textarea{box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--surface-strong);color:var(--text);font-weight:400;line-height:1.45}
+.faq-field textarea{resize:vertical}
+.faq-checkbox{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600}
+.faq-checkbox input{width:16px;height:16px}
+.faq-inline-actions{margin-bottom:22px}
+.faq-inline-actions button{font-size:11px;padding:8px;min-height:34px}
+.faq-question-card{padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);margin-bottom:16px}
+.faq-question-card .faq-inline-actions{margin-bottom:0}
+.faq-client-panel{min-width:0;position:sticky;top:160px;background:#edf5f0;border:1px solid #cfdfd5;border-radius:14px;padding:14px;color:#183c2b}
+.faq-client-panel h3{margin:0 0 8px;font-size:15px}
+.faq-client-panel>p{font-size:12px;line-height:1.4;margin:0 0 14px;color:#486453}
+.faq-chat-bubble{white-space:pre-wrap;overflow-wrap:anywhere;background:#dcf8d9;padding:13px;border-radius:12px;font-size:13px;line-height:1.55;box-shadow:0 1px 3px #0001}
+.faq-preview-label{text-align:center;font-size:13px;font-weight:700;margin:12px 0 6px}
+.faq-preview-options{display:grid;gap:5px;margin-top:8px}
+.faq-preview-option{display:grid;gap:4px;width:100%;text-align:left;overflow-wrap:anywhere;border:1px solid #d5e3d9;border-radius:8px;background:#fff;padding:10px;color:#1c5033;font-size:12px}
+.faq-preview-option small{font-size:11px;color:#57705f}
+.faq-empty{font-size:13px;color:var(--muted);line-height:1.6}
+@media(max-width:1250px){.faq-editor-layout{grid-template-columns:180px minmax(0,1fr)}.faq-client-panel{grid-column:2;position:static}}
+@media(max-width:760px){.faq-editor-layout,.faq-general-grid{grid-template-columns:1fr}.faq-client-panel{grid-column:auto}.faq-sections{grid-template-columns:repeat(2,minmax(0,1fr))}.faq-sections .faq-section-heading{grid-column:1/-1}.faq-editor-toolbar{position:static}.faq-editor-toolbar button{font-size:12px;padding:10px}.faq-question-card{padding:12px}}
+.faq-media-section{margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px}
+.faq-media-section>p{font-size:12px;color:var(--muted)}
+.faq-media-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.faq-media-card{min-width:0;padding:8px;background:var(--surface-strong);border-radius:9px;overflow-wrap:anywhere}
+.faq-media-card img,.faq-media-card video{display:block;width:100%;max-height:220px;object-fit:contain;border-radius:6px;background:#f1f5f2;margin-bottom:7px}
+.faq-media-card>small{display:block;font-size:11px;margin-bottom:8px}
+.faq-media-card>p{white-space:pre-wrap;font-size:12px}
+.faq-editor-layout{grid-template-columns:260px minmax(240px,1fr) 275px}
+.faq-sections{display:block;position:sticky;top:85px;max-height:75vh;overflow:auto;padding:2px 10px 14px 2px}
+.faq-tree-hint{font-size:12px;color:var(--muted);margin:8px 0}
+.faq-tree-node{width:100%;text-align:left;border:1px solid #ccd9d1;background:#fff;border-radius:10px;padding:10px;cursor:pointer;min-height:44px;overflow-wrap:anywhere}
+.faq-tree-node strong,.faq-tree-node small,.faq-tree-answer{display:block}
+.faq-tree-node small{font-size:11px;color:#53665c;margin-top:4px}
+.faq-tree-answer{font-size:11px;color:#53665c;line-height:1.4;margin-top:7px;border-top:1px solid #e4ebe6;padding-top:6px}
+.faq-tree-root{background:#e9f5ed;border-color:#779d83}
+.faq-tree-branches,.faq-tree-branches ul{list-style:none;margin:0 0 0 12px;padding:0 0 0 14px;border-left:2px solid #b7cabc}
+.faq-tree-branches li{position:relative;margin:12px 0}
+.faq-tree-branches li:before{content:"";position:absolute;left:-14px;top:21px;width:14px;border-top:2px solid #b7cabc}
+.faq-tree-branches summary{cursor:pointer;min-height:44px;padding:8px;border:1px solid #dbe4de;border-radius:8px;font-size:13px;font-weight:650;background:#f5f8f6;overflow-wrap:anywhere}
+.faq-tree-branches summary small{display:block;font-size:11px;font-weight:400;margin:4px 0 0 14px;color:#53665c}
+.faq-tree-edit{border:0;background:none;color:#12683c;text-align:left;font-size:12px;text-decoration:underline;cursor:pointer;padding:10px 4px;min-height:44px}
+.faq-tree-node.is-selected{border-color:#16864b;box-shadow:0 0 0 2px #16864b22;background:#eef9f2}
+.faq-question-card.is-selected{border-color:#16864b;box-shadow:0 0 0 2px #16864b22}
+.faq-tree-node:focus-visible,.faq-tree-branches summary:focus-visible{outline:3px solid #16864b;outline-offset:2px}
+.faq-question-card,.faq-section-editor,.faq-general{scroll-margin-top:95px}
+@media(max-width:1400px){.faq-editor-layout{grid-template-columns:230px minmax(0,1fr)}.faq-client-panel{grid-column:2;position:static}}
+@media(max-width:760px){.faq-editor-layout{grid-template-columns:minmax(0,1fr)}.faq-sections{position:static;max-height:460px;padding-right:8px}.faq-client-panel{grid-column:1}.faq-tree-node{padding:12px}.faq-tree-branches,.faq-tree-branches ul{margin-left:8px;padding-left:12px}}
+@media(max-width:1080px){body[data-view="settings"] .app-shell,body[data-view="settings"] .app-shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}body[data-view="settings"] .sidebar{min-width:0}#settingsView{grid-template-columns:minmax(0,1fr)}}
+
 </style>
   </head>
   <body>
@@ -2557,12 +2622,12 @@ body[data-view="crm"] .topbar { display: none; }
         <section class="view" id="settingsView">
           <section class="panel" id="adsFaqPanel" style="margin-bottom:20px">
             <div class="panel-header">
-              <div><h2>Preguntas automáticas de WhatsApp</h2><p>Menú de 30 dudas para quienes escriben desde un anuncio. Se detiene al pedir un asesor o al responder desde el CRM.</p></div>
+              <div><h2>Preguntas automáticas de WhatsApp</h2><p>Organiza tu árbol de secciones, preguntas, respuestas, fotos y videos para clientes de anuncios. Guarda tus cambios y pulsa Activar cuando esté listo.</p></div>
               <button class="secondary-button" id="adsFaqRefresh" type="button">Actualizar</button>
             </div>
             <p id="adsFaqStatus" role="status">Abre esta sección con conexión al CRM para consultar el menú.</p>
             <button class="primary-button" id="adsFaqToggle" type="button" disabled>Consultar estado</button>
-            <div id="adsFaqPreview" style="margin-top:16px"></div>
+            <div id="adsFaqEditor" hidden></div>
           </section>
           <div class="content-grid">
             <section class="panel">
@@ -3938,37 +4003,378 @@ function renderActiveView(view = getActiveView()) {
   if (view === "settings") { fillRules(); loadAdsFaqAdmin(); }
 }
 
+
+
+let faqEditorUploading = false;
+const faqMediaPreviewCache = new Map();
+function faqMediaMarkup(media, index, questionId, editable = false) {
+  const path = escapeHtml(media.storagePath), caption = escapeHtml(media.caption || "");
+  const player = media.type === "video"
+    ? `<video controls preload="metadata" data-faq-media-path="${path}" aria-label="${escapeHtml(media.filename)}"></video>`
+    : `<img data-faq-media-path="${path}" alt="${escapeHtml(media.filename)}">`;
+  return `<div class="faq-media-card">${player}<small>${escapeHtml(media.filename)}</small>${editable ? `
+    <label class="faq-field">Texto del archivo (opcional)<textarea rows="2" maxlength="1024" data-faq-entity="media" data-faq-id="${escapeHtml(questionId)}" data-faq-key="caption" data-faq-media-index="${index}">${caption}</textarea></label>
+    <div class="faq-inline-actions">${faqAction("media-up","Subir archivo",questionId,index===0,index)}${faqAction("media-down","Bajar archivo",questionId,false,index)}${faqAction("media-remove","Quitar archivo",questionId,false,index)}</div>`
+    : caption ? `<p>${caption}</p>` : ""}</div>`;
+}
+function hydrateFaqMedia() {
+  document.querySelectorAll("[data-faq-media-path]").forEach(el => {
+    const path = el.dataset.faqMediaPath;
+    if (el.src) return;
+    if (!faqMediaPreviewCache.has(path)) {
+      faqMediaPreviewCache.set(path,apiBlob("/api/whatsapp/faq/media/file/"+encodeURIComponent(path)).then(blob=>URL.createObjectURL(blob)).catch(()=>null));
+    }
+    faqMediaPreviewCache.get(path).then(url => { if(url && el.isConnected) el.src=url; });
+  });
+}
+async function uploadFaqFiles(questionId, files) {
+  const question=faqEditorDraft?.questions.find(q=>q.id===questionId);
+  if(!question || faqEditorUploading || faqEditorSaving)return;
+  question.media ||= [];
+  if(question.media.length+files.length>10){toast("Cada respuesta admite hasta 10 fotos o videos.");return;}
+  faqRememberEdit();faqEditorUploading=true;updateFaqEditorStatus("Preparando archivos…");
+  let completed=0,errorText="";
+  try{
+    for(const original of files){
+      try{
+        let file=original;
+        const inferred=({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",mp4:"video/mp4","3gp":"video/3gpp"})[file.name.split(".").pop().toLowerCase()];
+        if(!file.type && inferred)file=new File([file],file.name,{type:inferred,lastModified:file.lastModified});
+        if(!["image/jpeg","image/png","video/mp4","video/3gpp"].includes(file.type))throw new Error(file.name+": usa JPG, PNG, MP4 o 3GP.");
+        const video=file.type.startsWith("video/");
+        if(video && file.size>MEDIA_UPLOAD_LIMITS.video){
+          const {prepareWhatsAppVideo}=await import("./video-tools.js?v=20261028-video-1");
+          file=await prepareWhatsAppVideo(file,{onProgress:text=>updateFaqEditorStatus(text)});
+        }
+        if(file.size>(video?MEDIA_UPLOAD_LIMITS.video:MEDIA_UPLOAD_LIMITS.image))throw new Error(file.name+": el archivo supera el tamaño permitido.");
+        updateFaqEditorStatus("Subiendo "+(completed+1)+" de "+files.length+"…");
+        let result;
+        if(file.size>2*1024*1024){
+          const {uploadInParts}=await import("./upload-tools.js?v=20261028-upload-1");
+          const mapPath=path=>path.replace("/api/media/upload","/api/whatsapp/faq/media");
+          result=await uploadInParts(file,{channel:"whatsapp",conversationId:"ads_faq_"+questionId,
+            requestJson:(path,body)=>api(mapPath(path),{method:"POST",body:JSON.stringify({...body,questionId})}),
+            requestForm:(path,form,options)=>apiForm(mapPath(path),form,options),onProgress:text=>updateFaqEditorStatus(text)});
+        }else{
+          const form=new FormData();form.set("questionId",questionId);form.set("file",file);
+          result=await apiForm("/api/whatsapp/faq/media",form);
+        }
+        question.media.push({storagePath:result.storagePath,type:result.type,filename:result.filename,mimeType:result.mimeType,size:result.size,questionId,caption:""});
+        completed++;
+      }catch(error){errorText+=(errorText?" ":"")+error.message;}
+    }
+  }finally{
+    faqEditorUploading=false;faqEditorEditKey="";
+    if(completed)faqMarkDirty();
+    renderFaqEditor();updateFaqEditorStatus((completed?completed+" archivo(s) listo(s). Guarda los cambios para usarlos. ":"")+errorText);
+  }
+}
+document.addEventListener("change",event=>{
+  const picker=event.target.closest?.("[data-faq-upload-question]");
+  if(picker?.files?.length)uploadFaqFiles(picker.dataset.faqUploadQuestion,Array.from(picker.files));
+});
+
+
 let adsFaqAdminState = null;
 let adsFaqAdminLoading = false;
+let faqEditorDraft = null;
+let faqEditorRevision = 0;
+let faqEditorDirty = false;
+let faqEditorSaving = false;
+let faqEditorSelected = "";
+let faqEditorUndo = [];
+let faqEditorEditKey = "";
+let faqClientPreview = "home";
+let faqTreeQuestion = "";
+
+function faqEditorCopy(value) { return structuredClone(value); }
+function faqRememberEdit(key = "") {
+  if (key && key === faqEditorEditKey) return;
+  faqEditorUndo.push({ draft: faqEditorCopy(faqEditorDraft), selected: faqEditorSelected });
+  if (faqEditorUndo.length > 30) faqEditorUndo.shift();
+  faqEditorEditKey = key;
+}
+function faqMarkDirty() {
+  faqEditorDirty = true;
+  updateFaqEditorStatus();
+  renderFaqClientPreview();
+  renderFaqTree();
+}
+function updateFaqEditorStatus(message = "") {
+  const el = document.getElementById("faqEditorStatus");
+  if (el) el.textContent = message || (faqEditorDirty ? "Tienes cambios sin guardar. La vista previa ya muestra tu borrador." : "Estás viendo la versión guardada.");
+  const save = document.getElementById("faqEditorSave");
+  if (save) save.disabled = !faqEditorDirty || (faqEditorSaving || faqEditorUploading);
+  const undo = document.getElementById("faqEditorUndo");
+  if (undo) undo.disabled = !faqEditorUndo.length || (faqEditorSaving || faqEditorUploading);
+  const fields = document.getElementById("faqEditorFields");
+  if (fields) fields.disabled = (faqEditorSaving || faqEditorUploading);
+}
+function renderAdsFaqStatus() {
+  if (!adsFaqAdminState) return;
+  document.getElementById("adsFaqStatus").textContent = adsFaqAdminState.config.enabled
+    ? "Activo: solo inicia con un mensaje nuevo que traiga una referencia de anuncio confirmada."
+    : "Pausado: no inicia menús ni envía respuestas automáticas.";
+  const button = document.getElementById("adsFaqToggle");
+  button.textContent = adsFaqAdminState.config.enabled ? "Ⅱ Pausar menú automático" : "▶ Activar menú automático";
+  button.disabled = false;
+}
+function receiveAdsFaqAdmin(result, replaceDraft = false) {
+  adsFaqAdminState = result;
+  renderAdsFaqStatus();
+  if (!faqEditorDraft || replaceDraft) {
+    faqEditorDraft = faqEditorCopy(result.content);
+    faqEditorRevision = result.content.revision;
+    faqEditorDirty = false;
+    faqEditorUndo = [];
+    faqEditorEditKey = "";
+    if (!faqEditorDraft.categories.some(c => c.id === faqEditorSelected)) faqEditorSelected = faqEditorDraft.categories[0]?.id || "";
+    faqClientPreview = "home";
+    renderFaqEditor();
+  }
+}
 async function loadAdsFaqAdmin(force = false) {
-  if (accessRole !== "ads" || adsFaqAdminLoading || (adsFaqAdminState && !force)) return;
+  if (accessRole !== "ads" || adsFaqAdminLoading || faqEditorUploading || faqEditorSaving || (adsFaqAdminState && !force)) return;
+  if (faqEditorDirty) { toast("Guarda o descarta tu borrador antes de actualizar."); return; }
   const status = document.getElementById("adsFaqStatus");
   if (!serverAvailable || !status) return;
   adsFaqAdminLoading = true;
-  try {
-    adsFaqAdminState = await api("/api/whatsapp/faq");
-    const enabled = adsFaqAdminState.config.enabled;
-    status.textContent = enabled ? "Activo: solo inicia con un mensaje nuevo que traiga una referencia de anuncio confirmada." : "Pausado: no inicia menús ni envía respuestas automáticas.";
-    const button = document.getElementById("adsFaqToggle");
-    button.textContent = enabled ? "Pausar menú automático" : "Activar menú automático";
-    button.disabled = false;
-    document.getElementById("adsFaqPreview").innerHTML = adsFaqAdminState.questions.map(q =>
-      `<details style="padding:10px 0;border-top:1px solid var(--border)"><summary>${escapeHtml(q[0])}. ${escapeHtml(q[2])}</summary><p>${escapeHtml(q[3])}</p></details>`
-    ).join("");
-  } catch (error) { status.textContent = error.message || "No se pudo consultar el menú."; }
+  try { receiveAdsFaqAdmin(await api("/api/whatsapp/faq"), true); }
+  catch (error) { status.textContent = error.message || "No se pudo consultar el menú."; }
   finally { adsFaqAdminLoading = false; }
 }
-
+function faqField(label, value, max, entity, id, key, multiline = false) {
+  const attrs = `data-faq-entity="${entity}" data-faq-id="${escapeHtml(id)}" data-faq-key="${key}" maxlength="${max}"`;
+  return `<label class="faq-field">${escapeHtml(label)}${multiline
+    ? `<textarea ${attrs} rows="${key === "answer" ? 4 : 3}">${escapeHtml(value)}</textarea>`
+    : `<input ${attrs} value="${escapeHtml(value)}">`}<small>Hasta ${max} caracteres</small></label>`;
+}
+function faqAction(action, label, id = "", disabled = false, mediaIndex = -1) {
+  return `<button class="secondary-button" type="button" data-faq-action="${action}" data-faq-id="${escapeHtml(id)}" data-faq-media-index="${mediaIndex}" ${disabled ? "disabled" : ""}>${escapeHtml(label)}</button>`;
+}
+function renderFaqEditor() {
+  const root = document.getElementById("adsFaqEditor");
+  if (!root || !faqEditorDraft || !adsFaqAdminState) return;
+  const generalOpen = root.querySelector("[data-faq-general]")?.open;
+  root.hidden = false;
+  const draft = faqEditorDraft, category = draft.categories.find(c => c.id === faqEditorSelected);
+  const sectionIndex = draft.categories.indexOf(category);
+  const questions = draft.questions.filter(q => q.categoryId === faqEditorSelected);
+  root.innerHTML = `
+    <div class="faq-editor-toolbar">
+      <button class="primary-button" type="button" id="faqEditorSave" data-faq-action="save">Guardar cambios</button>
+      <button class="secondary-button" type="button" id="faqEditorUndo" data-faq-action="undo">Deshacer</button>
+      ${faqAction("discard", "Descartar cambios")}
+      ${adsFaqAdminState.previousContent ? faqAction("restore", "Recuperar versión anterior") : ""}
+    </div>
+    <p id="faqEditorStatus" class="faq-editor-status" role="status"></p>
+    <fieldset id="faqEditorFields" class="faq-editor-fields">
+      <details class="faq-general" data-faq-general ${generalOpen ? "open" : ""}>
+        <summary>Editar bienvenida, botones y mensajes</summary>
+        <div class="faq-general-grid">${adsFaqAdminState.messageFields.map(([key, label, max]) =>
+          faqField(label, draft.messages[key], max, "message", "", key, max > 100)).join("")}</div>
+      </details>
+      <div class="faq-editor-layout">
+        <nav class="faq-sections" aria-label="Árbol de preguntas automáticas" id="faqTree"></nav>
+        <div class="faq-section-editor">
+          ${category ? `
+            <div class="faq-section-heading"><h3>Editar sección</h3><label class="faq-checkbox"><input type="checkbox" data-faq-entity="category" data-faq-id="${escapeHtml(category.id)}" data-faq-key="enabled" ${category.enabled ? "checked" : ""}>Mostrar sección</label></div>
+            ${faqField("Nombre de la sección", category.title, 24, "category", category.id, "title")}
+            ${faqField("Descripción de la sección", category.description, 72, "category", category.id, "description")}
+            <div class="faq-inline-actions">
+              ${faqAction("section-up", "Subir sección", category.id, sectionIndex <= 0)}
+              ${faqAction("section-down", "Bajar sección", category.id, sectionIndex >= draft.categories.length - 1)}
+              ${faqAction("delete-section", "Quitar sección", category.id)}
+            </div>
+            <div class="faq-section-heading"><h3>Preguntas (${questions.length})</h3>${faqAction("new-question", "+ Nueva pregunta", category.id, draft.questions.length >= 300)}</div>
+            ${questions.map((q, index) => `<article class="faq-question-card ${q.id === faqTreeQuestion ? "is-selected" : ""}" tabindex="-1" data-faq-question-card="${escapeHtml(q.id)}">
+              <div class="faq-section-heading"><strong>Pregunta ${index + 1}</strong><label class="faq-checkbox"><input type="checkbox" data-faq-entity="question" data-faq-id="${escapeHtml(q.id)}" data-faq-key="enabled" ${q.enabled ? "checked" : ""}>Mostrar pregunta</label></div>
+              ${faqField("Texto de la pregunta en el menú", q.title, 24, "question", q.id, "title")}
+              ${faqField("Pregunta completa", q.question, 120, "question", q.id, "question")}
+              ${faqField("Respuesta automática", q.answer, 900, "question", q.id, "answer", true)}
+              <div class="faq-media-section"><strong>Fotos y videos (${(q.media||[]).length}/10)</strong><p>Se enviarán después del texto, en este orden.</p>
+                <label class="faq-field">Añadir fotos y videos<input type="file" multiple accept="image/jpeg,image/png,video/mp4,video/3gpp" data-faq-upload-question="${escapeHtml(q.id)}" ${(q.media||[]).length>=10?"disabled":""}></label>
+                <div class="faq-media-grid">${(q.media||[]).map((m,i)=>faqMediaMarkup(m,i,q.id,true)).join("")}</div>
+              </div>
+              ${faqField("Descripción breve (opcional)", q.description, 72, "question", q.id, "description")}
+              <label class="faq-field">Sección de la pregunta<select data-faq-entity="question" data-faq-id="${escapeHtml(q.id)}" data-faq-key="categoryId">${draft.categories.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === q.categoryId ? "selected" : ""}>${escapeHtml(c.title)}</option>`).join("")}</select></label>
+              <div class="faq-inline-actions">${faqAction("question-up", "Subir pregunta", q.id, index === 0)}${faqAction("question-down", "Bajar pregunta", q.id, index === questions.length - 1)}${faqAction("delete-question", "Quitar pregunta", q.id)}</div>
+            </article>`).join("") || `<p class="faq-empty">Añade una pregunta para que esta sección aparezca en el menú del cliente.</p>`}
+          ` : `<p class="faq-empty">Crea una sección para organizar tus preguntas.</p>`}
+        </div>
+        <aside class="faq-client-panel"><h3>Vista previa del cliente</h3><p>Prueba aquí tu borrador. No se envían mensajes.</p><div id="faqClientPreview"></div></aside>
+      </div>
+    </fieldset>`;
+  updateFaqEditorStatus();
+  renderFaqTree();
+  renderFaqClientPreview();
+  hydrateFaqMedia();
+}
+function renderFaqTree() {
+  const el = document.getElementById("faqTree");
+  if (!el || !faqEditorDraft) return;
+  const open = new Set(Array.from(el.querySelectorAll("details[open]")).map(d => d.dataset.faqBranch));
+  const d = faqEditorDraft;
+  el.innerHTML = `<div class="faq-section-heading"><strong>Tu árbol de respuestas</strong>${faqAction("new-section", "+ Sección", "", d.categories.length >= 50)}</div>
+    <p class="faq-tree-hint">Abre una rama y pulsa lo que quieras editar.</p>
+    <button type="button" class="faq-tree-node faq-tree-root" data-faq-action="tree-welcome"><strong>Bienvenida</strong><small>Mensaje y botones iniciales</small></button>
+    <ul class="faq-tree-branches">${d.categories.map(c => {
+      const questions = d.questions.filter(q => q.categoryId === c.id);
+      return `<li><details data-faq-branch="${escapeHtml(c.id)}" ${open.has(c.id) || c.id === faqEditorSelected ? "open" : ""}>
+        <summary>${escapeHtml(c.title)}<small>${questions.length} preguntas${c.enabled ? "" : " · Oculta"}</small></summary>
+        <button type="button" class="faq-tree-edit" data-faq-action="select-section" data-faq-id="${escapeHtml(c.id)}">Editar sección: ${escapeHtml(c.title)}</button>
+        <ul>${questions.map(q => `<li><button type="button" class="faq-tree-node ${q.id === faqTreeQuestion ? "is-selected" : ""}" data-faq-action="tree-question" data-faq-id="${escapeHtml(q.id)}" aria-pressed="${q.id === faqTreeQuestion}"><strong>${escapeHtml(q.title)}</strong><small>${q.enabled ? "Respuesta escrita" : "Pregunta oculta"}${q.media?.length ? " · " + q.media.length + " archivos" : ""}</small><span class="faq-tree-answer">${escapeHtml(q.answer.slice(0,85))}${q.answer.length>85?"…":""}</span></button></li>`).join("")}</ul>
+        ${faqAction("new-question", "+ Pregunta", c.id, d.questions.length >= 300)}
+      </details></li>`;
+    }).join("")}<li class="faq-tree-human"><button type="button" class="faq-tree-node" data-faq-action="tree-welcome"><strong>Hablar con un asesor</strong><small>Termina las respuestas de este chat</small></button></li></ul>`;
+}
+function renderFaqClientPreview() {
+  const el = document.getElementById("faqClientPreview");
+  if (!el || !faqEditorDraft) return;
+  const d = faqEditorDraft, m = d.messages;
+  const categories = d.categories.filter(c => c.enabled && d.questions.some(q => q.enabled && q.categoryId === c.id));
+  const row = (text, action, description = "") => `<button type="button" class="faq-preview-option" data-faq-action="preview" data-faq-id="${escapeHtml(action)}"><strong>${escapeHtml(text)}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</button>`;
+  let body = m.welcome, rows = "", label = m.rootButton, files = "";
+  if (faqClientPreview === "human") { body = m.handoff; rows = row(m.backLabel, "home"); label = ""; }
+  else if (faqClientPreview.startsWith("q:")) {
+    const q = d.questions.find(q => "q:" + q.id === faqClientPreview && q.enabled && categories.some(c => c.id === q.categoryId));
+    if (!q) { faqClientPreview = "home"; return renderFaqClientPreview(); }
+    body = q.question + "\n\n" + q.answer; label = ""; files=(q.media||[]).map((media,index)=>faqMediaMarkup(media,index,q.id)).join("");
+    rows = row(m.anotherLabel, "home") + row(m.humanLabel, "human");
+  } else if (faqClientPreview.startsWith("cat:")) {
+    const [, id, rawPage] = faqClientPreview.split(":");
+    const c = categories.find(c => c.id === id);
+    if (!c) { faqClientPreview = "home"; return renderFaqClientPreview(); }
+    const questions = d.questions.filter(q => q.enabled && q.categoryId === id), size = questions.length <= 8 ? 8 : 6;
+    const page = Math.max(0, Math.min(Math.ceil(questions.length / size) - 1, Number(rawPage) || 0));
+    body = c.title + "\n" + m.questionPrompt; label = m.questionButton;
+    rows = questions.slice(page * size, (page + 1) * size).map(q => row(q.title, "q:" + q.id, q.description)).join("");
+    if (page > 0) rows += row(m.previousLabel, "cat:" + id + ":" + (page - 1));
+    if ((page + 1) * size < questions.length) rows += row(m.moreLabel, "cat:" + id + ":" + (page + 1));
+    rows += row(m.backLabel, "home") + row(m.humanLabel, "human");
+  } else {
+    const size = categories.length <= 9 ? 9 : 7, page = Math.max(0, Math.min(Math.ceil(categories.length / size) - 1, Number(faqClientPreview.split(":")[1]) || 0));
+    rows = categories.slice(page * size, (page + 1) * size).map(c => row(c.title, "cat:" + c.id, c.description)).join("");
+    if (page > 0) rows += row(m.previousLabel, "home:" + (page - 1));
+    if ((page + 1) * size < categories.length) rows += row(m.moreLabel, "home:" + (page + 1));
+    rows += row(m.humanLabel, "human");
+  }
+  el.innerHTML = `<div class="faq-chat-bubble">${escapeHtml(body)}</div>${files}${label ? `<div class="faq-preview-label">${escapeHtml(label)}</div>` : ""}<div class="faq-preview-options">${rows}</div>`;
+  hydrateFaqMedia();
+}
+function faqMoveQuestion(id, direction) {
+  const q = faqEditorDraft.questions.find(q => q.id === id);
+  const siblings = faqEditorDraft.questions.filter(item => item.categoryId === q.categoryId);
+  const index = siblings.indexOf(q), other = siblings[index + direction];
+  if (!other) return false;
+  const a = faqEditorDraft.questions.indexOf(q), b = faqEditorDraft.questions.indexOf(other);
+  [faqEditorDraft.questions[a], faqEditorDraft.questions[b]] = [faqEditorDraft.questions[b], faqEditorDraft.questions[a]];
+  return true;
+}
+async function saveFaqEditor() {
+  if (!faqEditorDirty || faqEditorSaving || faqEditorUploading) return;
+  faqEditorSaving = true; faqEditorEditKey = ""; updateFaqEditorStatus("Guardando cambios…");
+  try {
+    const result = await api("/api/whatsapp/faq", { method: "POST", body: JSON.stringify({ content: faqEditorDraft, expectedRevision: faqEditorRevision }) });
+    receiveAdsFaqAdmin(result, true);
+    updateFaqEditorStatus(result.config.enabled ? "Cambios guardados. Se usarán en las próximas respuestas automáticas." : "Cambios guardados. El menú sigue pausado hasta que pulses Activar.");
+    toast("Menú guardado");
+  } catch (error) { updateFaqEditorStatus(error.message || "No se pudo guardar. Tu borrador sigue en pantalla."); toast(error.message || "No se pudo guardar"); }
+  finally { faqEditorSaving = false; updateFaqEditorStatus(document.getElementById("faqEditorStatus")?.textContent || ""); }
+}
+document.addEventListener("input", event => {
+  const f = event.target.closest?.("[data-faq-entity]");
+  if (!f || !faqEditorDraft || faqEditorSaving || faqEditorUploading || f.tagName === "SELECT" || f.type === "checkbox") return;
+  const key = [f.dataset.faqEntity, f.dataset.faqId, f.dataset.faqKey, f.dataset.faqMediaIndex || ""].join(":");
+  faqRememberEdit(key);
+  const entity = f.dataset.faqEntity === "media" ? faqEditorDraft.questions.find(q=>q.id===f.dataset.faqId)?.media?.[Number(f.dataset.faqMediaIndex)] : f.dataset.faqEntity === "message" ? faqEditorDraft.messages
+    : (f.dataset.faqEntity === "category" ? faqEditorDraft.categories : faqEditorDraft.questions).find(q => q.id === f.dataset.faqId);
+  if (!entity) return;
+  entity[f.dataset.faqKey] = f.value;
+  faqMarkDirty();
+});
+document.addEventListener("focusout", event => { if (event.target.matches?.("[data-faq-entity]")) faqEditorEditKey = ""; });
+document.addEventListener("change", event => {
+  const f = event.target.closest?.("[data-faq-entity]");
+  if (!f || !faqEditorDraft || faqEditorSaving || faqEditorUploading || (f.tagName !== "SELECT" && f.type !== "checkbox")) return;
+  faqRememberEdit();
+  const entity = (f.dataset.faqEntity === "category" ? faqEditorDraft.categories : faqEditorDraft.questions).find(q => q.id === f.dataset.faqId);
+  if (!entity) return;
+  entity[f.dataset.faqKey] = f.type === "checkbox" ? f.checked : f.value;
+  if (f.dataset.faqKey === "categoryId") faqEditorSelected = f.value;
+  faqMarkDirty(); renderFaqEditor();
+});
+document.addEventListener("click", async event => {
+  const button = event.target.closest?.("[data-faq-action]");
+  if (!button || !faqEditorDraft || faqEditorSaving || faqEditorUploading) return;
+  const action = button.dataset.faqAction, id = button.dataset.faqId || "";
+  if (action === "preview") { faqClientPreview = id; renderFaqClientPreview(); return; }
+  if (action === "tree-welcome") {
+    const general = document.querySelector("[data-faq-general]"); general.open = true;
+    general.scrollIntoView({block:"start"}); general.querySelector("textarea,input")?.focus(); return;
+  }
+  if (action === "tree-question") {
+    const q = faqEditorDraft.questions.find(q => q.id === id); if (!q) return;
+    faqEditorSelected = q.categoryId; faqTreeQuestion = id; faqClientPreview = "q:" + id;
+    renderFaqEditor();
+    const card = document.querySelector('[data-faq-question-card="' + id + '"]');
+    card?.scrollIntoView({block:"start"}); card?.focus({preventScroll:true}); return;
+  }
+  if (action === "select-section") { faqEditorSelected = id; faqTreeQuestion = ""; renderFaqEditor(); document.querySelector(".faq-section-editor")?.scrollIntoView({block:"start"}); return; }
+  if (action === "save") return saveFaqEditor();
+  if (action === "undo") {
+    const old = faqEditorUndo.pop(); if (!old) return;
+    faqEditorDraft = old.draft; faqEditorSelected = old.selected; faqEditorEditKey = ""; faqMarkDirty(); renderFaqEditor(); return;
+  }
+  if (action === "discard") {
+    try {
+      const result = await api("/api/whatsapp/faq");
+      const previousDraft = { draft: faqEditorCopy(faqEditorDraft), selected: faqEditorSelected };
+      receiveAdsFaqAdmin(result, true);
+      faqEditorUndo.push(previousDraft); updateFaqEditorStatus("Cargamos la versión guardada. Puedes deshacer para recuperar tu borrador.");
+    } catch (error) { toast(error.message || "No se pudo cargar"); }
+    return;
+  }
+  faqRememberEdit();
+  if (action.startsWith("media-")) {
+    const q=faqEditorDraft.questions.find(q=>q.id===id),index=Number(button.dataset.faqMediaIndex);
+    if(!q?.media?.[index])return;
+    if(action==="media-remove")q.media.splice(index,1);
+    else {const next=index+(action==="media-up"?-1:1);if(next<0||next>=q.media.length)return;[q.media[index],q.media[next]]=[q.media[next],q.media[index]];}
+  } else if (action === "restore") {
+    if (!adsFaqAdminState.previousContent) return;
+    faqEditorDraft = faqEditorCopy(adsFaqAdminState.previousContent);
+    faqEditorSelected = faqEditorDraft.categories[0]?.id || "";
+  } else if (action === "new-section") {
+    if (faqEditorDraft.categories.length >= 50) return;
+    const c = { id: "sec_" + crypto.randomUUID().replaceAll("-", ""), title: "Nueva sección", description: "", enabled: true };
+    faqEditorDraft.categories.push(c); faqEditorSelected = c.id;
+  } else if (action === "delete-section") {
+    faqEditorDraft.categories = faqEditorDraft.categories.filter(c => c.id !== id);
+    faqEditorDraft.questions = faqEditorDraft.questions.filter(q => q.categoryId !== id);
+    faqEditorSelected = faqEditorDraft.categories[0]?.id || "";
+  } else if (action === "section-up" || action === "section-down") {
+    const i = faqEditorDraft.categories.findIndex(c => c.id === id), j = i + (action === "section-up" ? -1 : 1);
+    if (j < 0 || j >= faqEditorDraft.categories.length) return;
+    [faqEditorDraft.categories[i], faqEditorDraft.categories[j]] = [faqEditorDraft.categories[j], faqEditorDraft.categories[i]];
+  } else if (action === "new-question") {
+    if (faqEditorDraft.questions.length >= 300) return;
+    faqEditorDraft.questions.push({ id: "q_" + crypto.randomUUID().replaceAll("-", ""), categoryId: id, title: "Nueva pregunta", question: "Nueva pregunta", description: "", answer: "", enabled: true, media: [] });
+  } else if (action === "delete-question") faqEditorDraft.questions = faqEditorDraft.questions.filter(q => q.id !== id);
+  else if (action === "question-up" || action === "question-down") faqMoveQuestion(id, action === "question-up" ? -1 : 1);
+  else return;
+  faqEditorEditKey = ""; faqMarkDirty(); renderFaqEditor();
+});
 document.getElementById("adsFaqRefresh").addEventListener("click", () => loadAdsFaqAdmin(true));
-document.getElementById("adsFaqToggle").addEventListener("click", async (event) => {
-  if (!adsFaqAdminState || adsFaqAdminLoading) return;
+document.getElementById("adsFaqToggle").addEventListener("click", async event => {
+  if (!adsFaqAdminState || adsFaqAdminLoading || faqEditorSaving || faqEditorUploading) return;
   event.target.disabled = true;
   try {
-    await api("/api/whatsapp/faq", { method: "POST", body: JSON.stringify({ enabled: !adsFaqAdminState.config.enabled }) });
-    await loadAdsFaqAdmin(true);
-    toast("Estado del menú actualizado");
+    const result = await api("/api/whatsapp/faq", { method: "POST", body: JSON.stringify({ enabled: !adsFaqAdminState.config.enabled }) });
+    receiveAdsFaqAdmin(result, !faqEditorDirty); toast("Estado del menú actualizado");
   } catch (error) { toast(error.message || "No se pudo cambiar el menú"); event.target.disabled = false; }
 });
+
 
 function render() {
   applyRoleAccess();

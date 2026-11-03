@@ -116,61 +116,243 @@ async function readAdsFaqConfig() {
   return rows[0]?.value || { enabled: false };
 }
 
+const ADS_FAQ_CONTENT_SETTING = "whatsappAdsFaqContent";
+const ADS_FAQ_MESSAGE_FIELDS = [
+  ["welcome", "Mensaje de bienvenida", 1024],
+  ["rootTitle", "Título de la lista de temas", 24],
+  ["rootButton", "Botón para abrir los temas", 20],
+  ["questionPrompt", "Mensaje al entrar a una sección", 999],
+  ["questionButton", "Botón para elegir una pregunta", 20],
+  ["backLabel", "Volver al menú", 24],
+  ["moreLabel", "Página siguiente", 24],
+  ["previousLabel", "Página anterior", 24],
+  ["anotherLabel", "Botón para otra pregunta", 20],
+  ["humanLabel", "Botón para hablar con un asesor", 20],
+  ["handoff", "Respuesta al solicitar un asesor", 1024],
+  ["updatedMenu", "Aviso cuando una opción cambió", 1024],
+];
+
+function defaultAdsFaqContent(): any {
+  return { schemaVersion: 1, revision: 0, updatedAt: null, messages: {
+    welcome: "¡Hola! 👋 Somos Bormex. ¿Qué te gustaría saber de nuestros souvenirs?\nElige un tema. También puedes escribir tu consulta o pedir un asesor.",
+    rootTitle: "¿En qué te ayudamos?", rootButton: "Ver dudas",
+    questionPrompt: "Selecciona tu duda para recibir la respuesta.", questionButton: "Elegir pregunta",
+    backLabel: "Volver al menú", moreLabel: "Más opciones", previousLabel: "Opciones anteriores",
+    anotherLabel: "Otra pregunta", humanLabel: "Hablar con un asesor",
+    handoff: "De acuerdo. Dejamos tu consulta para un asesor de Bormex. Puedes escribir aquí lo que necesitas.",
+    updatedMenu: "Este menú se actualizó. Elige nuevamente el tema que necesitas.",
+  }, categories: [...ADS_FAQ_CATEGORIES, { id: "confianza", title: "Referencias de Bormex", description: "Ejemplos de nuestros trabajos" }].map(c => ({ ...c, enabled: true })),
+    questions: ADS_FAQ_QUESTIONS.map(q => ({ id: q[0], categoryId: q[1], title: q[2], question: q[2], answer: q[3], description: "", enabled: true, media: [] })),
+  };
+}
+
+function normalizeAdsFaqContent(value: any): any {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+    !Array.isArray(value.categories) || !Array.isArray(value.questions) ||
+    value.categories.length > 50 || value.questions.length > 300) {
+    throw new HttpError(400, "El menú admite hasta 50 secciones y 300 preguntas.");
+  }
+  const stringField = (input: any, label: string, max: number, optional = false) => {
+    if (typeof input !== "string") throw new HttpError(400, label + ": escribe un texto válido.");
+    const text = input.trim();
+    if ((!optional && !text) || Array.from(text).length > max) throw new HttpError(400, label + ": usa " + (optional ? "hasta " : "de 1 a ") + max + " caracteres.");
+    return text;
+  };
+  const enabledField = (input: any) => {
+    if (input !== undefined && typeof input !== "boolean") throw new HttpError(400, "El estado de una sección o pregunta debe ser válido.");
+    return input !== false;
+  };
+  const ids = (items: any[], label: string) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item !== "object" || !/^[a-z0-9_-]{1,64}$/.test(String(item.id || "")) || seen.has(item.id)) throw new HttpError(400, label + ": hay identificadores repetidos o inválidos.");
+      seen.add(item.id);
+    }
+    return seen;
+  };
+  const categoryIds = ids(value.categories, "Secciones");
+  ids(value.questions, "Preguntas");
+  const defaults = defaultAdsFaqContent().messages;
+  const messages: any = {};
+  for (const [key, label, max] of ADS_FAQ_MESSAGE_FIELDS) {
+    messages[key] = stringField(value.messages?.[key] ?? defaults[key], String(label), Number(max));
+  }
+  const categories = value.categories.map((c: any) => ({
+    id: c.id, title: stringField(c.title, "Nombre de sección", 24),
+    description: stringField(c.description ?? "", "Descripción de sección", 72, true), enabled: enabledField(c.enabled),
+  }));
+  const questions = value.questions.map((q: any) => {
+    if (!categoryIds.has(q.categoryId)) throw new HttpError(400, "Cada pregunta debe pertenecer a una sección existente.");
+    const title = stringField(q.title, "Texto de pregunta en el menú", 24);
+    const question = stringField(q.question || title, "Pregunta completa", 120);
+    const answer = stringField(q.answer, "Respuesta", 900);
+    if (q.media !== undefined && (!Array.isArray(q.media) || q.media.length > 10)) throw new HttpError(400, "Cada respuesta admite hasta 10 fotos o videos.");
+    const paths = new Set<string>();
+    const media = (q.media || []).map((m: any) => {
+      if (!m || !validCrmStoragePath(m.storagePath) || paths.has(m.storagePath)) throw new HttpError(400, "Archivo de respuesta inválido o repetido.");
+      paths.add(m.storagePath);
+      return { storagePath: m.storagePath, questionId: q.id, type: m.type, filename: String(m.filename || "archivo"), mimeType: String(m.mimeType || ""), size: Number(m.size || 0), caption: stringField(m.caption || "", "Texto del archivo", 1024, true) };
+    });
+    return { id: q.id, categoryId: q.categoryId, title, question, answer, media,
+      description: stringField(q.description ?? "", "Descripción de pregunta", 72, true), enabled: enabledField(q.enabled) };
+  });
+  return { schemaVersion: 1, revision: Number.isSafeInteger(value.revision) && value.revision >= 0 ? value.revision : 0,
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : null, messages, categories, questions };
+}
+
+async function readAdsFaqContent(previous = false) {
+  const params = new URLSearchParams({ select: "value", key: "eq." + ADS_FAQ_CONTENT_SETTING + (previous ? ":previous" : ""), limit: "1" });
+  const response = await supabaseFetch("/rest/v1/bormex_settings?" + params);
+  const rows = await response.json();
+  if (!response.ok) throw new HttpError(503, "No se pudo leer el contenido del menú.");
+  if (!rows[0]?.value) return previous ? null : defaultAdsFaqContent();
+  return normalizeAdsFaqContent(rows[0].value);
+}
+
 async function adsFaqAdmin(req: Request) {
   if (req.method === "POST") {
     const input = await readJson(req);
-    if (typeof input.enabled !== "boolean") throw new HttpError(400, "Indica si el menú debe estar activo");
-    const previous = await readAdsFaqConfig();
-    if (input.enabled && (dualhookRuntimeEnabled() || !whatsappSendAccessToken() ||
-      !Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || !Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") ||
-      !(Deno.env.get("WHATSAPP_SEND_APP_SECRET") || Deno.env.get("WHATSAPP_MEDIA_APP_SECRET")))) {
-      throw new HttpError(503, "Hace falta la conexión oficial y la firma de WhatsApp");
+    const hasContent = Object.hasOwn(input, "content");
+    const hasEnabled = Object.hasOwn(input, "enabled");
+    if (hasContent === hasEnabled) throw new HttpError(400, "Guarda el contenido o cambia la activación en una operación separada.");
+    if (hasContent) {
+      if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) throw new HttpError(400, "Actualiza el menú antes de guardar.");
+      const content = normalizeAdsFaqContent(input.content);
+      await validateAdsFaqMedia(content);
+      const saved = await faqRpc("bormex_save_ads_faq_content", { p_expected_revision: input.expectedRevision, p_content: content });
+      if (saved.conflict) throw new HttpError(409, "Otra persona cambió el menú. Conservamos tus cambios en pantalla; actualiza antes de volver a guardar.");
+    } else {
+      if (typeof input.enabled !== "boolean") throw new HttpError(400, "Indica si el menú debe estar activo");
+      const previous = await readAdsFaqConfig();
+      if (input.enabled && (dualhookRuntimeEnabled() || !whatsappSendAccessToken() ||
+        !Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || !Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") ||
+        !(Deno.env.get("WHATSAPP_SEND_APP_SECRET") || Deno.env.get("WHATSAPP_MEDIA_APP_SECRET")))) {
+        throw new HttpError(503, "Hace falta la conexión oficial y la firma de WhatsApp");
+      }
+      await setSetting(ADS_FAQ_SETTING, { enabled: input.enabled, version: 1,
+        activatedAt: input.enabled && !previous.enabled ? new Date().toISOString() : previous.activatedAt || null,
+        updatedAt: new Date().toISOString(), phoneNumberId: Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "",
+        wabaId: Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "",
+      });
     }
-    await setSetting(ADS_FAQ_SETTING, {
-      enabled: input.enabled, version: 1,
-      activatedAt: input.enabled && !previous.enabled ? new Date().toISOString() : previous.activatedAt || null,
-      updatedAt: new Date().toISOString(),
-      phoneNumberId: Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") || "",
-      wabaId: Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "",
-    });
   }
-  return json({ config: await readAdsFaqConfig(), categories: ADS_FAQ_CATEGORIES, questions: ADS_FAQ_QUESTIONS,
-    preview: buildAdsFaqReply("home", "") });
+  const [config, content, previousContent] = await Promise.all([readAdsFaqConfig(), readAdsFaqContent(), readAdsFaqContent(true)]);
+  return json({ config, content, previousContent, messageFields: ADS_FAQ_MESSAGE_FIELDS,
+    categories: content.categories, questions: content.questions.map((q: any) => [q.id, q.categoryId, q.title, q.answer]),
+    preview: buildAdsFaqReply("home", "", content) });
 }
 
-function buildAdsFaqReply(selection: string, to: string): any {
+function buildAdsFaqReply(selection: string, to: string, content = defaultAdsFaqContent()): any {
   const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
-  const human = { id: ADS_FAQ_PREFIX + "human", title: "Hablar con un asesor" };
-  if (selection === "human") return { ...base, type: "text",
-    text: { preview_url: false, body: "De acuerdo. Dejamos tu consulta para un asesor de Bormex. Puedes escribir aquí lo que necesitas." } };
-  if (selection === "home") return { ...base, type: "interactive", interactive: {
-    type: "list", body: { text: "¡Hola! 👋 Somos Bormex. ¿Qué te gustaría saber de nuestros souvenirs?\nElige un tema. También puedes escribir tu consulta o pedir un asesor." },
-    action: { button: "Ver dudas", sections: [{ title: "¿En qué te ayudamos?", rows: [
-      ...ADS_FAQ_CATEGORIES.map(c => ({ id: ADS_FAQ_PREFIX + "cat:" + c.id, title: c.title, description: c.description })),
-      { id: ADS_FAQ_PREFIX + "q:30", title: "Referencias de Bormex" }, human,
-    ] }] },
-  } };
-  if (selection.startsWith("cat:")) {
-    const category = ADS_FAQ_CATEGORIES.find(c => c.id === selection.slice(4));
-    if (!category) return null;
-    return { ...base, type: "interactive", interactive: {
-      type: "list", body: { text: category.title + "\nSelecciona tu duda para recibir la respuesta." },
-      action: { button: "Elegir pregunta", sections: [{ title: category.title, rows: [
-        ...ADS_FAQ_QUESTIONS.filter(q => q[1] === category.id).map(q => ({ id: ADS_FAQ_PREFIX + "q:" + q[0], title: q[2] })),
-        { id: ADS_FAQ_PREFIX + "home", title: "Volver al menú" }, human,
-      ] }] },
-    } };
+  const m = content.messages;
+  const human = { id: ADS_FAQ_PREFIX + "human", title: m.humanLabel };
+  const categories = content.categories.filter((c: any) => c.enabled && content.questions.some((q: any) => q.enabled && q.categoryId === c.id));
+  const activeCategoryIds = new Set(categories.map((c: any) => c.id));
+  const pageRows = (items: any[], size: number, rawPage: string | undefined) => {
+    const page = Math.max(0, Math.min(Math.ceil(items.length / size) - 1, Number(rawPage) || 0));
+    return { page, rows: items.slice(page * size, (page + 1) * size), hasPrevious: page > 0, hasNext: (page + 1) * size < items.length };
+  };
+  if (selection === "human") return { ...base, type: "text", text: { preview_url: false, body: m.handoff } };
+  if (/^home(?::\d+)?$/.test(selection)) {
+    const p = pageRows(categories, categories.length <= 9 ? 9 : 7, selection.split(":")[1]);
+    return { ...base, type: "interactive", interactive: { type: "list", body: { text: m.welcome },
+      action: { button: m.rootButton, sections: [{ title: m.rootTitle, rows: [
+        ...p.rows.map((c: any) => ({ id: ADS_FAQ_PREFIX + "cat:" + c.id, title: c.title, ...(c.description ? { description: c.description } : {}) })),
+        ...(p.hasPrevious ? [{ id: ADS_FAQ_PREFIX + "home:" + (p.page - 1), title: m.previousLabel }] : []),
+        ...(p.hasNext ? [{ id: ADS_FAQ_PREFIX + "home:" + (p.page + 1), title: m.moreLabel }] : []), human,
+      ] }] } } };
   }
-  const question = ADS_FAQ_QUESTIONS.find(q => "q:" + q[0] === selection);
+  if (selection.startsWith("cat:")) {
+    const [, id, page] = selection.split(":");
+    const category = categories.find((c: any) => c.id === id);
+    if (!category) return null;
+    const questions = content.questions.filter((q: any) => q.enabled && q.categoryId === id);
+    const p = pageRows(questions, questions.length <= 8 ? 8 : 6, page);
+    return { ...base, type: "interactive", interactive: { type: "list", body: { text: category.title + "\n" + m.questionPrompt },
+      action: { button: m.questionButton, sections: [{ title: category.title, rows: [
+        ...p.rows.map((q: any) => ({ id: ADS_FAQ_PREFIX + "q:" + q.id, title: q.title, ...(q.description ? { description: q.description } : {}) })),
+        ...(p.hasPrevious ? [{ id: ADS_FAQ_PREFIX + "cat:" + id + ":" + (p.page - 1), title: m.previousLabel }] : []),
+        ...(p.hasNext ? [{ id: ADS_FAQ_PREFIX + "cat:" + id + ":" + (p.page + 1), title: m.moreLabel }] : []),
+        { id: ADS_FAQ_PREFIX + "home", title: m.backLabel }, human,
+      ] }] } } };
+  }
+  const question = content.questions.find((q: any) => q.enabled && activeCategoryIds.has(q.categoryId) && "q:" + q.id === selection);
   if (!question) return null;
-  return { ...base, type: "interactive", interactive: {
-    type: "button", body: { text: question[2] + "\n\n" + question[3] },
+  return { ...base, ...(question.media?.length ? { faqMedia: question.media } : {}), type: "interactive", interactive: { type: "button", body: { text: question.question + "\n\n" + question.answer },
     action: { buttons: [
-      { type: "reply", reply: { id: ADS_FAQ_PREFIX + "home", title: "Otra pregunta" } },
+      { type: "reply", reply: { id: ADS_FAQ_PREFIX + "home", title: m.anotherLabel } },
       { type: "reply", reply: { id: human.id, title: human.title } },
-    ] },
-  } };
+    ] } } };
 }
+
+
+
+function adsFaqQuestionId(value: unknown) {
+  const id = String(value || "");
+  if (!/^[a-z0-9_-]{1,64}$/.test(id)) throw new HttpError(400, "Selecciona una pregunta válida.");
+  return id;
+}
+function validateAdsFaqMediaKind(mimeType: string) {
+  if (!["image/jpeg","image/png","video/mp4","video/3gpp"].includes(mimeType)) throw new HttpError(400, "Usa fotos JPG o PNG y videos MP4 o 3GP.");
+}
+async function validateAdsFaqMedia(content: any) {
+  for (const q of content.questions) {
+    for (let i = 0; i < q.media.length; i++) {
+      const m = q.media[i], stored = await readCrmUpload(m.storagePath);
+      if (stored.purpose !== "ads_faq" || stored.questionId !== q.id) throw new HttpError(400, "Un archivo no pertenece a esta pregunta.");
+      validateAdsFaqMediaKind(stored.mimeType);
+      q.media[i] = { storagePath: stored.storagePath, questionId: q.id, type: stored.type, filename: stored.filename,
+        mimeType: stored.mimeType, size: stored.size, caption: m.caption };
+    }
+  }
+}
+async function downloadAdsFaqMedia(storagePath: string, req: Request) {
+  const stored = await readCrmUpload(storagePath);
+  if (stored.purpose !== "ads_faq") throw new HttpError(404, "Archivo de respuesta no encontrado.");
+  const headers = new Headers();
+  if (req.headers.get("range")) headers.set("range", req.headers.get("range")!);
+  const response = await crmStorageFetch("/object/authenticated/" + CRM_MEDIA_BUCKET + "/" + storagePath, { headers });
+  if (!response.ok) throw new HttpError(404, "No se pudo abrir el archivo.");
+  const resultHeaders = new Headers({ "content-type": stored.mimeType, "cache-control": "private, max-age=300", "accept-ranges": "bytes" });
+  for (const key of ["content-range", "content-length"]) if (response.headers.get(key)) resultHeaders.set(key,response.headers.get(key)!);
+  return cors(new Response(response.body,{status:response.status,headers:resultHeaders}));
+}
+async function sendAdsFaqAttachments(input: any, token: string, results: any[]) {
+  for (let index=0; ;index++) {
+    const claim = await faqRpc("bormex_claim_ads_faq_media", { p_parent_id: input.id, p_index: index });
+    if (!claim.claimed) break;
+    let sentId = "", attempted = false;
+    try {
+      const permit = await faqRpc("bormex_authorize_ads_faq", { p_event_id: claim.eventId });
+      if (!permit.allowed) break;
+      const media = claim.media, stored = await readCrmUpload(media.storagePath);
+      if (stored.purpose !== "ads_faq" || stored.questionId !== media.questionId) throw new Error("Invalid FAQ media owner");
+      const url = await signedCrmMediaUrl(media.storagePath);
+      const body = buildWhatsAppMessageBody(input.phone, media.caption || "", { type: stored.type, url, filename: stored.filename, mimeType: stored.mimeType });
+      attempted = true;
+      const response = await postWhatsAppMessage(input.phoneNumberId, token, body, AbortSignal.timeout(10000));
+      const provider = await response.json();
+      if (!response.ok) {
+        await faqRpc("bormex_finish_ads_faq", { p_event_id: claim.eventId, p_status:"failed", p_message_id:null, p_reply_ids:[] });
+        results.push({status:"media_failed",index,code:Number(provider.error?.code)||0});break;
+      }
+      sentId=String(provider.messages?.[0]?.id||"");
+      if (!sentId) throw new Error("Unconfirmed FAQ media send");
+      await upsertItems("messages", [{ id:sentId, conversationId:input.conversationId, channel:"whatsapp", direction:"outbound",
+        from:channelSenderId("whatsapp"),to:input.phone,text:media.caption||"",at:new Date().toISOString(),status:"sent",
+        attachments:[{type:stored.type,storagePath:stored.storagePath,filename:stored.filename,mimeType:stored.mimeType,url:""}],
+        automation:{type:"ads_faq_media",version:1,eventId:input.id,index} }]);
+      await faqRpc("bormex_finish_ads_faq", {p_event_id:claim.eventId,p_status:"sent",p_message_id:sentId,p_reply_ids:[]});
+      results.push({status:"media_sent",index,messageId:sentId});
+    } catch {
+      try { await faqRpc("bormex_finish_ads_faq", {p_event_id:claim.eventId,p_status:attempted?"uncertain":"failed",p_message_id:sentId||null,p_reply_ids:[]}); } catch {}
+      console.error("ads_faq_media_attention",JSON.stringify({eventId:claim.eventId,providerAccepted:Boolean(sentId)}));
+      results.push({status:"media_attention_required",index});break;
+    }
+  }
+}
+
+
 
 function adsFaqReplyIds(body: any): string[] {
   if (body?.interactive?.type === "list") return body.interactive.action.sections.flatMap((s: any) => s.rows.map((r: any) => r.id));
@@ -242,11 +424,15 @@ async function handleAdsFaqWebhook(body: any, verified: boolean) {
   if (!inputs.length) return { skipped: "no_customer_messages" };
   const config = await readAdsFaqConfig();
   if (!config.enabled) return { skipped: "disabled" };
+  const content = await readAdsFaqContent();
   const results: any[] = [];
   for (const input of inputs) {
     const selection = input.kind === "welcome" ? "home" : input.selection;
-    const outgoing = selection ? buildAdsFaqReply(selection, input.phone) : null;
-    if (selection && !outgoing) continue;
+    let outgoing = selection ? buildAdsFaqReply(selection, input.phone, content) : null;
+    if (selection && !outgoing) {
+      outgoing = buildAdsFaqReply("home", input.phone, content);
+      outgoing.interactive.body.text = content.messages.updatedMenu;
+    }
     const claim = await faqRpc("bormex_claim_ads_faq", { p_event: input, p_payload: outgoing });
     if (!claim.claimed) { results.push({ status: "skipped", reason: claim.reason }); continue; }
     let sentId = "";
@@ -257,7 +443,8 @@ async function handleAdsFaqWebhook(body: any, verified: boolean) {
       const token = whatsappSendAccessToken();
       sendAttempted = true;
       // One attempt only. An uncertain response is never automatically retried.
-      const response = await postWhatsAppMessage(input.phoneNumberId, token, outgoing, AbortSignal.timeout(10000));
+      const { faqMedia, ...providerBody } = outgoing;
+      const response = await postWhatsAppMessage(input.phoneNumberId, token, providerBody, AbortSignal.timeout(10000));
       const provider = await response.json();
       if (!response.ok) {
         await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: "failed", p_message_id: null, p_reply_ids: [] });
@@ -278,6 +465,7 @@ async function handleAdsFaqWebhook(body: any, verified: boolean) {
       await upsertItems("messages", [record]);
       await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: "sent", p_message_id: sentId, p_reply_ids: adsFaqReplyIds(outgoing) });
       results.push({ status: "sent", messageId: sentId });
+      if (outgoing.faqMedia?.length) await sendAdsFaqAttachments(input, token, results);
     } catch {
       try { await faqRpc("bormex_finish_ads_faq", { p_event_id: input.id, p_status: sendAttempted ? "uncertain" : "cancelled", p_message_id: sentId || null, p_reply_ids: [] }); } catch { /* The durable reservation still prevents replay. */ }
       console.error("ads_faq_dispatch_attention", JSON.stringify({ eventId: input.id, providerAccepted: Boolean(sentId) }));
@@ -401,6 +589,22 @@ Deno.serve(async (req) => {
       const limit = clampInteger(url.searchParams.get("limit"), 1, CONVERSATION_MESSAGE_LIMIT, CONVERSATION_MESSAGE_LIMIT);
       const before = normalizeSyncCursor(url.searchParams.get("before"));
       return json(await readConversationMessages(conversationId, { limit, before }));
+    }
+
+    if (pathname.startsWith("/api/whatsapp/faq/media")) {
+      if (accessRole !== "ads") return text("Acceso no permitido para este usuario",403);
+      const fileMatch = pathname.match(/^\/api\/whatsapp\/faq\/media\/file\/([^/]+)$/);
+      if (fileMatch && req.method === "GET") return await downloadAdsFaqMedia(decodeURIComponent(fileMatch[1]),req);
+      if (req.method === "POST" && pathname === "/api/whatsapp/faq/media") {
+        const form = await req.formData(); return json(await uploadCrmMedia(form,adsFaqQuestionId(form.get("questionId"))));
+      }
+      if (req.method === "POST" && pathname === "/api/whatsapp/faq/media/session") {
+        const body = await readJson(req); return json(await startCrmUpload(body,adsFaqQuestionId(body.questionId)));
+      }
+      if (req.method === "POST" && pathname === "/api/whatsapp/faq/media/part") return json(await uploadCrmPart(await req.formData(),true));
+      if (req.method === "POST" && pathname === "/api/whatsapp/faq/media/finish") return json(await finishCrmUpload(await readJson(req),true));
+      if (req.method === "POST" && pathname === "/api/whatsapp/faq/media/cancel") { await cancelCrmUpload(await readJson(req),true); return json({ok:true}); }
+      return text("Ruta no encontrada",404);
     }
 
     if (pathname === "/api/whatsapp/faq" && ["GET", "POST"].includes(req.method)) {
@@ -1034,7 +1238,7 @@ function clampInteger(value: unknown, min: number, max: number, fallback: number
 }
 
 async function readSettings() {
-  const params = new URLSearchParams({ select: "key,value", and: "(key.not.like.crmUpload:*,key.not.like.whatsappReceipt:*)" });
+  const params = new URLSearchParams({ select: "key,value", and: "(key.not.like.crmUpload:*,key.not.like.whatsappReceipt:*,key.not.like.whatsappAdsFaqContent*)" });
   const response = await supabaseFetch(`/rest/v1/bormex_settings?${params}`);
   const rows = await response.json();
   if (!response.ok) throw new Error(rows.message || "No se pudo leer configuración");
@@ -4731,15 +4935,16 @@ async function readCrmSession(id: unknown) {
   if (Date.now() > session.expiresAt) throw new HttpError(400, "La subida caducó. Selecciona el archivo de nuevo.");
   return session;
 }
-async function startCrmUpload(body: any) {
-  const channel = String(body.channel || "");
-  const conversationId = String(body.conversationId || "");
-  const conversation = await readItemById("conversations", conversationId);
+async function startCrmUpload(body: any, faqQuestionId = "") {
+  const channel = faqQuestionId ? "whatsapp" : String(body.channel || "");
+  const conversationId = faqQuestionId ? "ads_faq_" + faqQuestionId : String(body.conversationId || "");
+  const conversation = faqQuestionId ? {channel:"whatsapp"} : await readItemById("conversations", conversationId);
   if (!conversation || conversation.channel !== channel) throw new HttpError(400, "Selecciona una conversación válida");
   if (!["whatsapp", "messenger", "instagram"].includes(channel)) throw new HttpError(400, "Canal no soportado");
   const filename = String(body.filename || "archivo").slice(0, 180);
   const mimeType = String(body.mimeType || "application/octet-stream").slice(0, 120);
   const type = inferMediaType(mimeType) || inferMediaType(filename) || "document";
+  if (faqQuestionId) validateAdsFaqMediaKind(mimeType);
   const size = Number(body.size);
   const limit = Math.min(50 * 1024 * 1024, channel === "whatsapp" ? mediaUploadLimit(type) : (type === "image" ? 8 : 25) * 1024 * 1024);
   if (!Number.isSafeInteger(size) || size <= 0 || size > limit) throw new HttpError(400, `El límite para este archivo es ${formatMegabytes(limit)}`);
@@ -4748,13 +4953,14 @@ async function startCrmUpload(body: any) {
   await ensureCrmMediaBucket();
   const uploadId = crypto.randomUUID();
   const session = { uploadId, channel, conversationId, filename, mimeType, size, chunkSize: CRM_UPLOAD_CHUNK_SIZE,
-    parts: Math.ceil(size / CRM_UPLOAD_CHUNK_SIZE), expiresAt: Date.now() + 2 * 60 * 60 * 1000 };
+    ...(faqQuestionId ? { faqQuestionId } : {}), parts: Math.ceil(size / CRM_UPLOAD_CHUNK_SIZE), expiresAt: Date.now() + 2 * 60 * 60 * 1000 };
   await setSetting(crmSessionKey(uploadId), session);
   return { uploadId, chunkSize: session.chunkSize, parts: session.parts };
 }
 function crmPartPath(session: any, index: number) { return `staging/${session.uploadId}/${index}.part`; }
-async function uploadCrmPart(form: FormData) {
+async function uploadCrmPart(form: FormData, faqOnly = false) {
   const session = await readCrmSession(form.get("uploadId"));
+  if (Boolean(session.faqQuestionId) !== faqOnly) throw new HttpError(403,"Esta subida pertenece a otra sección del CRM.");
   if (session.result) return { ok: true, complete: true };
   const index = Number(form.get("index"));
   const file = form.get("file");
@@ -4772,8 +4978,9 @@ async function cleanCrmParts(session: any) {
     body: JSON.stringify({ prefixes: Array.from({ length: session.parts }, (_, i) => crmPartPath(session, i)) }) });
   if (!response.ok) console.error("crm_staging_cleanup", response.status);
 }
-async function finishCrmUpload(body: any) {
+async function finishCrmUpload(body: any, faqOnly = false) {
   const session = await readCrmSession(body.uploadId);
+  if (Boolean(session.faqQuestionId) !== faqOnly) throw new HttpError(403,"Esta subida pertenece a otra sección del CRM.");
   if (session.result) return session.result;
   const parts: Uint8Array[] = [];
   for (let i = 0; i < session.parts; i += 1) {
@@ -4786,26 +4993,28 @@ async function finishCrmUpload(body: any) {
   const form = new FormData();
   form.set("file", new File(parts, session.filename, { type: session.mimeType }));
   form.set("channel", session.channel); form.set("conversationId", session.conversationId);
-  const result = await uploadCrmMedia(form);
+  const result = await uploadCrmMedia(form,session.faqQuestionId || "");
   await setSetting(crmSessionKey(session.uploadId), { ...session, result });
   await cleanCrmParts(session);
   return result;
 }
-async function cancelCrmUpload(body: any) {
+async function cancelCrmUpload(body: any, faqOnly = false) {
   const session = await readCrmSession(body.uploadId);
+  if (Boolean(session.faqQuestionId) !== faqOnly) throw new HttpError(403,"Esta subida pertenece a otra sección del CRM.");
   if (session.result) return;
   await cleanCrmParts(session);
   await setSetting(crmSessionKey(session.uploadId), { ...session, cancelled: true });
 }
 
-async function uploadCrmMedia(form: FormData) {
-  const channel = String(form.get("channel") || "");
-  const conversationId = String(form.get("conversationId") || "");
-  const conversation = await readItemById("conversations", conversationId);
+async function uploadCrmMedia(form: FormData, faqQuestionId = "") {
+  const channel = faqQuestionId ? "whatsapp" : String(form.get("channel") || "");
+  const conversationId = faqQuestionId ? "ads_faq_" + faqQuestionId : String(form.get("conversationId") || "");
+  const conversation = faqQuestionId ? {channel:"whatsapp"} : await readItemById("conversations", conversationId);
   if (!conversation || conversation.channel !== channel) throw new HttpError(400, "Selecciona una conversación válida");
   if (!["whatsapp", "messenger", "instagram"].includes(channel)) throw new HttpError(400, "Canal no soportado");
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) throw new HttpError(400, "Selecciona un archivo válido");
+  if (faqQuestionId) validateAdsFaqMediaKind(file.type);
   const type = inferMediaType(file.type) || inferMediaType(file.name) || "document";
   if (channel === "instagram" && type === "document") throw new HttpError(400, "Instagram permite fotos, videos y audio en este formulario");
   const limit = channel === "whatsapp" ? mediaUploadLimit(type) : (type === "image" ? 8 : 25) * 1024 * 1024;
@@ -4820,8 +5029,9 @@ async function uploadCrmMedia(form: FormData) {
     method: "POST", headers: { "content-type": file.type || "application/octet-stream", "x-upsert": "false" }, body: file,
   });
   if (!response.ok) throw new HttpError(502, "No se pudo guardar el archivo. Intenta de nuevo.");
-  const metadata = { channel, conversationId, type, filename: file.name || filename, mimeType: file.type, storagePath, size: file.size, at: new Date().toISOString(), ...(channel === "whatsapp" ? { whatsappTransport: dualhookRuntimeEnabled() ? "dualhook" : "meta", whatsappCredentialSource: Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send" } : {}) };
+  const metadata = { channel, conversationId, ...(faqQuestionId ? { purpose:"ads_faq",questionId:faqQuestionId } : {}), type, filename: file.name || filename, mimeType: file.type, storagePath, size: file.size, at: new Date().toISOString(), ...(channel === "whatsapp" ? { whatsappTransport: dualhookRuntimeEnabled() ? "dualhook" : "meta", whatsappCredentialSource: Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send" } : {}) };
   await setSetting(`crmUpload:${storagePath}`, metadata);
+  if (faqQuestionId) return { ok:true,...metadata };
   if (channel === "whatsapp") {
     const upload = await uploadWhatsAppMedia(form);
     return { ...upload, storagePath };
