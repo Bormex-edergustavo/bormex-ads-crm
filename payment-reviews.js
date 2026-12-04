@@ -106,7 +106,13 @@ const paymentReviews = (() => {
     return el;
   }
   async function list(more=false) {
-    const v=++version, area=$("reviewList");syncFilters();
+    syncFilters();
+    $("reviewListPanel").hidden = role === "upload_only";
+    if (role === "upload_only") {
+      $("reviewList").replaceChildren();
+      return;
+    }
+    const v=++version, area=$("reviewList");
     $("reviewMore").hidden=true;
     if (!more) {next=null;area.textContent="Cargando…";}
     try {
@@ -119,7 +125,48 @@ const paymentReviews = (() => {
     } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
   }
   $("reviewRefresh").onclick=()=>list();$("reviewMore").onclick=()=>list(true);
-  form.onchange=()=>{requestId="";};
+  const attachments = Array.from(form.querySelectorAll(".review-attachment"));
+  function updateThumbnail(slot, file) {
+    const image = slot.querySelector("img");
+    if (image.src) URL.revokeObjectURL(image.src);
+    image.removeAttribute("src");
+    image.hidden = !file?.type.startsWith("image/");
+    if (!image.hidden) image.src = URL.createObjectURL(file);
+  }
+  form.addEventListener("reset", () => {
+    attachments.forEach(slot => updateThumbnail(slot, null));
+  });
+  form.addEventListener("change", event => {
+    const slot = event.target.closest(".review-attachment");
+    if (!slot) return;
+    requestId = "";
+    updateThumbnail(slot, event.target.files[0]);
+  });
+  document.addEventListener("paste", event => {
+    if (uploading || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
+        $("reviewDialog").open || $("authGate")) return;
+    const clipboard = event.clipboardData;
+    const item = Array.from(clipboard?.items || []).find(i => i.kind === "file" && i.type.startsWith("image/"));
+    const image = item?.getAsFile() || Array.from(clipboard?.files || []).find(f => f.type.startsWith("image/"));
+    if (!image) return;
+    event.preventDefault();
+    const slot = event.target.closest?.(".review-attachment") ||
+      attachments.find(group => !group.querySelector("input").files.length);
+    if (!slot) {
+      message("Selecciona la nota o el comprobante para reemplazar su imagen.");
+      return;
+    }
+    if (!image.size || image.size > 16777216) {
+      message("La imagen debe pesar hasta 16 MB.");
+      return;
+    }
+    const input = slot.querySelector("input");
+    const transfer = new DataTransfer();
+    transfer.items.add(image);
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", {bubbles:true}));
+    message(input.name === "note" ? "Imagen pegada en la nota." : "Imagen pegada en el comprobante.");
+  });
   form.onsubmit=async e=>{
     e.preventDefault(); if(uploading)return;
     const data=new FormData(form);

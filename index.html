@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261204-reviews-1" />
+    <link rel="stylesheet" href="styles.css?v=20261204-paste-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -246,11 +246,22 @@
               <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
             </div><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div>
             <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
-              <form id="reviewUpload"><label>Imagen de la nota<input type="file" name="note" accept="image/*,.heic,.heif,.avif" required></label>
-              <label>Comprobante del cliente<input type="file" name="proof" required><small>Imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small></label>
+              <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
+              <form id="reviewUpload">
+                <div class="review-attachment" data-slot="note" role="group" tabindex="0" aria-labelledby="noteLabel" aria-describedby="reviewPasteHelp">
+                  <label id="noteLabel" for="noteFile">Imagen de la nota</label>
+                  <input id="noteFile" type="file" name="note" accept="image/*,.heic,.heif,.avif" required>
+                  <img class="review-thumbnail" alt="Vista previa de la nota" hidden>
+                </div>
+                <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
+                  <label id="proofLabel" for="proofFile">Comprobante del cliente</label>
+                  <input id="proofFile" type="file" name="proof" required>
+                  <img class="review-thumbnail" alt="Vista previa de tu comprobante" hidden>
+                </div>
               <button class="primary-button">Enviar a confirmación</button></form>
+              <small>El comprobante puede ser una imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small>
             </section>
-            <section class="panel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
+            <section class="panel" id="reviewListPanel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
               <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
               <div class="review-tabs" aria-label="Estado"><button type="button" data-status="pending" aria-pressed="true">Pendientes</button>
               <button type="button" data-status="confirmed" aria-pressed="false">Confirmados</button></div>
@@ -507,7 +518,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="payment-reviews.js?v=20261204-1"></script>
+    <script src="payment-reviews.js?v=20261204-paste-1"></script>
     <script src="app.js?v=20261204-reviews-1"></script>
     <script>
       window.lucide?.createIcons();

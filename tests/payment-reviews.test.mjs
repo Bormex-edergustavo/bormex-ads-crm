@@ -7,7 +7,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../supabase/functions/bormex-confirmaciones/index.ts", import.meta.url), "utf8");
 const files = new Map(), records = new Map();
-const privateKeys = {reviewer:"A".repeat(43), uploader:"B".repeat(43)};
+const privateKeys = {reviewer:"A".repeat(43), uploader:"B".repeat(43), shortUploader:"test01"};
 const digest = value => createHash("sha256").update(value).digest("hex");
 let handle;
 async function backend(input, options = {}) {
@@ -15,7 +15,7 @@ async function backend(input, options = {}) {
   const method = options.method || "GET";
   if (pathname.endsWith("/crm_review_access")) {
     const role = Object.keys(privateKeys).find(role => searchParams.get("digest") === "eq."+digest(privateKeys[role]));
-    return Response.json(role ? [{access_role:role}] : []);
+    return Response.json(role ? [{access_role:role==="shortUploader"?"uploader":role}] : []);
   }
   if (pathname.startsWith("/storage/v1/object/")) {
     const path = pathname.replace("/authenticated/","/").split("/").slice(-2).join("/");
@@ -59,16 +59,20 @@ function form(kind) {
 }
 test("Las dos colas conservan sus documentos, estados y permisos al reintentar", async () => {
   assert.equal((await call("/session","unknown")).status,401);
+  assert.equal((await (await call("/session","shortUploader")).json()).role,"upload_only");
+  assert.equal((await call("/records?kind=sale&status=pending","shortUploader")).status,403);
   const missing=form("sale"); missing.delete("proof");
   assert.equal((await call("/records","uploader",{method:"POST",body:missing})).status,400);
   for (const kind of ["sale","supplement"]) {
     const f=form(kind), id=f.get("id"), prefix="/records/"+id;
-    const submit=()=>call("/records","uploader",{method:"POST",body:f});
+    const submit=()=>call("/records","shortUploader",{method:"POST",body:f});
     assert.equal((await submit()).status,201);
     assert.equal((await submit()).status,200);
     const list=async (kind,status)=>(await (await call("/records?kind="+kind+"&status="+status)).json()).items;
     assert.equal((await list(kind,"pending"))[0].id,id);
     assert(!(await list(kind==="sale"?"supplement":"sale","pending")).some(r=>r.id===id));
+    assert.equal((await call(prefix+"/proof","shortUploader")).status,403);
+    assert.equal((await call(prefix+"/confirm","shortUploader",{method:"POST"})).status,403);
     assert.equal((await call(prefix+"/proof","uploader")).status,403);
     assert.equal(await (await call(prefix+"/proof")).text(),"%PDF-1.7 test");
     assert.equal((await call(prefix+"/note")).headers.get("content-type"),"image/png");

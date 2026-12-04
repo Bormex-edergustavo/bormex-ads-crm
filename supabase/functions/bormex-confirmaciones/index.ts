@@ -31,12 +31,12 @@ async function rows(query: URLSearchParams, table = "crm_payment_reviews") {
 }
 async function roleOf(req: Request) {
   const key = req.headers.get("x-review-key");
-  if (!key || !/^[A-Za-z0-9_-]{32,100}$/.test(key)) throw new Problem(401, "Ingresa tu clave privada de confirmaciones.");
+  if (!key || !/^[A-Za-z0-9_-]{6,100}$/.test(key)) throw new Problem(401, "Ingresa tu clave privada de confirmaciones.");
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
   const digest = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2,"0")).join("");
   const [entry] = await rows(new URLSearchParams({select:"access_role",digest:"eq."+digest}), "crm_review_access");
-  if (!entry) throw new Problem(401, "La clave de confirmaciones es incorrecta.");
-  return entry.access_role;
+  if (!entry || (key.length < 32 && entry.access_role !== "uploader")) throw new Problem(401, "La clave de confirmaciones es incorrecta.");
+  return key.length < 32 ? "upload_only" : entry.access_role;
 }
 function getKind(kind: unknown) {
   if (kind !== "sale" && kind !== "supplement") throw new Problem(400, "Selecciona venta o complemento.");
@@ -70,7 +70,7 @@ async function removeAttempt(folder: string) {
     body:JSON.stringify({prefixes:[folder+"/note",folder+"/proof"]})});
   if (!r.ok) console.error("review storage cleanup failed", r.status);
 }
-async function submit(req: Request) {
+async function submit(req: Request, select: string) {
   if (Number(req.headers.get("content-length")) > limit * 2 + 16384) throw new Problem(413,"Cada archivo puede pesar hasta 16 MB.");
   const f = await req.formData();
   const id = String(f.get("id"));
@@ -79,7 +79,7 @@ async function submit(req: Request) {
   const note = getFile(f,"note"), proof = getFile(f,"proof");
   const [note_type,proof_type] = await Promise.all([fileType(note),fileType(proof)]);
   if (!note_type.startsWith("image/")) throw new Problem(400,"La nota debe ser una imagen.");
-  const [previous] = await lookup(id);
+  const [previous] = await lookup(id, select);
   if (previous) return json(previous);
   const folder = crypto.randomUUID();
   const entry = {id,kind,folder,note_name:note.name.slice(0,255),proof_name:proof.name.slice(0,255),note_type,proof_type};
@@ -89,13 +89,13 @@ async function submit(req: Request) {
       if (!r.ok) throw new Problem(502,"Falló la carga. Puedes volver a intentarlo.");
     }
   } catch (e) { await removeAttempt(folder); throw e; }
-  const saved = await internal("/rest/v1/crm_payment_reviews?select="+publicFields, {method:"POST",
+  const saved = await internal("/rest/v1/crm_payment_reviews?select="+select, {method:"POST",
     headers:{"content-type":"application/json",prefer:"return=representation"},body:JSON.stringify(entry)});
   if (saved.ok) return json((await saved.json())[0],201);
   // A competing retry has its own folder. Remove only this failed attempt.
   if (saved.status < 500) await removeAttempt(folder);
   if (saved.status === 409) {
-    const [existing] = await lookup(id);
+    const [existing] = await lookup(id, select);
     if (existing) return json(existing);
   }
   throw new Problem(502,"No se pudo guardar el registro. Reintenta con los mismos archivos.");
@@ -107,7 +107,10 @@ Deno.serve(async req => {
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/bormex-confirmaciones(?=\/|$)/,"");
     if (path === "/session" && req.method === "GET") return json({role});
-    if (path === "/records" && req.method === "POST") return await submit(req);
+    if (path === "/records" && req.method === "POST") {
+      return await submit(req, role === "upload_only" ? "id,kind,sequence_no,confirmed_at" : publicFields);
+    }
+    if (role === "upload_only") throw new Problem(403, "Esta clave solo permite cargar documentos.");
     if (path === "/records" && req.method === "GET") {
       const kind = getKind(u.searchParams.get("kind"));
       const state = u.searchParams.get("status");
