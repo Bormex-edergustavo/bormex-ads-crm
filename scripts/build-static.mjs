@@ -30,6 +30,7 @@ async function writeStaticFiles(targetDir) {
     writeFile(join(targetDir, "app.js"), js),
     writeFile(join(targetDir, "privacy.html"), privacy),
     cp(join(root, "video-tools.js"), join(targetDir, "video-tools.js")),
+    cp(join(root, "payment-reviews.js"), join(targetDir, "payment-reviews.js")),
     cp(join(root, "upload-tools.js"), join(targetDir, "upload-tools.js")),
     cp(join(root, "vendor"), join(targetDir, "vendor"), { recursive: true }),
   ]);

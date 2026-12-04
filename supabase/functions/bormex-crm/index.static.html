@@ -2215,6 +2215,29 @@ body[data-view="crm"] .topbar { display: none; }
 @media(max-width:760px){.faq-editor-layout{grid-template-columns:minmax(0,1fr)}.faq-sections{position:static;max-height:460px;padding-right:8px}.faq-client-panel{grid-column:1}.faq-tree-node{padding:12px}.faq-tree-branches,.faq-tree-branches ul{margin-left:8px;padding-left:12px}}
 @media(max-width:1080px){body[data-view="settings"] .app-shell,body[data-view="settings"] .app-shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}body[data-view="settings"] .sidebar{min-width:0}#settingsView{grid-template-columns:minmax(0,1fr)}}
 
+#reviewsView [hidden] { display:none !important; }
+body[data-view="reviews"] .topbar [data-open-sale] { display:none; }
+#reviewWorkspace .panel { margin:1rem 0; }
+.review-bar, .review-tabs, .review-row-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+.review-bar { justify-content:space-between; margin-bottom:.9rem; }
+.review-tabs { gap:.25rem; background:#eef2f8; padding:.25rem; border-radius:.7rem; width:fit-content; }
+.review-tabs button { background:transparent; color:#37465f; border:0; padding:.65rem .9rem; border-radius:.5rem; font-weight:650; }
+.review-tabs button[aria-pressed="true"] { background:#fff; color:#164ab5; box-shadow:0 1px 4px #1e36592c; }
+#reviewUpload, #reviewUnlock { display:flex; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-top:1rem; }
+#reviewsView label { display:grid; gap:.4rem; max-width:100%; font-weight:600; }
+#reviewUpload input { max-width:100%; }
+#reviewsView small { color:#536079; font-weight:400; }
+#reviewUnlock button, #reviewUpload button { align-self:center; }
+.review-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; padding:1rem 0; border-bottom:1px solid #e2e7ee; }
+.review-row strong,.review-row small { display:block; overflow-wrap:anywhere; }
+.review-row-actions button { font-size:.86rem; }
+#reviewDialog { border:0; border-radius:1rem; width:min(800px,94vw); max-height:90vh; padding:1.2rem; }
+#reviewDialog::backdrop { background:#15203599; }
+#reviewFilename { overflow-wrap:anywhere; }
+#reviewPreview img,#reviewPreview iframe { display:block; max-width:100%; max-height:60vh; margin:1rem auto; }
+#reviewPreview iframe { width:100%; height:55vh; border:0; }
+#reviewMessage { font-weight:600; }
+
 </style>
   </head>
   <body>
@@ -2236,6 +2259,7 @@ body[data-view="crm"] .topbar { display: none; }
           <button class="nav-item active" data-view="dashboard" type="button"><i data-lucide="layout-dashboard"></i><span>Panel</span></button>
           <button class="nav-item" data-view="crm" type="button"><i data-lucide="messages-square"></i><span>CRM</span></button>
           <button class="nav-item" data-view="sales" type="button"><i data-lucide="receipt-text"></i><span>Ventas</span></button>
+          <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
           <button class="nav-item" data-view="leads" type="button"><i data-lucide="user-round-check"></i><span>Leads</span></button>
           <button class="nav-item" data-view="ads" type="button"><i data-lucide="megaphone"></i><span>Anuncios</span></button>
           <button class="nav-item" data-view="settings" type="button"><i data-lucide="sliders-horizontal"></i><span>Datos</span></button>
@@ -2443,6 +2467,33 @@ body[data-view="crm"] .topbar { display: none; }
           </section>
         </section>
 
+        <section class="view" id="reviewsView">
+          <section class="panel review-login" id="reviewGate">
+            <h2>Acceso a confirmaciones</h2>
+            <form id="reviewUnlock"><label>Clave privada de carga o confirmación<input name="key" type="password" required autocomplete="current-password"></label>
+              <button class="primary-button">Entrar</button></form>
+          </section>
+          <div id="reviewWorkspace" hidden>
+            <div class="review-bar"><div class="review-tabs" aria-label="Tipo de registro">
+              <button type="button" data-kind="sale" aria-pressed="true">Ventas</button>
+              <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
+            </div><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div>
+            <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
+              <form id="reviewUpload"><label>Imagen de la nota<input type="file" name="note" accept="image/*,.heic,.heif,.avif" required></label>
+              <label>Comprobante del cliente<input type="file" name="proof" required><small>Imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small></label>
+              <button class="primary-button">Enviar a confirmación</button></form>
+            </section>
+            <section class="panel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
+              <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
+              <div class="review-tabs" aria-label="Estado"><button type="button" data-status="pending" aria-pressed="true">Pendientes</button>
+              <button type="button" data-status="confirmed" aria-pressed="false">Confirmados</button></div>
+              <div id="reviewList"></div><button type="button" class="secondary-button" id="reviewMore" hidden>Ver más</button>
+            </section>
+          </div>
+          <p id="reviewMessage" role="status" aria-live="polite"></p>
+          <dialog id="reviewDialog"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
+            <div id="reviewPreview"></div><a class="secondary-button" id="reviewDownload">Descargar archivo</a></dialog>
+        </section>
         <section class="view" id="salesView">
           <section class="panel">
             <div class="panel-header">
@@ -2690,6 +2741,148 @@ body[data-view="crm"] .topbar { display: none; }
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script>
+const paymentReviews = (() => {
+  const publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuYWplbGJ5emtyaWZ1a2Znbnh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MTQ1ODQsImV4cCI6MjA5MDk5MDU4NH0.uVdTA_AUvI_9B6l3YLcBn0CLNxSb0heCyoUK5VRRzI4";
+  const endpoint = "https://tnajelbyzkrifukfgnxv.supabase.co/functions/v1/bormex-confirmaciones";
+  const $ = id => document.getElementById(id);
+  const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
+  const message = text => { $("reviewMessage").textContent = text; };
+  const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
+  let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
+  let kind = "sale", status = "pending", next = null, version = 0, previewUrl = "";
+  let requestId = "", uploading = false, epoch = 0;
+  async function request(path, options = {}) {
+    const session = epoch;
+    const r = await fetch(endpoint + path, {...options,cache:"no-store",headers:{
+      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":key
+    }});
+    if (session !== epoch) throw new Error("El acceso ha cambiado.");
+    if (!r.ok) {
+      const data = await r.json().catch(()=>({}));
+      if (r.status === 401) lock();
+      throw new Error(data.error || "No se pudo completar la operación.");
+    }
+    return r;
+  }
+  function closePreview() {
+    $("reviewDialog").close();
+    $("reviewPreview").replaceChildren();
+    $("reviewDownload").removeAttribute("href");
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = "";
+  }
+  function lock() {
+    epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
+    sessionStorage.removeItem("bormex-review-key");
+    closePreview(); form.reset(); $("reviewUnlock").reset();
+    $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
+    message("");
+  }
+  async function open() {
+    if (!key) return;
+    const session = epoch;
+    try {
+      const result = await (await request("/session")).json();
+      if (session !== epoch) return;
+      role = result.role;
+      sessionStorage.setItem("bormex-review-key",key);
+      gate.hidden = true; workspace.hidden = false; $("reviewUnlock").reset();
+      await list();
+    } catch (e) { message(e.message); }
+  }
+  $("reviewUnlock").onsubmit = async e => {
+    e.preventDefault(); key = e.target.elements.key.value.trim(); await open();
+  };
+  $("reviewLock").onclick = lock;
+  function syncFilters() {
+    document.querySelectorAll("#reviewsView [data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
+    document.querySelectorAll("#reviewsView [data-status]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.status===status)));
+    $("reviewUploadTitle").textContent = "Cargar "+labels[kind][0];
+    $("reviewListTitle").textContent = labels[kind][1];
+    document.querySelector('#reviewsView [data-status="confirmed"]').textContent=kind==="sale"?"Confirmadas":"Confirmados";
+  }
+  workspace.querySelectorAll("[data-kind],[data-status]").forEach(b=>b.onclick=()=>{
+    if (uploading) return;
+    if (b.dataset.kind && kind !== b.dataset.kind) {
+      kind=b.dataset.kind; status="pending"; form.reset(); requestId="";
+    }
+    if (b.dataset.status) status=b.dataset.status;
+    message(""); list();
+  });
+  function button(label, action) {
+    const b=document.createElement("button"); b.type="button"; b.className="secondary-button"; b.textContent=label;
+    b.onclick=async()=>{b.disabled=true; try { await action(); } catch(e){message(e.message);} finally{b.disabled=false;}};
+    return b;
+  }
+  async function preview(row,slot) {
+    const session=epoch;
+    const blob=await (await request("/records/"+row.id+"/"+slot)).blob();
+    if (session!==epoch || document.body.dataset.view!=="reviews") return;
+    closePreview(); previewUrl=URL.createObjectURL(blob);
+    const name=row[slot+"_name"], area=$("reviewPreview");
+    $("reviewFilename").textContent=name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
+    if (blob.type==="application/pdf") {
+      const frame=document.createElement("iframe");frame.title=name;frame.src=previewUrl;area.append(frame);
+    } else if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(blob.type)) {
+      const img=new Image();img.alt=name;img.src=previewUrl;area.append(img);
+    } else area.textContent="Descarga este archivo para revisarlo.";
+    $("reviewDialog").showModal();
+  }
+  $("reviewClose").onclick=closePreview;
+  $("reviewDialog").oncancel=e=>{e.preventDefault();closePreview();};
+  const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
+  function renderRow(row) {
+    const el=document.createElement("article");el.className="review-row";
+    const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
+    title.textContent="#"+row.sequence_no+" · "+row.note_name;
+    detail.textContent=(row.confirmed_at?"Confirmación · "+date(row.confirmed_at):"Pendiente · "+date(row.created_at))+" · "+row.proof_name;
+    info.append(title,detail);el.append(info);
+    if (role==="reviewer") {
+      const actions=document.createElement("div");actions.className="review-row-actions";
+      actions.append(button("Ver nota",()=>preview(row,"note")),button("Ver comprobante",()=>preview(row,"proof")));
+      if (!row.confirmed_at) actions.append(button("Confirmar "+labels[row.kind][0],async()=>{
+        await request("/records/"+row.id+"/confirm",{method:"POST"});
+        await list();message("Confirmación guardada para el registro #"+row.sequence_no+".");
+      }));
+      el.append(actions);
+    }
+    return el;
+  }
+  async function list(more=false) {
+    const v=++version, area=$("reviewList");syncFilters();
+    $("reviewMore").hidden=true;
+    if (!more) {next=null;area.textContent="Cargando…";}
+    try {
+      const data=await (await request("/records?kind="+kind+"&status="+status+(more?"&before="+next:""))).json();
+      if (v!==version) return;
+      if (!more) area.replaceChildren();
+      for (const row of data.items) area.append(renderRow(row));
+      if (!area.childNodes.length) area.textContent="Sin registros en esta lista.";
+      next=data.next;$("reviewMore").hidden=!next;
+    } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
+  }
+  $("reviewRefresh").onclick=()=>list();$("reviewMore").onclick=()=>list(true);
+  form.onchange=()=>{requestId="";};
+  form.onsubmit=async e=>{
+    e.preventDefault(); if(uploading)return;
+    const data=new FormData(form);
+    if (["note","proof"].some(k=>!data.get(k)?.size || data.get(k).size>16777216)) {message("Adjunta dos archivos de hasta 16 MB cada uno.");return;}
+    uploading=true;requestId ||= crypto.randomUUID();
+    data.set("id",requestId);data.set("kind",kind);
+    Array.from(form.elements).forEach(el=>el.disabled=true);
+    message("Subiendo archivos…");
+    try {
+      const row=await (await request("/records",{method:"POST",body:data})).json();
+      form.reset();requestId="";status=row.confirmed_at?"confirmed":"pending";
+      await list();message("Registro #"+row.sequence_no+" guardado.");
+    } catch(e) {message(e.message);}
+    finally {uploading=false;Array.from(form.elements).forEach(el=>el.disabled=false);}
+  };
+  return {open,lock};
+})();
+
+</script>
+    <script>
 const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
@@ -2808,7 +3001,7 @@ function isSalesRole() {
 }
 
 function isSalesRoleViewAllowed(view) {
-  return !isSalesRole() || ["crm", "sales"].includes(view);
+  return !isSalesRole() || ["crm", "sales", "reviews"].includes(view);
 }
 
 function isSalesViewActive() {
@@ -2860,6 +3053,7 @@ function wait(ms) {
 }
 
 function resetRemoteSessionState({ clearData = false } = {}) {
+  paymentReviews.lock();
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   replyAttachmentFile = null;
   replyUploadCache = null;
@@ -4607,10 +4801,12 @@ function setView(view) {
     dashboard: "Panel",
     crm: "CRM",
     sales: "Ventas",
+    reviews: "Confirmaciones",
     leads: "Leads",
     ads: "Anuncios",
     settings: "Datos",
   }[view];
+  if (view === "reviews") paymentReviews.open();
   renderActiveView(view);
 }
 
@@ -4618,7 +4814,7 @@ function applyRoleAccess() {
   const salesOnly = isSalesRole();
   document.body.dataset.role = accessRole || "unknown";
   document.querySelectorAll(".nav-item").forEach((button) => {
-    button.hidden = salesOnly && !["crm", "sales"].includes(button.dataset.view);
+    button.hidden = salesOnly && !["crm", "sales", "reviews"].includes(button.dataset.view);
   });
   document.getElementById("exportJson").hidden = salesOnly;
   document.querySelector("[data-crm-export]").hidden = salesOnly;

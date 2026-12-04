@@ -1,0 +1,83 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import { createHash, randomUUID } from "node:crypto";
+import vm from "node:vm";
+
+const source = readFileSync(new URL("../supabase/functions/bormex-confirmaciones/index.ts", import.meta.url), "utf8");
+const files = new Map(), records = new Map();
+const privateKeys = {reviewer:"A".repeat(43), uploader:"B".repeat(43)};
+const digest = value => createHash("sha256").update(value).digest("hex");
+let handle;
+async function backend(input, options = {}) {
+  const { pathname, searchParams } = new URL(input);
+  const method = options.method || "GET";
+  if (pathname.endsWith("/crm_review_access")) {
+    const role = Object.keys(privateKeys).find(role => searchParams.get("digest") === "eq."+digest(privateKeys[role]));
+    return Response.json(role ? [{access_role:role}] : []);
+  }
+  if (pathname.startsWith("/storage/v1/object/")) {
+    const path = pathname.replace("/authenticated/","/").split("/").slice(-2).join("/");
+    if (method === "POST") files.set(path,options.body);
+    return new Response(method === "POST" ? null : files.get(path));
+  }
+  assert.equal(pathname,"/rest/v1/crm_payment_reviews","Only the review ledger may be changed");
+  const id = searchParams.get("id")?.slice(3);
+  const record = records.get(id);
+  if (method === "POST") {
+    const item = JSON.parse(options.body);
+    item.confirmed_at = null;
+    records.set(item.id,item);
+    return Response.json([item],{status:201});
+  }
+  if (method === "PATCH") {
+    assert.equal(searchParams.get("confirmed_at"),"is.null");
+    if (record && !record.confirmed_at) Object.assign(record,JSON.parse(options.body));
+    return new Response(null,{status:204});
+  }
+  if (id) return Response.json(record?[record]:[]);
+  return Response.json([...records.values()].filter(row =>
+    "eq."+row.kind === searchParams.get("kind") &&
+    (row.confirmed_at ? "not.is.null" : "is.null") === searchParams.get("confirmed_at")));
+}
+vm.runInNewContext(stripTypeScriptTypes(source,{mode:"transform"}), {
+  Deno:{env:{get:k=>k==="SUPABASE_URL"?"https://test.local":"local-service"},serve:fn=>{handle=fn;}},
+  fetch:backend, crypto, Request, Response, File, URL, URLSearchParams, TextEncoder, console
+});
+function call(path,role="reviewer",options={}) {
+  return handle(new Request("https://test.local/bormex-confirmaciones"+path,{
+    ...options,headers:{"x-review-key":privateKeys[role] || "invalid"}
+  }));
+}
+function form(kind) {
+  const f = new FormData();
+  f.set("id",randomUUID()); f.set("kind",kind);
+  f.set("note",new Blob([Buffer.from("89504e470d0a1a0a","hex")]),"nota.png");
+  f.set("proof",new Blob(["%PDF-1.7 test"]),"pago.pdf");
+  return f;
+}
+test("Las dos colas conservan sus documentos, estados y permisos al reintentar", async () => {
+  assert.equal((await call("/session","unknown")).status,401);
+  const missing=form("sale"); missing.delete("proof");
+  assert.equal((await call("/records","uploader",{method:"POST",body:missing})).status,400);
+  for (const kind of ["sale","supplement"]) {
+    const f=form(kind), id=f.get("id"), prefix="/records/"+id;
+    const submit=()=>call("/records","uploader",{method:"POST",body:f});
+    assert.equal((await submit()).status,201);
+    assert.equal((await submit()).status,200);
+    const list=async (kind,status)=>(await (await call("/records?kind="+kind+"&status="+status)).json()).items;
+    assert.equal((await list(kind,"pending"))[0].id,id);
+    assert(!(await list(kind==="sale"?"supplement":"sale","pending")).some(r=>r.id===id));
+    assert.equal((await call(prefix+"/proof","uploader")).status,403);
+    assert.equal(await (await call(prefix+"/proof")).text(),"%PDF-1.7 test");
+    assert.equal((await call(prefix+"/note")).headers.get("content-type"),"image/png");
+    assert.equal((await call(prefix+"/confirm","uploader",{method:"POST"})).status,403);
+    const confirm=async ()=>(await (await call(prefix+"/confirm","reviewer",{method:"POST"})).json()).confirmed_at;
+    const first=await confirm();
+    assert(first); assert.equal(await confirm(),first);
+    assert.equal((await list(kind,"pending")).length,0);
+    assert.equal((await list(kind,"confirmed"))[0].id,id);
+  }
+  assert.equal(files.size,4);assert.equal(records.size,2);
+});

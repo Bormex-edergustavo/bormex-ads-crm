@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261103-faq-editor-media-1" />
+    <link rel="stylesheet" href="styles.css?v=20261204-reviews-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -26,6 +26,7 @@
           <button class="nav-item active" data-view="dashboard" type="button"><i data-lucide="layout-dashboard"></i><span>Panel</span></button>
           <button class="nav-item" data-view="crm" type="button"><i data-lucide="messages-square"></i><span>CRM</span></button>
           <button class="nav-item" data-view="sales" type="button"><i data-lucide="receipt-text"></i><span>Ventas</span></button>
+          <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
           <button class="nav-item" data-view="leads" type="button"><i data-lucide="user-round-check"></i><span>Leads</span></button>
           <button class="nav-item" data-view="ads" type="button"><i data-lucide="megaphone"></i><span>Anuncios</span></button>
           <button class="nav-item" data-view="settings" type="button"><i data-lucide="sliders-horizontal"></i><span>Datos</span></button>
@@ -233,6 +234,33 @@
           </section>
         </section>
 
+        <section class="view" id="reviewsView">
+          <section class="panel review-login" id="reviewGate">
+            <h2>Acceso a confirmaciones</h2>
+            <form id="reviewUnlock"><label>Clave privada de carga o confirmación<input name="key" type="password" required autocomplete="current-password"></label>
+              <button class="primary-button">Entrar</button></form>
+          </section>
+          <div id="reviewWorkspace" hidden>
+            <div class="review-bar"><div class="review-tabs" aria-label="Tipo de registro">
+              <button type="button" data-kind="sale" aria-pressed="true">Ventas</button>
+              <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
+            </div><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div>
+            <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
+              <form id="reviewUpload"><label>Imagen de la nota<input type="file" name="note" accept="image/*,.heic,.heif,.avif" required></label>
+              <label>Comprobante del cliente<input type="file" name="proof" required><small>Imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small></label>
+              <button class="primary-button">Enviar a confirmación</button></form>
+            </section>
+            <section class="panel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
+              <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
+              <div class="review-tabs" aria-label="Estado"><button type="button" data-status="pending" aria-pressed="true">Pendientes</button>
+              <button type="button" data-status="confirmed" aria-pressed="false">Confirmados</button></div>
+              <div id="reviewList"></div><button type="button" class="secondary-button" id="reviewMore" hidden>Ver más</button>
+            </section>
+          </div>
+          <p id="reviewMessage" role="status" aria-live="polite"></p>
+          <dialog id="reviewDialog"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
+            <div id="reviewPreview"></div><a class="secondary-button" id="reviewDownload">Descargar archivo</a></dialog>
+        </section>
         <section class="view" id="salesView">
           <section class="panel">
             <div class="panel-header">
@@ -479,7 +507,8 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="app.js?v=20261103-faq-editor-media-1"></script>
+    <script src="payment-reviews.js?v=20261204-1"></script>
+    <script src="app.js?v=20261204-reviews-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

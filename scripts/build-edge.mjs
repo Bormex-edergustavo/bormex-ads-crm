@@ -11,7 +11,9 @@ const [html, css, js] = await Promise.all([
   readFile(join(root, "app.js"), "utf8"),
 ]);
 
+const reviews = await readFile(join(root, "payment-reviews.js"), "utf8");
 const bundled = html
+  .replace(/<script src="payment-reviews\.js[^"]*"><\/script>/, () => `<script>\n${reviews}\n</script>`)
   .replace(/<link rel="stylesheet" href="styles\.css(?:\?[^"]*)?"\s*\/?>/, `<style>\n${css}\n</style>`)
   .replace(/<script src="app\.js(?:\?[^"]*)?"><\/script>/, `<script>\n${js}\n</script>`);
 

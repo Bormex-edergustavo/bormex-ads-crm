@@ -116,7 +116,7 @@ function isSalesRole() {
 }
 
 function isSalesRoleViewAllowed(view) {
-  return !isSalesRole() || ["crm", "sales"].includes(view);
+  return !isSalesRole() || ["crm", "sales", "reviews"].includes(view);
 }
 
 function isSalesViewActive() {
@@ -168,6 +168,7 @@ function wait(ms) {
 }
 
 function resetRemoteSessionState({ clearData = false } = {}) {
+  paymentReviews.lock();
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   replyAttachmentFile = null;
   replyUploadCache = null;
@@ -1915,10 +1916,12 @@ function setView(view) {
     dashboard: "Panel",
     crm: "CRM",
     sales: "Ventas",
+    reviews: "Confirmaciones",
     leads: "Leads",
     ads: "Anuncios",
     settings: "Datos",
   }[view];
+  if (view === "reviews") paymentReviews.open();
   renderActiveView(view);
 }
 
@@ -1926,7 +1929,7 @@ function applyRoleAccess() {
   const salesOnly = isSalesRole();
   document.body.dataset.role = accessRole || "unknown";
   document.querySelectorAll(".nav-item").forEach((button) => {
-    button.hidden = salesOnly && !["crm", "sales"].includes(button.dataset.view);
+    button.hidden = salesOnly && !["crm", "sales", "reviews"].includes(button.dataset.view);
   });
   document.getElementById("exportJson").hidden = salesOnly;
   document.querySelector("[data-crm-export]").hidden = salesOnly;

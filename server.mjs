@@ -379,7 +379,7 @@ function getAccessRole(req) {
 function isPathAllowed(pathname, method, role) {
   if (role === "ads") return true;
   if (role !== "sales") return false;
-  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/privacy.html"].includes(pathname)) return true;
+  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/payment-reviews.js", "/privacy.html"].includes(pathname)) return true;
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/sales") return true;
   if (method === "DELETE" && pathname.startsWith("/api/sales/")) return true;
