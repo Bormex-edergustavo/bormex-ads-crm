@@ -3907,6 +3907,7 @@ applySidebarState();
 render();
 saveState();
 
+if (["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash)) setView("reviews");
 if (!panelCode) showAuthGate();
 syncFromServer().then((changed) => {
   if (changed) render();

@@ -87,6 +87,10 @@ test("Las dos colas conservan sus documentos, estados y permisos al reintentar",
     assert.equal((await call(prefix+"/note")).headers.get("content-type"),"image/png");
     assert.equal((await call(prefix+"/confirm","uploader",{method:"POST"})).status,403);
     const confirm=async ()=>(await (await call(prefix+"/confirm","reviewer",{method:"POST"})).json()).confirmed_at;
+    assert.equal((await call(prefix,"shortUploader")).status,403);
+    assert.equal((await call(prefix,"uploader")).status,403);
+    const selected = await (await call(prefix)).json();
+    assert.equal(selected.id,id); assert.equal(selected.kind,kind);
     const first=await confirm();
     assert(first); assert.equal(await confirm(),first);
     assert.equal((await list(kind,"pending")).length,0);

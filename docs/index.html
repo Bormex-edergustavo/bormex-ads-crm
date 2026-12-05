@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261204-archivo-1" />
+    <link rel="stylesheet" href="styles.css?v=20261205-pasos-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -261,8 +261,17 @@
               <button class="primary-button">Enviar a confirmación</button></form>
               <small>El comprobante puede ser una imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small>
             </section>
-            <section class="panel" id="reviewListPanel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
+            <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
+              <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
               <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
+              <p id="reviewReceipt" hidden></p>
+              <form id="reviewContinue" hidden>
+                <p id="reviewContinueHelp"></p>
+                <label>Tu clave personal<input name="key" type="password" required autocomplete="current-password"></label>
+                <button class="primary-button" type="submit">Continuar con mi clave personal</button>
+                <p role="status" id="reviewContinueStatus"></p>
+              </form>
+              <div id="reviewQueues">
               <div class="review-tabs" aria-label="Lista de registros">
                 <button type="button" data-scope="active" aria-pressed="true">En seguimiento</button>
                 <button type="button" data-scope="archived" aria-pressed="false">Archivados</button>
@@ -276,6 +285,7 @@
                 </select></label>
               </div>
               <div id="reviewList"></div><button type="button" class="secondary-button" id="reviewMore" hidden>Ver más</button>
+              </div>
             </section>
           </div>
           <p id="reviewMessage" role="status" aria-live="polite"></p>
@@ -528,8 +538,8 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="payment-reviews.js?v=20261204-archivo-1"></script>
-    <script src="app.js?v=20261204-reviews-1"></script>
+    <script src="payment-reviews.js?v=20261205-pasos-1"></script>
+    <script src="app.js?v=20261205-pasos-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

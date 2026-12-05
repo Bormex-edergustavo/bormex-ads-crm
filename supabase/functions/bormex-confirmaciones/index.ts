@@ -143,6 +143,11 @@ Deno.serve(async req => {
     const [, , id, action] = path.split("/");
     if (!path.startsWith("/records/") || !uuid.test(id)) throw new Problem(404,"Registro no encontrado.");
     if (role !== "reviewer") throw new Problem(403,"Se requiere la clave del responsable de confirmar.");
+    if (req.method === "GET" && path === "/records/"+id) {
+      const [record] = await lookup(id);
+      if (!record) throw new Problem(404,"Registro no encontrado.");
+      return json(record);
+    }
     const marks: Record<string, {column:string, kind?:string}> = {
       confirm:{column:"confirmed_at"},
       "record-excel":{column:"excel_recorded_at", kind:"supplement"},

@@ -6,18 +6,25 @@ const paymentReviews = (() => {
   const message = text => { $("reviewMessage").textContent = text; };
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
-  let kind = "sale", scope = "active", next = null, version = 0, previewUrl = "";
+  let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
   let requestId = "", uploading = false, epoch = 0;
-  async function request(path, options = {}) {
+  const receiptKey = () => "bormex-review-receipt-"+kind;
+  function lastReceipt() {
+    try { return JSON.parse(sessionStorage.getItem(receiptKey())); } catch { return null; }
+  }
+  function focusSteps() {
+    if (document.body.dataset.view === "reviews" && !workspace.hidden) $("reviewListTitle").focus();
+  }
+  async function request(path, options = {}, candidateKey) {
     const session = epoch;
     const r = await fetch(endpoint + path, {...options,cache:"no-store",headers:{
-      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":key
+      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":candidateKey ?? key
     }});
     if (session !== epoch) throw new Error("El acceso ha cambiado.");
     if (!r.ok) {
       const data = await r.json().catch(()=>({}));
-      if (r.status === 401) lock();
-      throw new Error(data.error || "No se pudo completar la operación.");
+      if (r.status === 401 && candidateKey === undefined) lock();
+      throw Object.assign(new Error(data.error || "No se pudo completar la operación."), {status:r.status});
     }
     return r;
   }
@@ -31,6 +38,10 @@ const paymentReviews = (() => {
   function lock() {
     epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
     sessionStorage.removeItem("bormex-review-key");
+    sessionStorage.removeItem("bormex-review-receipt-sale");
+    sessionStorage.removeItem("bormex-review-receipt-supplement");
+    $("reviewContinue").reset();
+    $("reviewContinueStatus").textContent = "";
     scope = "active"; resetFilters();
     closePreview(); form.reset(); $("reviewUnlock").reset();
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
@@ -48,10 +59,31 @@ const paymentReviews = (() => {
       sessionStorage.setItem("bormex-review-key",key);
       gate.hidden = true; workspace.hidden = false; $("reviewUnlock").reset();
       await list();
+      if (location.hash.startsWith("#confirmaciones-")) focusSteps();
     } catch (e) { message(e.message); }
   }
   $("reviewUnlock").onsubmit = async e => {
     e.preventDefault(); key = e.target.elements.key.value.trim(); await open();
+  };
+  $("reviewContinue").onsubmit = async e => {
+    e.preventDefault();
+    const login = e.currentTarget;
+    const candidate = login.elements.key.value.trim();
+    const session = epoch;
+    const submit = login.querySelector("button");
+    submit.disabled = true;
+    $("reviewContinueStatus").textContent = "";
+    try {
+      const auth = await (await request("/session", {}, candidate)).json();
+      if (session !== epoch) return;
+      if (auth.role !== "reviewer") throw new Error("Para confirmar, ingresa tu clave personal.");
+      key = candidate; role = auth.role;
+      sessionStorage.setItem("bormex-review-key",key);
+      login.reset(); scope = "active"; resetFilters();
+      await list(); focusSteps();
+    } catch (error) {
+      if (session === epoch) $("reviewContinueStatus").textContent = error.message;
+    } finally { submit.disabled = false; }
   };
   $("reviewLock").onclick = lock;
   function resetFilters() {
@@ -62,7 +94,16 @@ const paymentReviews = (() => {
     workspace.querySelectorAll("[data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
     workspace.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===scope)));
     $("reviewUploadTitle").textContent = "Cargar "+labels[kind][0];
-    $("reviewListTitle").textContent = labels[kind][1];
+    $("reviewListTitle").textContent = "Siguientes pasos · "+labels[kind][1];
+    const receipt = lastReceipt();
+    $("reviewReceipt").hidden = !receipt || scope !== "active";
+    $("reviewReceipt").textContent = receipt ? "Última carga en esta pestaña: "+labels[kind][0]+" #"+receipt.number+"." : "";
+    $("reviewContinue").hidden = role === "reviewer";
+    $("reviewQueues").hidden = role === "upload_only";
+    $("reviewRefresh").hidden = role === "upload_only";
+    $("reviewContinueHelp").textContent = kind === "sale"
+      ? "Confirma aquí que recibiste el pago y que cargaste la venta al sistema."
+      : "Confirma aquí que recibiste el pago y que cargaste el complemento al Excel.";
     $("reviewEntryLabel").textContent = kind === "sale" ? "Sistema" : "Excel";
     $("reviewFilters").hidden = scope === "archived";
   }
@@ -101,7 +142,7 @@ const paymentReviews = (() => {
   $("reviewDialog").oncancel=e=>{e.preventDefault();closePreview();};
   const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
   function renderRow(row) {
-    const el=document.createElement("article");el.className="review-row";
+    const el=document.createElement("article");el.className="review-row";el.dataset.recordId=row.id;
     const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
     title.textContent="#"+row.sequence_no+" · "+row.note_name;
     detail.textContent = date(row.created_at)+" · "+row.proof_name;
@@ -125,6 +166,7 @@ const paymentReviews = (() => {
       actions.append(button("Ver nota",()=>preview(row,"note")),button("Ver comprobante",()=>preview(row,"proof")));
       const saveMark = async (action, text) => {
         const updated = await (await request("/records/"+row.id+"/"+action,{method:"POST"})).json();
+        if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
         await list();
         message(updated.is_archived ? "Registro #"+row.sequence_no+" completado. Puedes consultarlo en Archivados." : text+" · Registro #"+row.sequence_no);
       };
@@ -140,7 +182,6 @@ const paymentReviews = (() => {
   }
   async function list(more=false) {
     syncFilters();
-    $("reviewListPanel").hidden = role === "upload_only";
     if (role === "upload_only") {
       $("reviewList").replaceChildren();
       return;
@@ -155,7 +196,26 @@ const paymentReviews = (() => {
       const data = await (await request("/records?"+filters)).json();
       if (v!==version) return;
       if (!more) area.replaceChildren();
-      for (const row of data.items) area.append(renderRow(row));
+      const receipt = lastReceipt();
+      if (!more && role === "reviewer" && scope === "active" && receipt &&
+          $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all") {
+        const index = data.items.findIndex(item => item.id === receipt.id);
+        if (index > 0) data.items.unshift(data.items.splice(index, 1)[0]);
+        if (index === -1) {
+          try {
+            const current = await (await request("/records/"+encodeURIComponent(receipt.id))).json();
+            if (v !== version) return;
+            if (current.kind === kind && !current.is_archived) data.items.unshift(current);
+            else { sessionStorage.removeItem(receiptKey()); syncFilters(); }
+          } catch (error) {
+            if (v !== version) return;
+            if (error.status === 404) { sessionStorage.removeItem(receiptKey()); syncFilters(); }
+            else message(error.message);
+          }
+        }
+      }
+      const visible = new Set(Array.from(area.children, el => el.dataset.recordId));
+      for (const row of data.items) if (!visible.has(row.id)) area.append(renderRow(row));
       if (!area.childNodes.length) area.textContent = scope === "archived" ? "Aún no hay registros archivados." : "Sin registros en seguimiento con estos filtros.";
       next=data.next;$("reviewMore").hidden=!next;
     } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
@@ -213,9 +273,10 @@ const paymentReviews = (() => {
     message("Subiendo archivos…");
     try {
       const row=await (await request("/records",{method:"POST",body:data})).json();
+      sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no}));
       form.reset();requestId="";
       scope = "active"; resetFilters();
-      await list();message("Registro #"+row.sequence_no+" guardado.");
+      await list();message("Registro #"+row.sequence_no+" guardado.");focusSteps();
     } catch(e) {message(e.message);}
     finally {uploading=false;Array.from(form.elements).forEach(el=>el.disabled=false);}
   };
