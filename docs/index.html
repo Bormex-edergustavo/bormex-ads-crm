@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261205-colores-1" />
+    <link rel="stylesheet" href="styles.css?v=20261205-usuario-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -153,6 +153,14 @@
               <div class="activity-list" id="recentSales"></div>
             </section>
           </div>
+        </section>
+
+        <section class="view" id="guestCrmView">
+          <section class="panel">
+            <h2>Conversaciones del equipo</h2>
+            <p>Ingresa con tu código del CRM para consultar los chats de clientes y responder mensajes.</p>
+            <button class="primary-button" type="button" id="openCrmLogin">Entrar al CRM con código</button>
+          </section>
         </section>
 
         <section class="view" id="crmView" aria-label="Bandeja de conversaciones">
@@ -547,7 +555,7 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="payment-reviews.js?v=20261205-colores-1"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="app.js?v=20261205-pasos-1"></script>
+    <script src="app.js?v=20261205-usuario-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

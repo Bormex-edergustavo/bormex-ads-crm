@@ -2373,3 +2373,14 @@ body:is([data-view="sales"], [data-view="reviews"]) {
     &, & * { transition-duration: 0s; }
   }
 }
+
+.topbar-actions [hidden], .sidebar-footer [hidden] { display: none; }
+body[data-role="guest"] .nav-item span { display: block; }
+body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
+@media (min-width: 1081px) {
+  body[data-role="guest"] .app-shell.sidebar-collapsed { grid-template-columns: 200px minmax(0, 1fr); }
+}
+@media (max-width: 1080px) {
+  body[data-role="guest"] .sidebar { min-width: 0; }
+  body[data-role="guest"] .nav-item, body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: auto; }
+}

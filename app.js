@@ -1,13 +1,15 @@
 const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
+const GUEST_VIEW_KEY = "bormex_guest_view_v1";
 const SIDEBAR_COLLAPSED_KEY = "ventas_ads_sidebar_collapsed_v1";
 const ADS_ACCESS_CODE = "2607";
 const SALES_ACCESS_CODE = "1234";
 const API_BASE = getApiBase();
 const ADS_CONTROL_API_BASE = getAdsControlApiBase();
-let panelCode = localStorage.getItem(AUTH_STORAGE_KEY) || "";
-let accessRole = roleFromCode(panelCode);
+const initialGuestView = sessionStorage.getItem(GUEST_VIEW_KEY);
+let panelCode = initialGuestView ? "" : localStorage.getItem(AUTH_STORAGE_KEY) || "";
+let accessRole = initialGuestView ? "guest" : roleFromCode(panelCode);
 const MEDIA_TYPES = new Set(["image", "video", "audio", "document"]);
 const MEDIA_UPLOAD_LIMITS = {
   image: 5 * 1024 * 1024,
@@ -115,7 +117,8 @@ function isSalesRole() {
   return accessRole === "sales";
 }
 
-function isSalesRoleViewAllowed(view) {
+function isViewAllowed(view) {
+  if (accessRole === "guest") return view === "reviews" || view === "crm";
   return !isSalesRole() || ["crm", "sales", "reviews"].includes(view);
 }
 
@@ -316,27 +319,44 @@ function showAuthGate() {
         Código
         <input name="code" inputmode="numeric" autocomplete="current-password" required autofocus />
       </label>
-      <button class="primary-button" type="submit">Entrar</button>
+      <button class="primary-button" type="submit">Entrar con código</button>
+      <button class="secondary-button" type="button" id="enterGuest">Entrar como usuario normal</button>
     </form>
   `;
   document.body.appendChild(gate);
+  document.getElementById("appShell").inert = true;
+  document.getElementById("enterGuest").addEventListener("click", () => {
+    if (accessRole === "guest") {
+      hideAuthGate();
+      return;
+    }
+    sessionStorage.setItem(GUEST_VIEW_KEY, location.hash === "#crm" ? "crm" : "reviews");
+    location.reload();
+  });
   document.getElementById("authForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     resetRemoteSessionState({ clearData: true });
+    const requestedView = sessionStorage.getItem(GUEST_VIEW_KEY);
+    sessionStorage.removeItem(GUEST_VIEW_KEY);
     panelCode = event.currentTarget.elements.code.value.trim();
     accessRole = roleFromCode(panelCode);
     localStorage.setItem(AUTH_STORAGE_KEY, panelCode);
     hideAuthGate();
     await syncFromServer();
+    if (requestedView && serverAvailable) setView(requestedView);
     render();
   });
 }
 
 function hideAuthGate() {
   document.getElementById("authGate")?.remove();
+  document.getElementById("appShell").inert = false;
 }
 
 async function syncFromServer() {
+  if (accessRole === "guest") return false;
+  // The hosted panel requires a code. A same-origin local server can allow anonymous sync.
+  if (!panelCode && new URL(API_BASE || "/", location.href).origin !== location.origin) return false;
   if (syncInFlight) {
     syncQueued = true;
     return syncInFlight;
@@ -1293,7 +1313,7 @@ function renderActiveView(view = getActiveView()) {
     return;
   }
   if (view === "crm") {
-    renderCrm();
+    if (accessRole !== "guest") renderCrm();
     return;
   }
   if (view === "sales") {
@@ -1904,13 +1924,16 @@ function fillRules() {
 }
 
 function setView(view) {
-  if (!isSalesRoleViewAllowed(view)) view = "sales";
-  document.body.dataset.view = view;
+  const guest = accessRole === "guest";
+  if (!isViewAllowed(view)) view = guest ? "reviews" : "sales";
+  const screen = guest && view === "crm" ? "guestCrm" : view;
+  document.body.dataset.view = screen;
+  if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
   });
   document.querySelectorAll(".view").forEach((section) => {
-    section.classList.toggle("active", section.id === `${view}View`);
+    section.classList.toggle("active", section.id === `${screen}View`);
   });
   document.getElementById("viewTitle").textContent = {
     dashboard: "Panel",
@@ -1926,19 +1949,19 @@ function setView(view) {
 }
 
 function applyRoleAccess() {
-  const salesOnly = isSalesRole();
+  const guest = accessRole === "guest";
+  const limited = guest || isSalesRole();
   document.body.dataset.role = accessRole || "unknown";
   document.querySelectorAll(".nav-item").forEach((button) => {
-    button.hidden = salesOnly && !["crm", "sales", "reviews"].includes(button.dataset.view);
+    button.hidden = !isViewAllowed(button.dataset.view);
   });
-  document.getElementById("exportJson").hidden = salesOnly;
-  document.querySelector("[data-crm-export]").hidden = salesOnly;
-  document.getElementById("clearDemoData").hidden = salesOnly;
-  document.getElementById("roleBadge").textContent = salesOnly ? "Ventas + CRM" : "Ads";
-  if (salesOnly) {
-    const activeView = document.querySelector(".nav-item.active")?.dataset.view || "sales";
-    if (!isSalesRoleViewAllowed(activeView)) setView("sales");
-  }
+  document.getElementById("exportJson").hidden = limited;
+  document.querySelector("[data-crm-export]").hidden = limited;
+  document.getElementById("clearDemoData").hidden = limited;
+  document.querySelector(".topbar [data-open-sale]").hidden = guest;
+  document.querySelector(".sidebar .sync-chip").hidden = guest;
+  document.getElementById("roleBadge").textContent = guest ? "Usuario normal" : isSalesRole() ? "Ventas + CRM" : "Ads";
+  if (!isViewAllowed(getActiveView())) setView(guest ? "reviews" : "sales");
 }
 
 function getChannelLabel(channel) {
@@ -3891,7 +3914,14 @@ document.getElementById("clearDemoData").addEventListener("click", () => {
   persistAndRender("Datos limpiados");
 });
 
+document.getElementById("openCrmLogin").addEventListener("click", showAuthGate);
 document.getElementById("logoutPanel").addEventListener("click", () => {
+  if (accessRole === "guest") {
+    paymentReviews.lock();
+    sessionStorage.removeItem(GUEST_VIEW_KEY);
+    location.reload();
+    return;
+  }
   panelCode = "";
   accessRole = "";
   localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -3904,11 +3934,14 @@ document.getElementById("saleForm").elements.date.value = today();
 ensureDateFilters();
 applySidebarState();
 
+const reviewLink = ["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash);
+if (reviewLink) setView("reviews");
+else if (initialGuestView) setView(initialGuestView);
+else if (location.hash === "#crm") setView("crm");
 render();
 saveState();
 
-if (["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash)) setView("reviews");
-if (!panelCode) showAuthGate();
+if (!panelCode && accessRole !== "guest") showAuthGate();
 syncFromServer().then((changed) => {
   if (changed) render();
 });
