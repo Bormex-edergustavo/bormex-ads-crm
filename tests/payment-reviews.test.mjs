@@ -32,14 +32,18 @@ async function backend(input, options = {}) {
     return Response.json([item],{status:201});
   }
   if (method === "PATCH") {
-    assert.equal(searchParams.get("confirmed_at"),"is.null");
-    if (record && !record.confirmed_at) Object.assign(record,JSON.parse(options.body));
+    const update = JSON.parse(options.body);
+    const [column] = Object.keys(update);
+    assert.equal(searchParams.get(column),"is.null");
+    if (column === "excel_recorded_at") assert.equal(searchParams.get("kind"),"eq.supplement");
+    if (record && !record[column] && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
     return new Response(null,{status:204});
   }
   if (id) return Response.json(record?[record]:[]);
   return Response.json([...records.values()].filter(row =>
     "eq."+row.kind === searchParams.get("kind") &&
-    (row.confirmed_at ? "not.is.null" : "is.null") === searchParams.get("confirmed_at")));
+    ["confirmed_at","excel_recorded_at"].every(col => !searchParams.has(col) ||
+      (row[col] ? "not.is.null" : "is.null") === searchParams.get(col))));
 }
 vm.runInNewContext(stripTypeScriptTypes(source,{mode:"transform"}), {
   Deno:{env:{get:k=>k==="SUPABASE_URL"?"https://test.local":"local-service"},serve:fn=>{handle=fn;}},
@@ -84,4 +88,31 @@ test("Las dos colas conservan sus documentos, estados y permisos al reintentar",
     assert.equal((await list(kind,"confirmed"))[0].id,id);
   }
   assert.equal(files.size,4);assert.equal(records.size,2);
+});
+
+test("Pago y Excel se marcan en cualquier orden sólo en complementos y conservan sus fechas al reintentar", async () => {
+  async function create(kind) {
+    const f = form(kind);
+    assert.equal((await call("/records","shortUploader",{method:"POST",body:f})).status,201);
+    return f.get("id");
+  }
+  const mark = (id,action,role="reviewer") => call("/records/"+id+"/"+action,role,{method:"POST"});
+  const sale = await create("sale");
+  assert.equal((await mark(sale,"record-excel")).status,400);
+  assert(!records.get(sale).excel_recorded_at);
+  for (const first of ["confirm","record-excel"]) {
+    const id = await create("supplement");
+    for (const role of ["shortUploader","uploader"]) assert.equal((await mark(id,"record-excel",role)).status,403);
+    const firstResult = await (await mark(id,first)).json();
+    assert.equal(Boolean(firstResult.confirmed_at),first==="confirm");
+    assert.equal(Boolean(firstResult.excel_recorded_at),first==="record-excel");
+    const filters = first==="confirm" ? "status=confirmed&excel=pending" : "status=pending&excel=recorded";
+    const {items} = await (await call("/records?kind=supplement&"+filters)).json();
+    assert(items.some(row=>row.id===id));
+    const both = await (await mark(id,first==="confirm"?"record-excel":"confirm")).json();
+    assert(both.confirmed_at && both.excel_recorded_at);
+    const retry = await (await mark(id,"record-excel")).json();
+    assert.equal(retry.excel_recorded_at,both.excel_recorded_at);
+    assert.equal(retry.confirmed_at,both.confirmed_at);
+  }
 });

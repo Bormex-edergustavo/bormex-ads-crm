@@ -56,16 +56,25 @@ const paymentReviews = (() => {
     document.querySelectorAll("#reviewsView [data-status]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.status===status)));
     $("reviewUploadTitle").textContent = "Cargar "+labels[kind][0];
     $("reviewListTitle").textContent = labels[kind][1];
-    document.querySelector('#reviewsView [data-status="confirmed"]').textContent=kind==="sale"?"Confirmadas":"Confirmados";
+    const supplement = kind === "supplement";
+    $("saleReviewFilters").hidden = supplement;
+    $("supplementReviewFilters").hidden = !supplement;
+    if (supplement) $("reviewPaymentFilter").value = status;
+    document.querySelector('#reviewsView [data-status="confirmed"]').textContent = "Confirmadas";
   }
   workspace.querySelectorAll("[data-kind],[data-status]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
     if (b.dataset.kind && kind !== b.dataset.kind) {
-      kind=b.dataset.kind; status="pending"; form.reset(); requestId="";
+      kind = b.dataset.kind;
+      status = kind === "supplement" ? "all" : "pending";
+      $("reviewExcelFilter").value = "all";
+      form.reset(); requestId = "";
     }
     if (b.dataset.status) status=b.dataset.status;
     message(""); list();
   });
+  $("reviewPaymentFilter").onchange = e => { status = e.target.value; message(""); list(); };
+  $("reviewExcelFilter").onchange = () => { message(""); list(); };
   function button(label, action) {
     const b=document.createElement("button"); b.type="button"; b.className="secondary-button"; b.textContent=label;
     b.onclick=async()=>{b.disabled=true; try { await action(); } catch(e){message(e.message);} finally{b.disabled=false;}};
@@ -93,14 +102,37 @@ const paymentReviews = (() => {
     const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
     title.textContent="#"+row.sequence_no+" · "+row.note_name;
     detail.textContent=(row.confirmed_at?"Confirmación · "+date(row.confirmed_at):"Pendiente · "+date(row.created_at))+" · "+row.proof_name;
+    const supplement = row.kind === "supplement";
+    if (supplement) detail.textContent = date(row.created_at)+" · "+row.proof_name;
     info.append(title,detail);el.append(info);
+    if (supplement) {
+      const marks = document.createElement("div");
+      marks.className = "supplement-marks";
+      for (const [stamp, done, pending] of [
+        [row.confirmed_at, "Pago recibido", "Pago por confirmar"],
+        [row.excel_recorded_at, "Cargado al Excel", "Pendiente de cargar al Excel"]
+      ]) {
+        const mark = document.createElement("span");
+        mark.className = stamp ? "review-mark done" : "review-mark";
+        mark.textContent = stamp ? done+" · "+date(stamp) : pending;
+        marks.append(mark);
+      }
+      info.append(marks);
+    }
     if (role==="reviewer") {
       const actions=document.createElement("div");actions.className="review-row-actions";
       actions.append(button("Ver nota",()=>preview(row,"note")),button("Ver comprobante",()=>preview(row,"proof")));
-      if (!row.confirmed_at) actions.append(button("Confirmar "+labels[row.kind][0],async()=>{
-        await request("/records/"+row.id+"/confirm",{method:"POST"});
-        await list();message("Confirmación guardada para el registro #"+row.sequence_no+".");
-      }));
+      const saveMark = async (action, text) => {
+        await request("/records/"+row.id+"/"+action,{method:"POST"});
+        await list(); message(text+" · Registro #"+row.sequence_no);
+      };
+      if (!row.confirmed_at) {
+        const label = supplement ? "Confirmar pago recibido" : "Confirmar venta";
+        actions.append(button(label, () => saveMark("confirm", supplement ? "Pago recibido" : "Venta confirmada")));
+      }
+      if (supplement && !row.excel_recorded_at) {
+        actions.append(button("Marcar cargado al Excel", () => saveMark("record-excel", "Carga al Excel confirmada")));
+      }
       el.append(actions);
     }
     return el;
@@ -116,7 +148,10 @@ const paymentReviews = (() => {
     $("reviewMore").hidden=true;
     if (!more) {next=null;area.textContent="Cargando…";}
     try {
-      const data=await (await request("/records?kind="+kind+"&status="+status+(more?"&before="+next:""))).json();
+      const filters = new URLSearchParams({kind,status});
+      if (kind === "supplement") filters.set("excel", $("reviewExcelFilter").value);
+      if (more) filters.set("before", next);
+      const data = await (await request("/records?"+filters)).json();
       if (v!==version) return;
       if (!more) area.replaceChildren();
       for (const row of data.items) area.append(renderRow(row));
@@ -177,7 +212,9 @@ const paymentReviews = (() => {
     message("Subiendo archivos…");
     try {
       const row=await (await request("/records",{method:"POST",body:data})).json();
-      form.reset();requestId="";status=row.confirmed_at?"confirmed":"pending";
+      form.reset();requestId="";
+      status = kind === "supplement" ? "all" : row.confirmed_at ? "confirmed" : "pending";
+      $("reviewExcelFilter").value = "all";
       await list();message("Registro #"+row.sequence_no+" guardado.");
     } catch(e) {message(e.message);}
     finally {uploading=false;Array.from(form.elements).forEach(el=>el.disabled=false);}
