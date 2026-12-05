@@ -153,18 +153,30 @@ Deno.serve(async req => {
       "record-excel":{column:"excel_recorded_at", kind:"supplement"},
       "record-system":{column:"system_recorded_at", kind:"sale"}
     };
-    if (Object.hasOwn(marks, action) && req.method === "POST") {
-      const {column, kind} = marks[action];
-      const query = new URLSearchParams({id:"eq."+id, [column]:"is.null"});
+    const undo = action?.startsWith("undo-");
+    const markName = undo ? action.slice(5) : action;
+    if (Object.hasOwn(marks, markName) && req.method === "POST") {
+      const {column, kind} = marks[markName];
+      let previous = "is.null";
+      if (undo) {
+        const body = await req.json().catch(() => null);
+        const stamp = body?.marked_at;
+        if (typeof stamp !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(stamp) || !Number.isFinite(Date.parse(stamp))) {
+          throw new Problem(400, "Selecciona la marca actual que quieres deshacer.");
+        }
+        previous = "eq."+stamp;
+      }
+      const query = new URLSearchParams({id:"eq."+id, [column]:previous});
       if (kind) query.set("kind", "eq."+kind);
       const r = await internal("/rest/v1/crm_payment_reviews?"+query, {
         method:"PATCH", headers:{"content-type":"application/json"},
-        body:JSON.stringify({[column]:new Date().toISOString()})
+        body:JSON.stringify({[column]:undo ? null : new Date().toISOString()})
       });
       if (!r.ok) throw new Problem(502,"No se pudo guardar la confirmación.");
       const [record] = await lookup(id);
       if (!record) throw new Problem(404,"Registro no encontrado.");
       if (kind && record.kind !== kind) throw new Problem(400,"La marca no corresponde a este tipo de registro.");
+      if (undo && record[column]) throw new Problem(409,"La marca cambió. Revisa el estado actualizado.");
       return json(record);
     }
     if ((action === "note" || action === "proof") && req.method === "GET") {

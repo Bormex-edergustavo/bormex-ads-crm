@@ -37,10 +37,12 @@ async function backend(input, options = {}) {
   if (method === "PATCH") {
     const update = JSON.parse(options.body);
     const [column] = Object.keys(update);
-    assert.equal(searchParams.get(column),"is.null");
+    const predicate = searchParams.get(column);
+    if (update[column] === null) assert(predicate.startsWith("eq."));
+    else assert.equal(predicate,"is.null");
     if (column === "system_recorded_at") assert.equal(searchParams.get("kind"),"eq.sale");
     if (column === "excel_recorded_at") assert.equal(searchParams.get("kind"),"eq.supplement");
-    if (record && !record[column] && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
+    if (record && (predicate === "is.null" ? !record[column] : record[column] === predicate.slice(3)) && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
     return new Response(null,{status:204});
   }
   if (id) return Response.json(record?[record]:[]);
@@ -151,6 +153,37 @@ test("Archivo automático por tipo al completar ambas marcas en cualquier orden"
       const retry = await (await mark(second)).json();
       assert.deepEqual(retry,archived);
       assert.equal(await (await call("/records/"+id+"/proof")).text(),"%PDF-1.7 test");
+    }
+  }
+});
+
+test("Deshacer respeta el rol, la marca visible y la otra fecha, incluso después de archivar", async () => {
+  for (const kind of ["sale","supplement"]) {
+    const entry = kind === "sale" ? "record-system" : "record-excel";
+    const entryColumn = kind === "sale" ? "system_recorded_at" : "excel_recorded_at";
+    for (const target of ["confirm",entry]) {
+      const f = form(kind), id = f.get("id");
+      await call("/records","shortUploader",{method:"POST",body:f});
+      const send = (action,role="reviewer",stamp) => call("/records/"+id+"/"+action,role,{
+        method:"POST",body:stamp ? JSON.stringify({marked_at:stamp}) : undefined
+      });
+      await send("confirm");
+      const complete = await (await send(entry)).json();
+      const col = target === "confirm" ? "confirmed_at" : entryColumn;
+      const other = target === "confirm" ? entryColumn : "confirmed_at";
+      const undo = "undo-"+target, original = complete[col];
+      assert(complete.is_archived);assert(original);
+      assert.equal((await send(undo,"shortUploader",original)).status,403);
+      assert.equal((await send(undo,"reviewer")).status,400);
+      assert.equal((await send(undo,"reviewer","2000-01-01T00:00:00.000Z")).status,409);
+      assert.equal(records.get(id)[col],original);
+      for (let retry=0; retry<2; retry++) {
+        const res=await send(undo,"reviewer",original);assert.equal(res.status,200);
+        const reopened=await res.json();
+        assert.equal(reopened[col],null);assert.equal(reopened[other],complete[other]);
+        assert.equal(reopened.is_archived,false);
+      }
+      assert.equal((await (await send(target)).json()).is_archived,true);
     }
   }
 });

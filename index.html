@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261205-miniaturas-1" />
+    <link rel="stylesheet" href="styles.css?v=20261205-zoom-deshacer-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -289,8 +289,16 @@
             </section>
           </div>
           <p id="reviewMessage" role="status" aria-live="polite"></p>
-          <dialog id="reviewDialog"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
-            <div id="reviewPreview"></div><a class="secondary-button" id="reviewDownload">Descargar archivo</a></dialog>
+          <dialog id="reviewDialog" aria-labelledby="reviewFilename"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
+            <div id="reviewZoom" class="review-zoom" aria-label="Zoom del documento" hidden>
+              <button type="button" id="reviewZoomOut" aria-label="Alejar">−</button>
+              <output id="reviewZoomLevel" aria-live="polite">100%</output>
+              <button type="button" id="reviewZoomIn" aria-label="Acercar">+</button>
+              <button type="button" id="reviewZoomFit">Ajustar</button>
+            </div>
+            <div id="reviewPreview" tabindex="0" aria-label="Vista del documento"></div>
+            <div class="review-row-actions"><a class="secondary-button" id="reviewDownload">Descargar archivo</a>
+            <a class="secondary-button" id="reviewOpenPdf" target="_blank" rel="noopener noreferrer" hidden>Abrir PDF completo</a></div></dialog>
         </section>
         <section class="view" id="salesView">
           <section class="panel">
@@ -537,7 +545,7 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="payment-reviews.js?v=20261205-miniaturas-1"></script>
+    <script src="payment-reviews.js?v=20261205-zoom-deshacer-1"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script src="app.js?v=20261205-pasos-1"></script>
     <script>
