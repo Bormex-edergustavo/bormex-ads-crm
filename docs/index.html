@@ -237,14 +237,14 @@
         <section class="view" id="reviewsView">
           <section class="panel review-login" id="reviewGate">
             <h2>Acceso a confirmaciones</h2>
-            <form id="reviewUnlock"><label>Clave privada de carga o confirmación<input name="key" type="password" required autocomplete="current-password"></label>
+            <form id="reviewUnlock"><label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
               <button class="primary-button">Entrar</button></form>
           </section>
           <div id="reviewWorkspace" hidden>
             <div class="review-bar"><div class="review-tabs" aria-label="Tipo de registro">
               <button type="button" data-kind="sale" aria-pressed="true">Ventas</button>
               <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
-            </div><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div>
+            </div><div class="review-row-actions"><button class="secondary-button" id="reviewCopyTeamLink" type="button" hidden>Copiar enlace del equipo</button><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div></div>
             <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
               <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
               <form id="reviewUpload">
@@ -267,8 +267,8 @@
               <p id="reviewReceipt" hidden></p>
               <form id="reviewContinue" hidden>
                 <p id="reviewContinueHelp"></p>
-                <label>Tu clave personal<input name="key" type="password" required autocomplete="current-password"></label>
-                <button class="primary-button" type="submit">Continuar con mi clave personal</button>
+                <label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
+                <button class="primary-button" type="submit">Continuar a confirmaciones</button>
                 <p role="status" id="reviewContinueStatus"></p>
               </form>
               <div id="reviewQueues">
@@ -537,8 +537,8 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="payment-reviews.js?v=20261205-equipo-1"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="payment-reviews.js?v=20261205-pasos-1"></script>
     <script src="app.js?v=20261205-pasos-1"></script>
     <script>
       window.lucide?.createIcons();

@@ -1,6 +1,34 @@
 const paymentReviews = (() => {
   const publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuYWplbGJ5emtyaWZ1a2Znbnh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MTQ1ODQsImV4cCI6MjA5MDk5MDU4NH0.uVdTA_AUvI_9B6l3YLcBn0CLNxSb0heCyoUK5VRRzI4";
   const endpoint = "https://tnajelbyzkrifukfgnxv.supabase.co/functions/v1/bormex-confirmaciones";
+  const teamStorage = "bormex-review-team-v1";
+  const invitePattern = /^#equipo=([A-Za-z0-9_-]{43})$/;
+  const invite = invitePattern.exec(location.hash);
+  window.addEventListener("hashchange", () => {
+    if (invitePattern.test(location.hash)) location.reload();
+  });
+  if (invite) {
+    sessionStorage.setItem(teamStorage, invite[1]);
+    sessionStorage.removeItem("bormex-review-key");
+    history.replaceState(history.state, "", location.pathname + location.search + "#confirmaciones-complementos");
+  }
+  function teamToken() {
+    return sessionStorage.getItem(teamStorage) || localStorage.getItem(teamStorage);
+  }
+  async function accessKey(code) {
+    const token = teamToken();
+    if (!token || code.length >= 32) return code;
+    const material = new TextEncoder().encode("crm-team-v1:"+token+":"+code);
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256",material));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2,"0")).join("");
+  }
+  function rememberTeam() {
+    const pending = sessionStorage.getItem(teamStorage);
+    if (pending) {
+      localStorage.setItem(teamStorage,pending);
+      sessionStorage.removeItem(teamStorage);
+    }
+  }
   const $ = id => document.getElementById(id);
   const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
   const message = text => { $("reviewMessage").textContent = text; };
@@ -47,7 +75,7 @@ const paymentReviews = (() => {
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
-  async function open() {
+  async function open(teamLogin = false) {
     scope = "active";
     resetFilters();
     if (!key) return;
@@ -56,6 +84,7 @@ const paymentReviews = (() => {
       const result = await (await request("/session")).json();
       if (session !== epoch) return;
       role = result.role;
+      if (teamLogin && role === "reviewer") rememberTeam();
       sessionStorage.setItem("bormex-review-key",key);
       gate.hidden = true; workspace.hidden = false; $("reviewUnlock").reset();
       await list();
@@ -63,21 +92,30 @@ const paymentReviews = (() => {
     } catch (e) { message(e.message); }
   }
   $("reviewUnlock").onsubmit = async e => {
-    e.preventDefault(); key = e.target.elements.key.value.trim(); await open();
+    e.preventDefault();
+    const code = e.currentTarget.elements.key.value.trim();
+    const session = epoch;
+    const candidate = await accessKey(code);
+    if (epoch !== session) return;
+    key = candidate;
+    await open(candidate !== code);
   };
   $("reviewContinue").onsubmit = async e => {
     e.preventDefault();
     const login = e.currentTarget;
-    const candidate = login.elements.key.value.trim();
+    const code = login.elements.key.value.trim();
     const session = epoch;
     const submit = login.querySelector("button");
     submit.disabled = true;
     $("reviewContinueStatus").textContent = "";
     try {
+      const candidate = await accessKey(code);
+      if (session !== epoch) return;
       const auth = await (await request("/session", {}, candidate)).json();
       if (session !== epoch) return;
-      if (auth.role !== "reviewer") throw new Error("Para confirmar, ingresa tu clave personal.");
+      if (auth.role !== "reviewer") throw new Error("Abre el enlace privado del equipo e ingresa la clave compartida.");
       key = candidate; role = auth.role;
+      if (candidate !== code) rememberTeam();
       sessionStorage.setItem("bormex-review-key",key);
       login.reset(); scope = "active"; resetFilters();
       await list(); focusSteps();
@@ -86,6 +124,18 @@ const paymentReviews = (() => {
     } finally { submit.disabled = false; }
   };
   $("reviewLock").onclick = lock;
+  $("reviewCopyTeamLink").onclick = async () => {
+    const token = localStorage.getItem(teamStorage);
+    if (role !== "reviewer" || !token) return;
+    const url = new URL(location.pathname,location.origin);
+    url.hash = "equipo="+token;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      message("Enlace privado del equipo copiado.");
+    } catch {
+      message("Puedes copiar el enlace del archivo privado del equipo.");
+    }
+  };
   function resetFilters() {
     $("reviewPaymentFilter").value = "all";
     $("reviewEntryFilter").value = "all";
@@ -100,6 +150,8 @@ const paymentReviews = (() => {
     $("reviewReceipt").textContent = receipt ? "Última carga en esta pestaña: "+labels[kind][0]+" #"+receipt.number+"." : "";
     $("reviewContinue").hidden = role === "reviewer";
     $("reviewQueues").hidden = role === "upload_only";
+    $("reviewCopyTeamLink").hidden = role !== "reviewer" || !localStorage.getItem(teamStorage);
+    if (!teamToken() && role !== "reviewer") $("reviewContinueStatus").textContent = "Para usar la clave compartida, abre el enlace privado del equipo en este navegador.";
     $("reviewRefresh").hidden = role === "upload_only";
     $("reviewContinueHelp").textContent = kind === "sale"
       ? "Confirma aquí que recibiste el pago y que cargaste la venta al sistema."
