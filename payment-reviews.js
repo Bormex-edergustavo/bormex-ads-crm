@@ -35,6 +35,7 @@ const paymentReviews = (() => {
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
+  document.body.dataset.reviewKind = kind;
   let requestId = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
   function lastReceipt() {
@@ -167,6 +168,7 @@ const paymentReviews = (() => {
     if (uploading) return;
     if (b.dataset.kind && kind !== b.dataset.kind) {
       kind = b.dataset.kind;
+      document.body.dataset.reviewKind = kind;
       scope = "active";
       resetFilters();
       form.reset(); requestId = "";
