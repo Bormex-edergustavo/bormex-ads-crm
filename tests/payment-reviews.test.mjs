@@ -28,6 +28,9 @@ async function backend(input, options = {}) {
   if (method === "POST") {
     const item = JSON.parse(options.body);
     item.confirmed_at = null;
+    Object.defineProperty(item,"is_archived",{enumerable:true,get() {
+      return Boolean(item.confirmed_at && (item.kind === "sale" ? item.system_recorded_at : item.excel_recorded_at));
+    }});
     records.set(item.id,item);
     return Response.json([item],{status:201});
   }
@@ -35,6 +38,7 @@ async function backend(input, options = {}) {
     const update = JSON.parse(options.body);
     const [column] = Object.keys(update);
     assert.equal(searchParams.get(column),"is.null");
+    if (column === "system_recorded_at") assert.equal(searchParams.get("kind"),"eq.sale");
     if (column === "excel_recorded_at") assert.equal(searchParams.get("kind"),"eq.supplement");
     if (record && !record[column] && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
     return new Response(null,{status:204});
@@ -42,7 +46,8 @@ async function backend(input, options = {}) {
   if (id) return Response.json(record?[record]:[]);
   return Response.json([...records.values()].filter(row =>
     "eq."+row.kind === searchParams.get("kind") &&
-    ["confirmed_at","excel_recorded_at"].every(col => !searchParams.has(col) ||
+    searchParams.get("is_archived") === "eq."+row.is_archived &&
+    ["confirmed_at","excel_recorded_at","system_recorded_at"].every(col => !searchParams.has(col) ||
       (row[col] ? "not.is.null" : "is.null") === searchParams.get(col))));
 }
 vm.runInNewContext(stripTypeScriptTypes(source,{mode:"transform"}), {
@@ -114,5 +119,34 @@ test("Pago y Excel se marcan en cualquier orden sólo en complementos y conserva
     const retry = await (await mark(id,"record-excel")).json();
     assert.equal(retry.excel_recorded_at,both.excel_recorded_at);
     assert.equal(retry.confirmed_at,both.confirmed_at);
+  }
+});
+
+test("Archivo automático por tipo al completar ambas marcas en cualquier orden", async () => {
+  for (const kind of ["sale","supplement"]) {
+    const entry = kind === "sale" ? "record-system" : "record-excel";
+    for (const first of ["confirm",entry]) {
+      const f = form(kind), id = f.get("id");
+      assert.equal((await call("/records","shortUploader",{method:"POST",body:f})).status,201);
+      const mark = (action,role="reviewer") => call("/records/"+id+"/"+action,role,{method:"POST"});
+      const inScope = async scope => {
+        const response = await call("/records?kind="+kind+"&status=all&scope="+scope);
+        assert.equal(response.status,200);
+        return (await response.json()).items.some(item=>item.id===id);
+      };
+      assert.equal((await mark(entry,"shortUploader")).status,403);
+      assert.equal((await mark(entry==="record-system"?"record-excel":"record-system")).status,400);
+      assert(await inScope("active"));
+      const firstMark = await (await mark(first)).json();
+      assert.equal(firstMark.is_archived,false);
+      assert(await inScope("active")); assert(!(await inScope("archived")));
+      const second = first === "confirm" ? entry : "confirm";
+      const archived = await (await mark(second)).json();
+      assert.equal(archived.is_archived,true);
+      assert(!(await inScope("active"))); assert(await inScope("archived"));
+      const retry = await (await mark(second)).json();
+      assert.deepEqual(retry,archived);
+      assert.equal(await (await call("/records/"+id+"/proof")).text(),"%PDF-1.7 test");
+    }
   }
 });

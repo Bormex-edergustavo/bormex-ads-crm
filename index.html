@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261204-complementos-2" />
+    <link rel="stylesheet" href="styles.css?v=20261204-archivo-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -263,14 +263,16 @@
             </section>
             <section class="panel" id="reviewListPanel"><div class="review-bar"><h2 id="reviewListTitle">Ventas</h2>
               <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
-              <div class="review-tabs" id="saleReviewFilters" aria-label="Estado"><button type="button" data-status="pending" aria-pressed="true">Pendientes</button>
-              <button type="button" data-status="confirmed" aria-pressed="false">Confirmados</button></div>
-              <div class="supplement-filters" id="supplementReviewFilters" hidden>
+              <div class="review-tabs" aria-label="Lista de registros">
+                <button type="button" data-scope="active" aria-pressed="true">En seguimiento</button>
+                <button type="button" data-scope="archived" aria-pressed="false">Archivados</button>
+              </div>
+              <div class="supplement-filters" id="reviewFilters">
                 <label>Pago<select id="reviewPaymentFilter">
                   <option value="all">Todos los pagos</option><option value="pending">Por confirmar</option><option value="confirmed">Pago recibido</option>
                 </select></label>
-                <label>Excel<select id="reviewExcelFilter">
-                  <option value="all">Todos los complementos</option><option value="pending">Pendiente de cargar</option><option value="recorded">Cargado al Excel</option>
+                <label><span id="reviewEntryLabel">Sistema</span><select id="reviewEntryFilter">
+                  <option value="all">Todas las cargas</option><option value="pending">Pendiente de cargar</option><option value="recorded">Ya cargado</option>
                 </select></label>
               </div>
               <div id="reviewList"></div><button type="button" class="secondary-button" id="reviewMore" hidden>Ver más</button>
@@ -526,7 +528,7 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="payment-reviews.js?v=20261204-complementos-2"></script>
+    <script src="payment-reviews.js?v=20261204-archivo-1"></script>
     <script src="app.js?v=20261204-reviews-1"></script>
     <script>
       window.lucide?.createIcons();

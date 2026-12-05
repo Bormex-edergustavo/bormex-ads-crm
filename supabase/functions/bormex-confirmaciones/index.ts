@@ -4,7 +4,7 @@ const base = Deno.env.get("SUPABASE_URL");
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const bucket = "crm-payment-reviews";
 const limit = 16 * 1024 * 1024;
-const publicFields = "id,sequence_no,kind,created_at,confirmed_at,excel_recorded_at,note_name,proof_name";
+const publicFields = "id,sequence_no,kind,created_at,confirmed_at,excel_recorded_at,system_recorded_at,is_archived,note_name,proof_name";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = {
   "access-control-allow-origin": "*",
@@ -114,16 +114,26 @@ Deno.serve(async req => {
     if (path === "/records" && req.method === "GET") {
       const kind = getKind(u.searchParams.get("kind"));
       const state = u.searchParams.get("status");
-      const q = new URLSearchParams({select:publicFields, kind:"eq."+kind, order:"sequence_no.desc", limit:"31"});
+      const scope = u.searchParams.get("scope") || "active";
+      if (scope !== "active" && scope !== "archived") throw new Problem(400, "Lista inválida.");
+      const q = new URLSearchParams({
+        select:publicFields, kind:"eq."+kind, is_archived:scope === "archived" ? "eq.true" : "eq.false",
+        order:"sequence_no.desc", limit:"31"
+      });
       if (state === "pending" || state === "confirmed") {
         q.set("confirmed_at", state === "pending" ? "is.null" : "not.is.null");
-      } else if (kind !== "supplement" || state !== "all") {
+      } else if (state !== "all") {
         throw new Problem(400, "Estado de pago inválido.");
       }
       const excel = u.searchParams.get("excel") || "all";
       if (excel !== "all") {
         if (kind !== "supplement" || !["pending","recorded"].includes(excel)) throw new Problem(400, "Estado de Excel inválido.");
         q.set("excel_recorded_at", excel === "pending" ? "is.null" : "not.is.null");
+      }
+      const system = u.searchParams.get("system") || "all";
+      if (system !== "all") {
+        if (kind !== "sale" || !["pending","recorded"].includes(system)) throw new Problem(400, "Estado de sistema inválido.");
+        q.set("system_recorded_at", system === "pending" ? "is.null" : "not.is.null");
       }
       const before = u.searchParams.get("before");
       if (before && /^\d+$/.test(before)) q.set("sequence_no","lt."+before);
@@ -133,11 +143,15 @@ Deno.serve(async req => {
     const [, , id, action] = path.split("/");
     if (!path.startsWith("/records/") || !uuid.test(id)) throw new Problem(404,"Registro no encontrado.");
     if (role !== "reviewer") throw new Problem(403,"Se requiere la clave del responsable de confirmar.");
-    if ((action === "confirm" || action === "record-excel") && req.method === "POST") {
-      const forExcel = action === "record-excel";
-      const column = forExcel ? "excel_recorded_at" : "confirmed_at";
+    const marks: Record<string, {column:string, kind?:string}> = {
+      confirm:{column:"confirmed_at"},
+      "record-excel":{column:"excel_recorded_at", kind:"supplement"},
+      "record-system":{column:"system_recorded_at", kind:"sale"}
+    };
+    if (Object.hasOwn(marks, action) && req.method === "POST") {
+      const {column, kind} = marks[action];
       const query = new URLSearchParams({id:"eq."+id, [column]:"is.null"});
-      if (forExcel) query.set("kind", "eq.supplement");
+      if (kind) query.set("kind", "eq."+kind);
       const r = await internal("/rest/v1/crm_payment_reviews?"+query, {
         method:"PATCH", headers:{"content-type":"application/json"},
         body:JSON.stringify({[column]:new Date().toISOString()})
@@ -145,7 +159,7 @@ Deno.serve(async req => {
       if (!r.ok) throw new Problem(502,"No se pudo guardar la confirmación.");
       const [record] = await lookup(id);
       if (!record) throw new Problem(404,"Registro no encontrado.");
-      if (forExcel && record.kind !== "supplement") throw new Problem(400,"La marca de Excel corresponde a complementos de pago.");
+      if (kind && record.kind !== kind) throw new Problem(400,"La marca no corresponde a este tipo de registro.");
       return json(record);
     }
     if ((action === "note" || action === "proof") && req.method === "GET") {

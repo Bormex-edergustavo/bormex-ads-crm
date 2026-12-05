@@ -6,7 +6,7 @@ const paymentReviews = (() => {
   const message = text => { $("reviewMessage").textContent = text; };
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
-  let kind = "sale", status = "pending", next = null, version = 0, previewUrl = "";
+  let kind = "sale", scope = "active", next = null, version = 0, previewUrl = "";
   let requestId = "", uploading = false, epoch = 0;
   async function request(path, options = {}) {
     const session = epoch;
@@ -31,11 +31,14 @@ const paymentReviews = (() => {
   function lock() {
     epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
     sessionStorage.removeItem("bormex-review-key");
+    scope = "active"; resetFilters();
     closePreview(); form.reset(); $("reviewUnlock").reset();
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
   async function open() {
+    scope = "active";
+    resetFilters();
     if (!key) return;
     const session = epoch;
     try {
@@ -51,30 +54,30 @@ const paymentReviews = (() => {
     e.preventDefault(); key = e.target.elements.key.value.trim(); await open();
   };
   $("reviewLock").onclick = lock;
+  function resetFilters() {
+    $("reviewPaymentFilter").value = "all";
+    $("reviewEntryFilter").value = "all";
+  }
   function syncFilters() {
-    document.querySelectorAll("#reviewsView [data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
-    document.querySelectorAll("#reviewsView [data-status]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.status===status)));
+    workspace.querySelectorAll("[data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
+    workspace.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===scope)));
     $("reviewUploadTitle").textContent = "Cargar "+labels[kind][0];
     $("reviewListTitle").textContent = labels[kind][1];
-    const supplement = kind === "supplement";
-    $("saleReviewFilters").hidden = supplement;
-    $("supplementReviewFilters").hidden = !supplement;
-    if (supplement) $("reviewPaymentFilter").value = status;
-    document.querySelector('#reviewsView [data-status="confirmed"]').textContent = "Confirmadas";
+    $("reviewEntryLabel").textContent = kind === "sale" ? "Sistema" : "Excel";
+    $("reviewFilters").hidden = scope === "archived";
   }
-  workspace.querySelectorAll("[data-kind],[data-status]").forEach(b=>b.onclick=()=>{
+  workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
     if (b.dataset.kind && kind !== b.dataset.kind) {
       kind = b.dataset.kind;
-      status = kind === "supplement" ? "all" : "pending";
-      $("reviewExcelFilter").value = "all";
+      scope = "active";
+      resetFilters();
       form.reset(); requestId = "";
     }
-    if (b.dataset.status) status=b.dataset.status;
+    if (b.dataset.scope) { scope = b.dataset.scope; resetFilters(); }
     message(""); list();
   });
-  $("reviewPaymentFilter").onchange = e => { status = e.target.value; message(""); list(); };
-  $("reviewExcelFilter").onchange = () => { message(""); list(); };
+  $("reviewFilters").onchange = () => { message(""); list(); };
   function button(label, action) {
     const b=document.createElement("button"); b.type="button"; b.className="secondary-button"; b.textContent=label;
     b.onclick=async()=>{b.disabled=true; try { await action(); } catch(e){message(e.message);} finally{b.disabled=false;}};
@@ -101,37 +104,35 @@ const paymentReviews = (() => {
     const el=document.createElement("article");el.className="review-row";
     const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
     title.textContent="#"+row.sequence_no+" · "+row.note_name;
-    detail.textContent=(row.confirmed_at?"Confirmación · "+date(row.confirmed_at):"Pendiente · "+date(row.created_at))+" · "+row.proof_name;
-    const supplement = row.kind === "supplement";
-    if (supplement) detail.textContent = date(row.created_at)+" · "+row.proof_name;
+    detail.textContent = date(row.created_at)+" · "+row.proof_name;
     info.append(title,detail);el.append(info);
-    if (supplement) {
-      const marks = document.createElement("div");
-      marks.className = "supplement-marks";
-      for (const [stamp, done, pending] of [
-        [row.confirmed_at, "Pago recibido", "Pago por confirmar"],
-        [row.excel_recorded_at, "Cargado al Excel", "Pendiente de cargar al Excel"]
-      ]) {
-        const mark = document.createElement("span");
-        mark.className = stamp ? "review-mark done" : "review-mark";
-        mark.textContent = stamp ? done+" · "+date(stamp) : pending;
-        marks.append(mark);
-      }
-      info.append(marks);
+    const sale = row.kind === "sale";
+    const entryStamp = sale ? row.system_recorded_at : row.excel_recorded_at;
+    const marks = document.createElement("div");
+    marks.className = "supplement-marks";
+    for (const [stamp, done, pending] of [
+      [row.confirmed_at, "Pago recibido", "Pago por confirmar"],
+      [entryStamp, sale ? "Cargada al sistema" : "Cargado al Excel", sale ? "Pendiente de cargar al sistema" : "Pendiente de cargar al Excel"]
+    ]) {
+      const mark = document.createElement("span");
+      mark.className = stamp ? "review-mark done" : "review-mark";
+      mark.textContent = stamp ? done+" · "+date(stamp) : pending;
+      marks.append(mark);
     }
+    info.append(marks);
     if (role==="reviewer") {
       const actions=document.createElement("div");actions.className="review-row-actions";
       actions.append(button("Ver nota",()=>preview(row,"note")),button("Ver comprobante",()=>preview(row,"proof")));
       const saveMark = async (action, text) => {
-        await request("/records/"+row.id+"/"+action,{method:"POST"});
-        await list(); message(text+" · Registro #"+row.sequence_no);
+        const updated = await (await request("/records/"+row.id+"/"+action,{method:"POST"})).json();
+        await list();
+        message(updated.is_archived ? "Registro #"+row.sequence_no+" completado. Puedes consultarlo en Archivados." : text+" · Registro #"+row.sequence_no);
       };
-      if (!row.confirmed_at) {
-        const label = supplement ? "Confirmar pago recibido" : "Confirmar venta";
-        actions.append(button(label, () => saveMark("confirm", supplement ? "Pago recibido" : "Venta confirmada")));
-      }
-      if (supplement && !row.excel_recorded_at) {
-        actions.append(button("Marcar cargado al Excel", () => saveMark("record-excel", "Carga al Excel confirmada")));
+      if (!row.confirmed_at) actions.append(button("Confirmar pago recibido", () => saveMark("confirm","Pago recibido")));
+      if (!entryStamp) {
+        actions.append(sale
+          ? button("Marcar cargada al sistema", () => saveMark("record-system","Carga al sistema confirmada"))
+          : button("Marcar cargado al Excel", () => saveMark("record-excel","Carga al Excel confirmada")));
       }
       el.append(actions);
     }
@@ -148,14 +149,14 @@ const paymentReviews = (() => {
     $("reviewMore").hidden=true;
     if (!more) {next=null;area.textContent="Cargando…";}
     try {
-      const filters = new URLSearchParams({kind,status});
-      if (kind === "supplement") filters.set("excel", $("reviewExcelFilter").value);
+      const filters = new URLSearchParams({kind,scope,status:$("reviewPaymentFilter").value});
+      filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);
       if (more) filters.set("before", next);
       const data = await (await request("/records?"+filters)).json();
       if (v!==version) return;
       if (!more) area.replaceChildren();
       for (const row of data.items) area.append(renderRow(row));
-      if (!area.childNodes.length) area.textContent="Sin registros en esta lista.";
+      if (!area.childNodes.length) area.textContent = scope === "archived" ? "Aún no hay registros archivados." : "Sin registros en seguimiento con estos filtros.";
       next=data.next;$("reviewMore").hidden=!next;
     } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
   }
@@ -213,8 +214,7 @@ const paymentReviews = (() => {
     try {
       const row=await (await request("/records",{method:"POST",body:data})).json();
       form.reset();requestId="";
-      status = kind === "supplement" ? "all" : row.confirmed_at ? "confirmed" : "pending";
-      $("reviewExcelFilter").value = "all";
+      scope = "active"; resetFilters();
       await list();message("Registro #"+row.sequence_no+" guardado.");
     } catch(e) {message(e.message);}
     finally {uploading=false;Array.from(form.elements).forEach(el=>el.disabled=false);}
