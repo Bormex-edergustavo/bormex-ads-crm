@@ -2264,6 +2264,19 @@ body[data-view="reviews"] .topbar [data-open-sale] { display:none; }
 #reviewContinueStatus:empty { display:none; }
 #reviewListTitle { scroll-margin-top:5rem; }
 
+.review-files { display:flex; flex-wrap:wrap; gap:.65rem; }
+.review-file-tile {
+  display:grid; gap:.3rem; justify-items:center; padding:.35rem .35rem .45rem;
+  border:1px solid #c4cfdc; border-radius:.55rem; background:#fff;
+  color:#20344e; font:inherit; font-size:.85rem; font-weight:650; cursor:zoom-in;
+}
+.review-file-tile:hover, .review-file-tile:focus-visible { border-color:#2960bd; outline:2px solid #2960bd; }
+.review-file-frame {
+  width:clamp(5.6rem,18vw,8.5rem); height:5.5rem; display:grid; place-items:center;
+  overflow:hidden; border-radius:.3rem; background:#eef2f6; color:#516275; font-size:.8rem;
+}
+.review-file-frame canvas { display:block; max-width:100%; max-height:100%; object-fit:contain; }
+
 </style>
   </head>
   <body>
@@ -2870,7 +2883,7 @@ const paymentReviews = (() => {
     $("reviewContinue").reset();
     $("reviewContinueStatus").textContent = "";
     scope = "active"; resetFilters();
-    closePreview(); form.reset(); $("reviewUnlock").reset();
+    resetThumbnails(); closePreview(); form.reset(); $("reviewUnlock").reset();
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
@@ -2975,17 +2988,83 @@ const paymentReviews = (() => {
     b.onclick=async()=>{b.disabled=true; try { await action(); } catch(e){message(e.message);} finally{b.disabled=false;}};
     return b;
   }
+  let thumbnailLoads = new AbortController();
+  const thumbnailObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      thumbnailObserver.unobserve(entry.target);
+      loadThumbnail(entry.target, thumbnailLoads.signal);
+    }
+  }, {rootMargin:"160px"}) : null;
+
+  function resetThumbnails() {
+    thumbnailObserver?.disconnect();
+    thumbnailLoads.abort();
+    thumbnailLoads = new AbortController();
+  }
+
+  async function loadThumbnail(frame, signal) {
+    let url;
+    try {
+      const response = await request(frame.dataset.path, {signal});
+      const blob = await response.blob();
+      if (signal.aborted || !frame.isConnected) return;
+      const image = new Image();
+      url = URL.createObjectURL(blob);
+      image.src = url;
+      await image.decode();
+      if (signal.aborted || !frame.isConnected) return;
+      const scale = Math.min(1, 320 / image.naturalWidth, 220 / image.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      frame.replaceChildren(canvas);
+    } catch {
+      if (!signal.aborted) frame.textContent = "Abrir imagen";
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  function attachmentTile(row,slot) {
+    const label = slot === "note" ? "Nota" : "Comprobante";
+    const tile = button("Ver "+label.toLowerCase(), () => preview(row,slot));
+    tile.className = "review-file-tile";
+    tile.setAttribute("aria-label", "Ver "+label.toLowerCase());
+    tile.title = row[slot+"_name"];
+    const frame = document.createElement("span");
+    frame.className = "review-file-frame";
+    frame.setAttribute("aria-hidden","true");
+    const type = row[slot+"_type"];
+    if (type?.startsWith("image/")) {
+      frame.textContent = "Cargando…";
+      frame.dataset.path = "/records/"+row.id+"/"+slot;
+      if (thumbnailObserver) thumbnailObserver.observe(frame);
+      else queueMicrotask(() => loadThumbnail(frame, thumbnailLoads.signal));
+    } else {
+      frame.textContent = type === "application/pdf" ? "PDF" : "Archivo";
+    }
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    tile.replaceChildren(frame,caption);
+    return tile;
+  }
   async function preview(row,slot) {
     const session=epoch;
     const blob=await (await request("/records/"+row.id+"/"+slot)).blob();
     if (session!==epoch || document.body.dataset.view!=="reviews") return;
     closePreview(); previewUrl=URL.createObjectURL(blob);
     const name=row[slot+"_name"], area=$("reviewPreview");
-    $("reviewFilename").textContent=name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
+    $("reviewFilename").textContent=(slot==="note"?"Nota":"Comprobante")+" · "+name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
     if (blob.type==="application/pdf") {
       const frame=document.createElement("iframe");frame.title=name;frame.src=previewUrl;area.append(frame);
-    } else if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(blob.type)) {
-      const img=new Image();img.alt=name;img.src=previewUrl;area.append(img);
+    } else if (blob.type.startsWith("image/") && blob.type !== "image/svg+xml") {
+      const img = new Image();
+      img.alt = name;
+      img.onerror = () => { if (area.contains(img)) area.textContent="Descarga este archivo para revisarlo."; };
+      img.src = previewUrl;
+      area.append(img);
     } else area.textContent="Descarga este archivo para revisarlo.";
     $("reviewDialog").showModal();
   }
@@ -3014,7 +3093,10 @@ const paymentReviews = (() => {
     info.append(marks);
     if (role==="reviewer") {
       const actions=document.createElement("div");actions.className="review-row-actions";
-      actions.append(button("Ver nota",()=>preview(row,"note")),button("Ver comprobante",()=>preview(row,"proof")));
+      const files = document.createElement("div");
+      files.className = "review-files";
+      files.append(attachmentTile(row,"note"),attachmentTile(row,"proof"));
+      el.append(files);
       const saveMark = async (action, text) => {
         const updated = await (await request("/records/"+row.id+"/"+action,{method:"POST"})).json();
         if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
@@ -3039,7 +3121,7 @@ const paymentReviews = (() => {
     }
     const v=++version, area=$("reviewList");
     $("reviewMore").hidden=true;
-    if (!more) {next=null;area.textContent="Cargando…";}
+    if (!more) {resetThumbnails();next=null;area.textContent="Cargando…";}
     try {
       const filters = new URLSearchParams({kind,scope,status:$("reviewPaymentFilter").value});
       filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);

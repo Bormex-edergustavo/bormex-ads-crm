@@ -4,7 +4,7 @@ const base = Deno.env.get("SUPABASE_URL");
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const bucket = "crm-payment-reviews";
 const limit = 16 * 1024 * 1024;
-const publicFields = "id,sequence_no,kind,created_at,confirmed_at,excel_recorded_at,system_recorded_at,is_archived,note_name,proof_name";
+const publicFields = "id,sequence_no,kind,created_at,confirmed_at,excel_recorded_at,system_recorded_at,is_archived,note_name,proof_name,note_type,proof_type";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = {
   "access-control-allow-origin": "*",
