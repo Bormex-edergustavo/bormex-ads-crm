@@ -36,7 +36,7 @@ const paymentReviews = (() => {
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
   document.body.dataset.reviewKind = kind;
-  let requestId = "", uploading = false, epoch = 0;
+  let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
   function lastReceipt() {
     try { return JSON.parse(sessionStorage.getItem(receiptKey())); } catch { return null; }
@@ -77,6 +77,7 @@ const paymentReviews = (() => {
     $("reviewContinueStatus").textContent = "";
     scope = "active"; resetFilters();
     resetThumbnails(); closePreview(); form.reset(); $("reviewUnlock").reset();
+    closeAddProofs();
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
@@ -221,19 +222,18 @@ const paymentReviews = (() => {
     }
   }
 
-  function attachmentTile(row,slot) {
-    const label = slot === "note" ? "Nota" : "Comprobante";
-    const tile = button("Ver "+label.toLowerCase(), () => preview(row,slot));
+  function attachmentTile(row,slot,name,type,label) {
+    const path = "/records/"+row.id+"/"+slot;
+    const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label));
     tile.className = "review-file-tile";
     tile.setAttribute("aria-label", "Ver "+label.toLowerCase());
-    tile.title = row[slot+"_name"];
+    tile.title = name;
     const frame = document.createElement("span");
     frame.className = "review-file-frame";
     frame.setAttribute("aria-hidden","true");
-    const type = row[slot+"_type"];
     if (type?.startsWith("image/")) {
       frame.textContent = "Cargando…";
-      frame.dataset.path = "/records/"+row.id+"/"+slot;
+      frame.dataset.path = path;
       if (thumbnailObserver) thumbnailObserver.observe(frame);
       else queueMicrotask(() => loadThumbnail(frame, thumbnailLoads.signal));
     } else {
@@ -281,13 +281,13 @@ const paymentReviews = (() => {
   $("reviewZoomIn").onclick = () => sizePreview(Math.min(zoomLevels.length-1, zoomIndex+1));
   $("reviewZoomFit").onclick = () => sizePreview(0);
   new ResizeObserver(() => { if ($("reviewDialog").open) sizePreview(); }).observe($("reviewPreview"));
-  async function preview(row,slot) {
+  async function preview(path,name,label) {
     const session=epoch;
-    const blob=await (await request("/records/"+row.id+"/"+slot)).blob();
+    const blob=await (await request(path)).blob();
     if (session!==epoch || document.body.dataset.view!=="reviews") return;
     closePreview(); previewUrl=URL.createObjectURL(blob);
-    const name=row[slot+"_name"], area=$("reviewPreview");
-    $("reviewFilename").textContent=(slot==="note"?"Nota":"Comprobante")+" · "+name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
+    const area=$("reviewPreview");
+    $("reviewFilename").textContent=label+" · "+name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
     const pdf = blob.type === "application/pdf";
     const image = blob.type.startsWith("image/") && blob.type !== "image/svg+xml";
     if (pdf || image) {
@@ -349,7 +349,8 @@ const paymentReviews = (() => {
     const el=document.createElement("article");el.className="review-row";el.dataset.recordId=row.id;
     const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
     title.textContent="#"+row.sequence_no+" · "+row.note_name;
-    detail.textContent = date(row.created_at)+" · "+row.proof_name;
+    const extras = row.extra_proofs || [];
+    detail.textContent = date(row.created_at)+" · "+(extras.length ? (extras.length+1)+" comprobantes" : row.proof_name);
     info.append(title,detail);el.append(info);
     const sale = row.kind === "sale";
     const entryStamp = sale ? row.system_recorded_at : row.excel_recorded_at;
@@ -369,8 +370,11 @@ const paymentReviews = (() => {
       const actions=document.createElement("div");actions.className="review-row-actions";
       const files = document.createElement("div");
       files.className = "review-files";
-      files.append(attachmentTile(row,"note"),attachmentTile(row,"proof"));
+      files.append(attachmentTile(row,"note",row.note_name,row.note_type,"Nota"));
+      files.append(attachmentTile(row,"proof",row.proof_name,row.proof_type,extras.length ? "Comprobante 1" : "Comprobante"));
+      extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2))));
       el.append(files);
+      actions.append(button("Agregar comprobantes",()=>openAddProofs(row)));
       const markButton = (action, column, markLabel, undoLabel) =>
         button(row[column] ? undoLabel : markLabel, () => changeMark(row, action, column));
       actions.append(markButton("confirm","confirmed_at","Confirmar pago recibido","Deshacer pago recibido"));
@@ -422,64 +426,138 @@ const paymentReviews = (() => {
     } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
   }
   $("reviewRefresh").onclick=()=>list();$("reviewMore").onclick=()=>list(true);
-  const attachments = Array.from(form.querySelectorAll(".review-attachment"));
-  function updateThumbnail(slot, file) {
-    const image = slot.querySelector("img");
+  const fileLimit = 16 * 1024 * 1024;
+  const noteInput = $("noteFile"), noteSlot = noteInput.closest(".review-attachment");
+  const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
+  const addMessage = text => { $("reviewAddStatus").textContent = text; };
+  let appendRow = null, appendBatch = "", appending = false;
+
+  function resetDraft() { requestId = ""; uploadBatch = ""; }
+  function setNotePreview(file) {
+    const image = noteSlot.querySelector("img");
     if (image.src) URL.revokeObjectURL(image.src);
     image.removeAttribute("src");
     image.hidden = !file?.type.startsWith("image/");
     if (!image.hidden) image.src = URL.createObjectURL(file);
   }
-  form.addEventListener("reset", () => {
-    attachments.forEach(slot => updateThumbnail(slot, null));
-  });
-  form.addEventListener("change", event => {
-    const slot = event.target.closest(".review-attachment");
-    if (!slot) return;
-    requestId = "";
-    updateThumbnail(slot, event.target.files[0]);
-  });
+  function proofPicker(input,onChange,feedback) {
+    const list = input.closest(".review-attachment").querySelector("ol");
+    let selected = [];
+    function render() {
+      for (const img of list.querySelectorAll("img")) URL.revokeObjectURL(img.src);
+      list.replaceChildren();
+      // Keep native file selection and pasted images in the same order.
+      input.value = "";
+      if (selected.length && typeof DataTransfer === "function") {
+        const transfer = new DataTransfer();
+        selected.forEach(file=>transfer.items.add(file));
+        input.files = transfer.files;
+      }
+      input.required = selected.length === 0;
+      selected.forEach((file,index)=>{
+        const li = document.createElement("li");
+        if (file.type.startsWith("image/")) {
+          const img = new Image();
+          img.alt = ""; img.src = URL.createObjectURL(file); li.append(img);
+        }
+        const label = document.createElement("span");
+        label.textContent = (index+1)+". "+file.name;
+        const remove = button("Quitar",()=>{
+          selected.splice(index,1); render(); onChange(); feedback("");
+        });
+        remove.setAttribute("aria-label","Quitar comprobante "+(index+1));
+        li.append(label,remove); list.append(li);
+      });
+    }
+    function add(files) {
+      if (!files.length) return;
+      const invalid = files.find(file=>!file.size || file.size > fileLimit);
+      if (invalid) { render(); feedback("«"+invalid.name+"» está vacío o supera los 16 MB."); return; }
+      selected.push(...files); render(); onChange();
+      feedback(selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.");
+    }
+    input.addEventListener("change",()=>add(Array.from(input.files)));
+    return {add, files:()=>selected.slice(), reset:()=>{selected=[];render();}};
+  }
+  const proofs = proofPicker($("proofFile"),resetDraft,message);
+  const laterProofs = proofPicker($("reviewAddFiles"),()=>{appendBatch="";},addMessage);
+  form.addEventListener("reset",()=>{ setNotePreview(null); proofs.reset(); resetDraft(); });
+  noteInput.addEventListener("change",()=>{ resetDraft(); setNotePreview(noteInput.files[0]); });
   document.addEventListener("paste", event => {
-    if (uploading || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
+    if (uploading || appending || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
         $("reviewDialog").open || $("authGate")) return;
     const clipboard = event.clipboardData;
-    const item = Array.from(clipboard?.items || []).find(i => i.kind === "file" && i.type.startsWith("image/"));
-    const image = item?.getAsFile() || Array.from(clipboard?.files || []).find(f => f.type.startsWith("image/"));
-    if (!image) return;
+    let images = Array.from(clipboard?.files || []).filter(file=>file.type.startsWith("image/"));
+    if (!images.length) images = Array.from(clipboard?.items || []).filter(item=>item.kind==="file" && item.type.startsWith("image/")).map(item=>item.getAsFile()).filter(Boolean);
+    if (!images.length) return;
     event.preventDefault();
-    const slot = event.target.closest?.(".review-attachment") ||
-      attachments.find(group => !group.querySelector("input").files.length);
-    if (!slot) {
-      message("Selecciona la nota o el comprobante para reemplazar su imagen.");
-      return;
-    }
-    if (!image.size || image.size > 16777216) {
-      message("La imagen debe pesar hasta 16 MB.");
-      return;
-    }
-    const input = slot.querySelector("input");
+    if (addDialog.open) { laterProofs.add(images); return; }
+    const target = event.target.closest?.(".review-attachment");
+    if (target?.dataset.slot === "proof" || (!target && noteInput.files.length)) { proofs.add(images); return; }
+    if (images.length !== 1) { message("Elige una imagen para la nota o pega las imágenes en Comprobantes de pago."); return; }
+    if (!images[0].size || images[0].size > fileLimit) { message("La imagen debe pesar hasta 16 MB."); return; }
     const transfer = new DataTransfer();
-    transfer.items.add(image);
-    input.files = transfer.files;
-    input.dispatchEvent(new Event("change", {bubbles:true}));
-    message(input.name === "note" ? "Imagen pegada en la nota." : "Imagen pegada en el comprobante.");
+    transfer.items.add(images[0]); noteInput.files = transfer.files;
+    noteInput.dispatchEvent(new Event("change",{bubbles:true})); message("Imagen pegada en la nota.");
   });
-  form.onsubmit=async e=>{
-    e.preventDefault(); if(uploading)return;
-    const data=new FormData(form);
-    if (["note","proof"].some(k=>!data.get(k)?.size || data.get(k).size>16777216)) {message("Adjunta dos archivos de hasta 16 MB cada uno.");return;}
-    uploading=true;requestId ||= crypto.randomUUID();
-    data.set("id",requestId);data.set("kind",kind);
-    Array.from(form.elements).forEach(el=>el.disabled=true);
-    message("Subiendo archivos…");
+
+  async function stageFiles(id,batch,files,feedback,session) {
+    for (let i=0; i<files.length; i++) {
+      if (session !== epoch) throw new Error("El acceso ha cambiado.");
+      feedback("Preparando comprobantes · "+(i+1)+" de "+files.length);
+      const part = new FormData();
+      part.set("id",id); part.set("batch",batch); part.set("position",String(i+1)); part.set("proof",files[i]);
+      await request("/proof-uploads",{method:"POST",body:part});
+    }
+    if (session !== epoch) throw new Error("El acceso ha cambiado.");
+  }
+  function disableForm(target,disabled) { Array.from(target.elements).forEach(el=>{el.disabled=disabled;}); }
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (uploading) return;
+    const note = noteInput.files[0], files = proofs.files(), session = epoch;
+    if (!note?.size || note.size > fileLimit || !files.length) { message("Adjunta una imagen de la nota y al menos un comprobante, de hasta 16 MB cada uno."); return; }
+    uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
     try {
-      const row=await (await request("/records",{method:"POST",body:data})).json();
+      const data = new FormData();
+      data.set("id",requestId); data.set("kind",kind); data.set("note",note); data.set("proof",files[0]);
+      if (files.length > 1) {
+        uploadBatch ||= crypto.randomUUID();
+        await stageFiles(requestId,uploadBatch,files.slice(1),message,session);
+        data.set("batch",uploadBatch); data.set("count",String(files.length-1));
+      }
+      message("Guardando el folio…");
+      const row = await (await request("/records",{method:"POST",body:data})).json();
+      if (session !== epoch) return;
       sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no}));
-      form.reset();requestId="";
-      scope = "active"; resetFilters();
-      await list();message("Registro #"+row.sequence_no+" guardado.");focusSteps();
-    } catch(e) {message(e.message);}
-    finally {uploading=false;Array.from(form.elements).forEach(el=>el.disabled=false);}
+      form.reset(); scope="active"; resetFilters();
+      await list(); message("Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.")); focusSteps();
+    } catch(error) { if (session===epoch) message(error.message); }
+    finally { uploading=false; disableForm(form,false); }
+  };
+  function closeAddProofs() {
+    addDialog.close(); laterProofs.reset(); appendRow=null; appendBatch=""; addMessage("");
+  }
+  function openAddProofs(row) {
+    if (appending) return;
+    laterProofs.reset(); appendRow=row; appendBatch=""; addMessage("");
+    $("reviewAddTitle").textContent="Agregar comprobantes al folio #"+row.sequence_no;
+    addDialog.showModal();
+  }
+  $("reviewAddCancel").onclick=closeAddProofs;
+  addDialog.oncancel=event=>{event.preventDefault(); if (!appending) closeAddProofs();};
+  addForm.onsubmit = async event => {
+    event.preventDefault();
+    const files=laterProofs.files(), row=appendRow, session=epoch;
+    if (appending || !row || !files.length) return;
+    appending=true; appendBatch ||= crypto.randomUUID(); disableForm(addForm,true);
+    try {
+      await stageFiles(row.id,appendBatch,files,addMessage,session);
+      await request("/records/"+row.id+"/proofs",{method:"POST",body:JSON.stringify({batch:appendBatch,count:files.length})});
+      if (session!==epoch) return;
+      closeAddProofs(); await list(); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
+    } catch(error) { if (session===epoch) addMessage(error.message); }
+    finally { appending=false; disableForm(addForm,false); }
   };
   return {open,lock};
 })();

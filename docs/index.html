@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261205-usuario-1" />
+    <link rel="stylesheet" href="styles.css?v=20261207-comprobantes-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -262,12 +262,12 @@
                   <img class="review-thumbnail" alt="Vista previa de la nota" hidden>
                 </div>
                 <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
-                  <label id="proofLabel" for="proofFile">Comprobante del cliente</label>
-                  <input id="proofFile" type="file" name="proof" required>
-                  <img class="review-thumbnail" alt="Vista previa de tu comprobante" hidden>
+                  <label id="proofLabel" for="proofFile">Comprobantes de pago</label>
+                  <input id="proofFile" type="file" name="proof" multiple required>
+                  <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
                 </div>
               <button class="primary-button">Enviar a confirmación</button></form>
-              <small>El comprobante puede ser una imagen, PDF u otro archivo. Hasta 16 MB por archivo.</small>
+              <small>Puedes elegir uno o varios comprobantes, juntos o por separado. Hasta 16 MB por archivo.</small>
             </section>
             <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
               <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
@@ -297,6 +297,19 @@
             </section>
           </div>
           <p id="reviewMessage" role="status" aria-live="polite"></p>
+          <dialog id="reviewAddDialog" aria-labelledby="reviewAddTitle">
+            <form id="reviewAddForm">
+              <h2 id="reviewAddTitle">Agregar comprobantes</h2>
+              <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="reviewAddLabel">
+                <label id="reviewAddLabel" for="reviewAddFiles">Comprobantes de pago</label>
+                <input type="file" id="reviewAddFiles" multiple required>
+                <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
+              </div>
+              <p id="reviewAddStatus" role="status" aria-live="polite"></p>
+              <div class="review-row-actions"><button type="button" class="secondary-button" id="reviewAddCancel">Cancelar</button>
+                <button type="submit" class="primary-button">Guardar comprobantes</button></div>
+            </form>
+          </dialog>
           <dialog id="reviewDialog" aria-labelledby="reviewFilename"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
             <div id="reviewZoom" class="review-zoom" aria-label="Zoom del documento" hidden>
               <button type="button" id="reviewZoomOut" aria-label="Alejar">−</button>
@@ -553,7 +566,7 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="payment-reviews.js?v=20261205-colores-1"></script>
+    <script src="payment-reviews.js?v=20261207-comprobantes-1"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script src="app.js?v=20261205-usuario-1"></script>
     <script>

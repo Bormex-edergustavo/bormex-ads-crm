@@ -2253,6 +2253,18 @@ body[data-view="reviews"] .topbar [data-open-sale] { display:none; }
   outline-offset: 2px;
 }
 .review-thumbnail { max-width: 100%; max-height: 120px; object-fit: contain; }
+.review-selected-proofs { min-width:0; margin:0; padding:0; list-style:none; }
+.review-selected-proofs:empty { display:none; }
+.review-selected-proofs li { display:flex; align-items:center; gap:.5rem; padding:.35rem 0; }
+.review-selected-proofs li > span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.review-selected-proofs img { width:42px; height:42px; object-fit:contain; border-radius:.3rem; }
+.review-selected-proofs button { flex:none; font-size:.8rem; padding:.35rem .55rem; }
+#reviewAddDialog { width:min(480px,92vw); max-height:85vh; overflow:auto; border:0; border-radius:1rem; padding:1.25rem; }
+#reviewAddDialog::backdrop { background:#15203599; }
+#reviewAddDialog h2 { margin:0 0 1rem; }
+#reviewAddDialog .review-attachment { display:grid; gap:.65rem; }
+#reviewAddDialog input { max-width:100%; }
+#reviewAddStatus { overflow-wrap:anywhere; }
 #reviewUpload + small { display: block; margin-top: .75rem; }
 
 .supplement-filters, .supplement-marks { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.65rem; }

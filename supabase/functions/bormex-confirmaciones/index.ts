@@ -5,6 +5,14 @@ const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const bucket = "crm-payment-reviews";
 const limit = 16 * 1024 * 1024;
 const publicFields = "id,sequence_no,kind,created_at,confirmed_at,excel_recorded_at,system_recorded_at,is_archived,note_name,proof_name,note_type,proof_type";
+const extrasTable = "crm_review_extra_proofs";
+const extraOrder = "linked_at.asc,position.asc";
+const detailFields = publicFields + ",extra_proofs:crm_review_extra_proofs(id,name,type,linked_at,position)";
+function reviewQuery(select: string) {
+  const query = new URLSearchParams({select});
+  if (select === detailFields) query.set("extra_proofs.order", extraOrder);
+  return query;
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = {
   "access-control-allow-origin": "*",
@@ -61,14 +69,92 @@ async function fileType(f: File) {
   if (s.startsWith("%PDF-")) return "application/pdf";
   return "application/octet-stream";
 }
-function lookup(id: string, select = publicFields) {
-  return rows(new URLSearchParams({select,id:"eq."+id}));
+function lookup(id: string, select = detailFields) {
+  const query = reviewQuery(select);
+  query.set("id","eq."+id);
+  return rows(query);
 }
 const storage = "/storage/v1/object/";
-async function removeAttempt(folder: string) {
+async function removeObjects(paths: string[]) {
   const r = await internal(storage + bucket, {method:"DELETE", headers:{"content-type":"application/json"},
-    body:JSON.stringify({prefixes:[folder+"/note",folder+"/proof"]})});
+    body:JSON.stringify({prefixes:paths})});
   if (!r.ok) console.error("review storage cleanup failed", r.status);
+  return r.ok;
+}
+function removeAttempt(folder: string) {
+  return removeObjects([folder+"/note",folder+"/proof"]);
+}
+async function discardOldUploads() {
+  const cutoff = new Date(Date.now() - 2 * 86400000).toISOString();
+  const filter = {review_id:"is.null",created_at:"lt."+cutoff};
+  const stale = await rows(new URLSearchParams({...filter,select:"id",order:"created_at.asc",limit:"12"}),extrasTable);
+  if (!stale.length) return;
+  const ids = (items: {id:string}[]) => "in.("+items.map(item=>item.id).join(",")+")";
+  // Claim before touching Storage so a concurrent commit either wins or rolls back.
+  const claim = await internal("/rest/v1/"+extrasTable+"?"+new URLSearchParams({...filter,id:ids(stale),select:"id"}), {
+    method:"PATCH",headers:{"content-type":"application/json",prefer:"return=representation"},body:JSON.stringify({discarded:true})
+  });
+  if (!claim.ok) return;
+  const claimed = await claim.json();
+  if (claimed.length && await removeObjects(claimed.map((item:{id:string})=>"extras/"+item.id))) {
+    await internal("/rest/v1/"+extrasTable+"?"+new URLSearchParams({id:ids(claimed),review_id:"is.null",discarded:"eq.true"}),{method:"DELETE"});
+  }
+}
+function batchInfo(id: unknown, count: unknown) {
+  const size = Number(count);
+  if (typeof id !== "string" || !uuid.test(id) || !Number.isSafeInteger(size) || size < 1 || size > 2147483647)
+    throw new Problem(400,"Selección de comprobantes inválida.");
+  return {id,count:size};
+}
+async function stageProof(req: Request) {
+  if (Number(req.headers.get("content-length")) > limit + 16384) throw new Problem(413,"Cada archivo puede pesar hasta 16 MB.");
+  const form = await req.formData();
+  const target = String(form.get("id"));
+  if (!uuid.test(target)) throw new Problem(400,"Identificador inválido.");
+  const {id:batch, count:position} = batchInfo(form.get("batch"),form.get("position"));
+  const file = getFile(form,"proof");
+  const hash = await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+  const digest = Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+  const name = file.name.slice(0,255);
+  const query = new URLSearchParams({select:"target_id,digest,name,discarded",batch_id:"eq."+batch,position:"eq."+position});
+  const sameUpload = async () => {
+    const [item] = await rows(query,extrasTable);
+    if (!item) return false;
+    if (item.discarded || item.target_id !== target || item.digest !== digest || item.name !== name)
+      throw new Problem(409,"La selección cambió. Vuelve a elegir los comprobantes.");
+    return true;
+  };
+  if (await sameUpload()) return json({ok:true});
+  const id = crypto.randomUUID(), path = "extras/"+id;
+  const written = await internal(storage+bucket+"/"+path,{method:"POST",headers:{"content-type":"application/octet-stream"},body:file});
+  if (!written.ok) throw new Problem(502,"No se pudo subir el comprobante. Puedes reintentar.");
+  const entry = {id,target_id:target,batch_id:batch,position,digest,name,type:await fileType(file)};
+  const saved = await internal("/rest/v1/"+extrasTable,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(entry)});
+  if (!saved.ok) {
+    if (saved.status < 500) await removeObjects([path]);
+    if (saved.status === 409 && await sameUpload()) return json({ok:true});
+    throw new Problem(502,"No se pudo guardar el comprobante. Puedes reintentar.");
+  }
+  if (position === 1) {
+    const cleanup = discardOldUploads().catch(()=>console.error("review cleanup deferred"));
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(cleanup);
+    else await cleanup;
+  }
+  return json({ok:true},201);
+}
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
+async function finishProofs(id: string, batch: {id:string,count:number}, entry: object|null) {
+  const r = await internal("/rest/v1/rpc/finish_crm_review_proofs",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({p_id:id,p_batch:batch.id,p_count:batch.count,p_new:entry})
+  });
+  if (!r.ok) {
+    const error = await r.json().catch(()=>({}));
+    if (error.code === "22023") throw new Problem(409,"Falta un comprobante. Reintenta con la misma selección.");
+    if (error.code === "P0002") throw new Problem(404,"Registro no encontrado.");
+    throw new Problem(502,"No se pudo guardar la selección. Puedes reintentar.");
+  }
+  return await r.json() as boolean;
 }
 async function submit(req: Request, select: string) {
   if (Number(req.headers.get("content-length")) > limit * 2 + 16384) throw new Problem(413,"Cada archivo puede pesar hasta 16 MB.");
@@ -76,6 +162,7 @@ async function submit(req: Request, select: string) {
   const id = String(f.get("id"));
   const kind = getKind(f.get("kind"));
   if (!uuid.test(id)) throw new Problem(400,"Identificador inválido.");
+  const batch = f.has("batch") ? batchInfo(f.get("batch"),f.get("count")) : null;
   const note = getFile(f,"note"), proof = getFile(f,"proof");
   const [note_type,proof_type] = await Promise.all([fileType(note),fileType(proof)]);
   if (!note_type.startsWith("image/")) throw new Problem(400,"La nota debe ser una imagen.");
@@ -89,6 +176,18 @@ async function submit(req: Request, select: string) {
       if (!r.ok) throw new Problem(502,"Falló la carga. Puedes volver a intentarlo.");
     }
   } catch (e) { await removeAttempt(folder); throw e; }
+  if (batch) {
+    let created;
+    try { created = await finishProofs(id,batch,entry); }
+    catch (e) {
+      if (e instanceof Problem && e.status < 500) await removeAttempt(folder);
+      throw e;
+    }
+    if (!created) await removeAttempt(folder);
+    const [record] = await lookup(id,select);
+    if (!record) throw new Problem(502,"No se pudo verificar el folio. Puedes reintentar.");
+    return json(record,created ? 201 : 200);
+  }
   const saved = await internal("/rest/v1/crm_payment_reviews?select="+select, {method:"POST",
     headers:{"content-type":"application/json",prefer:"return=representation"},body:JSON.stringify(entry)});
   if (saved.ok) return json((await saved.json())[0],201);
@@ -107,8 +206,9 @@ Deno.serve(async req => {
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/bormex-confirmaciones(?=\/|$)/,"");
     if (path === "/session" && req.method === "GET") return json({role});
+    if (path === "/proof-uploads" && req.method === "POST") return await stageProof(req);
     if (path === "/records" && req.method === "POST") {
-      return await submit(req, role === "upload_only" ? "id,kind,sequence_no,confirmed_at" : publicFields);
+      return await submit(req, role === "upload_only" ? "id,kind,sequence_no,confirmed_at" : role === "reviewer" ? detailFields : publicFields);
     }
     if (role === "upload_only") throw new Problem(403, "Esta clave solo permite cargar documentos.");
     if (path === "/records" && req.method === "GET") {
@@ -117,9 +217,10 @@ Deno.serve(async req => {
       const scope = u.searchParams.get("scope") || "active";
       if (scope !== "active" && scope !== "archived") throw new Problem(400, "Lista inválida.");
       const q = new URLSearchParams({
-        select:publicFields, kind:"eq."+kind, is_archived:scope === "archived" ? "eq.true" : "eq.false",
+        kind:"eq."+kind, is_archived:scope === "archived" ? "eq.true" : "eq.false",
         order:"sequence_no.desc", limit:"31"
       });
+      for (const [key,value] of reviewQuery(role === "reviewer" ? detailFields : publicFields)) q.set(key,value);
       if (state === "pending" || state === "confirmed") {
         q.set("confirmed_at", state === "pending" ? "is.null" : "not.is.null");
       } else if (state !== "all") {
@@ -143,6 +244,20 @@ Deno.serve(async req => {
     const [, , id, action] = path.split("/");
     if (!path.startsWith("/records/") || !uuid.test(id)) throw new Problem(404,"Registro no encontrado.");
     if (role !== "reviewer") throw new Problem(403,"Se requiere la clave del responsable de confirmar.");
+    if (path === "/records/"+id+"/proofs" && req.method === "POST") {
+      const body = await req.json();
+      await finishProofs(id,batchInfo(body.batch,body.count),null);
+      return json({ok:true});
+    }
+    if (action === "proofs" && req.method === "GET") {
+      const proof = path.split("/")[4];
+      if (!uuid.test(proof || "") || path !== "/records/"+id+"/proofs/"+proof) throw new Problem(404,"Comprobante no encontrado.");
+      const [item] = await rows(new URLSearchParams({select:"id,type",id:"eq."+proof,review_id:"eq."+id}),extrasTable);
+      if (!item) throw new Problem(404,"Comprobante no encontrado.");
+      const r = await internal(storage+"authenticated/"+bucket+"/extras/"+item.id);
+      if (!r.ok) throw new Problem(502,"No se pudo abrir el archivo.");
+      return new Response(r.body,{headers:{...headers,"content-type":item.type,"content-disposition":"attachment"}});
+    }
     if (req.method === "GET" && path === "/records/"+id) {
       const [record] = await lookup(id);
       if (!record) throw new Problem(404,"Registro no encontrado.");

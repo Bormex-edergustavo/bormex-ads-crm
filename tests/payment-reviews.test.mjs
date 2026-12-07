@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -6,7 +6,8 @@ import { createHash, randomUUID } from "node:crypto";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("../supabase/functions/bormex-confirmaciones/index.ts", import.meta.url), "utf8");
-const files = new Map(), records = new Map();
+const files = new Map(), records = new Map(), extraProofs = new Map();
+beforeEach(()=>{ files.clear(); records.clear(); extraProofs.clear(); });
 const privateKeys = {reviewer:"A".repeat(43), uploader:"B".repeat(43), shortUploader:"test01"};
 const digest = value => createHash("sha256").update(value).digest("hex");
 let handle;
@@ -18,9 +19,36 @@ async function backend(input, options = {}) {
     return Response.json(role ? [{access_role:role==="shortUploader"?"uploader":role}] : []);
   }
   if (pathname.startsWith("/storage/v1/object/")) {
+    if (method === "DELETE") {
+      JSON.parse(options.body).prefixes.forEach(path=>files.delete(path));
+      return Response.json([]);
+    }
     const path = pathname.replace("/authenticated/","/").split("/").slice(-2).join("/");
     if (method === "POST") files.set(path,options.body);
     return new Response(method === "POST" ? null : files.get(path));
+  }
+  if (pathname.endsWith("/crm_review_extra_proofs")) {
+    if (method === "POST") {
+      const entry = JSON.parse(options.body);
+      const key = entry.batch_id+"/"+entry.position;
+      if (extraProofs.has(key)) return Response.json({}, {status:409});
+      extraProofs.set(key,entry);
+      return new Response(null,{status:201});
+    }
+    if (searchParams.has("created_at")) return Response.json([]);
+    return Response.json([...extraProofs.values()].filter(item=>[...searchParams].every(([key,value])=>
+      key==="select" || "eq."+item[key]===value)));
+  }
+  if (pathname.endsWith("/rpc/finish_crm_review_proofs")) {
+    const {p_id,p_batch,p_count,p_new} = JSON.parse(options.body);
+    if (p_new && records.has(p_id)) return Response.json(false);
+    const items = Array.from({length:p_count},(_,i)=>extraProofs.get(p_batch+"/"+(i+1)));
+    if (!items.every(item=>item?.target_id===p_id)) return Response.json({code:"22023"},{status:400});
+    if (p_new) await backend("https://test.local/rest/v1/crm_payment_reviews",{method:"POST",body:JSON.stringify(p_new)});
+    if (!records.has(p_id)) return Response.json({code:"P0002"},{status:404});
+    items.forEach(item=>{item.review_id=p_id;});
+    records.get(p_id).extra_proofs=[...extraProofs.values()].filter(item=>item.review_id===p_id);
+    return Response.json(true);
   }
   assert.equal(pathname,"/rest/v1/crm_payment_reviews","Only the review ledger may be changed");
   const id = searchParams.get("id")?.slice(3);
@@ -68,6 +96,45 @@ function form(kind) {
   f.set("proof",new Blob(["%PDF-1.7 test"]),"pago.pdf");
   return f;
 }
+test("Varios comprobantes se vinculan al mismo folio de forma íntegra, privada e idempotente", async () => {
+  for (const kind of ["sale","supplement"]) {
+    const upload=form(kind), id=upload.get("id"), batch=randomUUID();
+    const stage=async (position,body,selected=batch)=>{
+      const part=new FormData();
+      part.set("id",id); part.set("batch",selected); part.set("position",String(position));
+      part.set("proof",new Blob(["%PDF-"+body]),"pago.pdf");
+      return call("/proof-uploads","shortUploader",{method:"POST",body:part});
+    };
+    upload.set("batch",batch); upload.set("count","3");
+    const submit=()=>call("/records","reviewer",{method:"POST",body:upload});
+    assert.equal((await stage(1,"dos")).status,201);
+    assert.equal((await stage(1,"dos")).status,200);
+    assert.equal((await stage(1,"distinto")).status,409);
+    assert.equal((await submit()).status,409);
+    assert(!records.has(id));
+    assert.equal((await stage(2,"tres")).status,201);
+    assert.equal((await stage(3,"cuatro")).status,201);
+    assert.equal((await submit()).status,201);
+    assert.equal((await submit()).status,200);
+    const row=await (await call("/records/"+id)).json();
+    assert.equal(row.extra_proofs.length,3);
+    for (const [i,item] of row.extra_proofs.entries()) {
+      const url="/records/"+id+"/proofs/"+item.id;
+      assert.equal(await (await call(url)).text(),"%PDF-"+["dos","tres","cuatro"][i]);
+      assert.equal((await call(url,"shortUploader")).status,403);
+      assert.equal((await call("/records/"+randomUUID()+"/proofs/"+item.id)).status,404);
+    }
+    const marked=await (await call("/records/"+id+"/confirm","reviewer",{method:"POST"})).json();
+    const later=randomUUID(), options={method:"POST",body:JSON.stringify({batch:later,count:1})};
+    await stage(1,"posterior",later);
+    assert.equal((await call("/records/"+id+"/proofs","shortUploader",options)).status,403);
+    for (let retry=0; retry<2; retry++) assert.equal((await call("/records/"+id+"/proofs","reviewer",options)).status,200);
+    const after=await (await call("/records/"+id)).json();
+    assert.equal(after.extra_proofs.length,4);
+    assert.equal(after.confirmed_at,marked.confirmed_at);
+    assert.equal(await (await call("/records/"+id+"/proof")).text(),"%PDF-1.7 test");
+  }
+});
 test("Las dos colas conservan sus documentos, estados y permisos al reintentar", async () => {
   assert.equal((await call("/session","unknown")).status,401);
   assert.equal((await (await call("/session","shortUploader")).json()).role,"upload_only");
