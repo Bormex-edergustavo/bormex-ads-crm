@@ -2968,6 +2968,18 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script>
 const paymentReviews = (() => {
+  // An existing team bookmark may still receive the previous Pages document.
+  if (!document.getElementById("reviewAddFiles")) {
+    const page = new URL(location.href);
+    if (page.searchParams.get("formulario") !== "comprobantes-20261207") {
+      page.searchParams.set("formulario","comprobantes-20261207");
+      location.replace(page.href);
+    } else {
+      const message = document.getElementById("reviewMessage");
+      if (message) message.textContent = "Actualiza la página para abrir el formulario de comprobantes.";
+    }
+    return {open() {},lock() {}};
+  }
   const publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuYWplbGJ5emtyaWZ1a2Znbnh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MTQ1ODQsImV4cCI6MjA5MDk5MDU4NH0.uVdTA_AUvI_9B6l3YLcBn0CLNxSb0heCyoUK5VRRzI4";
   const endpoint = "https://tnajelbyzkrifukfgnxv.supabase.co/functions/v1/bormex-confirmaciones";
   const teamStorage = "bormex-review-team-v1";

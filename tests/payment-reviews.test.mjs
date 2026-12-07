@@ -96,6 +96,19 @@ function form(kind) {
   f.set("proof",new Blob(["%PDF-1.7 test"]),"pago.pdf");
   return f;
 }
+test("Un documento antiguo del sitio se actualiza conservando el enlace privado del equipo", () => {
+  const frontend=readFileSync(new URL("../payment-reviews.js",import.meta.url),"utf8");
+  const start=new URL("https://crm.test/panel/?v=anterior#equipo="+"x".repeat(43));
+  let next;
+  const status={textContent:""};
+  const document={getElementById:id=>id==="reviewMessage"?status:null};
+  const run=href=>vm.runInNewContext(frontend,{document,URL,location:{href,replace:url=>{next=new URL(url);}}});
+  run(start.href);
+  assert.equal(next.hash,start.hash); assert.equal(next.pathname,start.pathname);
+  assert.equal(next.searchParams.get("v"),"anterior");
+  const updated=next.href; next=null; run(updated);
+  assert.equal(next,null); assert.match(status.textContent,/Actualiza/);
+});
 test("Varios comprobantes se vinculan al mismo folio de forma íntegra, privada e idempotente", async () => {
   for (const kind of ["sale","supplement"]) {
     const upload=form(kind), id=upload.get("id"), batch=randomUUID();
