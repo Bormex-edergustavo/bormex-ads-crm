@@ -291,6 +291,9 @@
                 <label><span id="reviewEntryLabel">Sistema</span><select id="reviewEntryFilter">
                   <option value="all">Todas las cargas</option><option value="pending">Pendiente de cargar</option><option value="recorded">Ya cargado</option>
                 </select></label>
+                <label id="reviewSaleExcelLabel">Excel<select id="reviewSaleExcelFilter">
+                  <option value="all">Todas las cargas</option><option value="pending">Pendiente de cargar</option><option value="recorded">Ya cargada</option>
+                </select></label>
               </div>
               <div id="reviewList"></div><button type="button" class="secondary-button" id="reviewMore" hidden>Ver más</button>
               </div>
@@ -566,7 +569,7 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="payment-reviews.js?v=20261207-comprobantes-1"></script>
+    <script src="payment-reviews.js?v=20261207-excel-ventas"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script src="app.js?v=20261205-usuario-1"></script>
     <script>

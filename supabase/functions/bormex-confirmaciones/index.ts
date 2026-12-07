@@ -228,7 +228,7 @@ Deno.serve(async req => {
       }
       const excel = u.searchParams.get("excel") || "all";
       if (excel !== "all") {
-        if (kind !== "supplement" || !["pending","recorded"].includes(excel)) throw new Problem(400, "Estado de Excel inválido.");
+        if (!["pending","recorded"].includes(excel)) throw new Problem(400, "Estado de Excel inválido.");
         q.set("excel_recorded_at", excel === "pending" ? "is.null" : "not.is.null");
       }
       const system = u.searchParams.get("system") || "all";
@@ -265,7 +265,7 @@ Deno.serve(async req => {
     }
     const marks: Record<string, {column:string, kind?:string}> = {
       confirm:{column:"confirmed_at"},
-      "record-excel":{column:"excel_recorded_at", kind:"supplement"},
+      "record-excel":{column:"excel_recorded_at"},
       "record-system":{column:"system_recorded_at", kind:"sale"}
     };
     const undo = action?.startsWith("undo-");

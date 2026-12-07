@@ -1,13 +1,13 @@
 const paymentReviews = (() => {
   // An existing team bookmark may still receive the previous Pages document.
-  if (!document.getElementById("reviewAddFiles")) {
+  if (!document.getElementById("reviewSaleExcelFilter")) {
     const page = new URL(location.href);
-    if (page.searchParams.get("formulario") !== "comprobantes-20261207") {
-      page.searchParams.set("formulario","comprobantes-20261207");
+    if (page.searchParams.get("formulario") !== "excel-ventas-20261207") {
+      page.searchParams.set("formulario","excel-ventas-20261207");
       location.replace(page.href);
     } else {
       const message = document.getElementById("reviewMessage");
-      if (message) message.textContent = "Actualiza la página para abrir el formulario de comprobantes.";
+      if (message) message.textContent = "Actualiza la página para abrir Confirmaciones.";
     }
     return {open() {},lock() {}};
   }
@@ -157,6 +157,7 @@ const paymentReviews = (() => {
   function resetFilters() {
     $("reviewPaymentFilter").value = "all";
     $("reviewEntryFilter").value = "all";
+    $("reviewSaleExcelFilter").value = "all";
   }
   function syncFilters() {
     workspace.querySelectorAll("[data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
@@ -172,9 +173,10 @@ const paymentReviews = (() => {
     if (!teamToken() && role !== "reviewer") $("reviewContinueStatus").textContent = "Para usar la clave compartida, abre el enlace privado del equipo en este navegador.";
     $("reviewRefresh").hidden = role === "upload_only";
     $("reviewContinueHelp").textContent = kind === "sale"
-      ? "Confirma aquí que recibiste el pago y que cargaste la venta al sistema."
+      ? "Confirma aquí que recibiste el pago y que cargaste la venta al sistema y al Excel."
       : "Confirma aquí que recibiste el pago y que cargaste el complemento al Excel.";
     $("reviewEntryLabel").textContent = kind === "sale" ? "Sistema" : "Excel";
+    $("reviewSaleExcelLabel").hidden = kind !== "sale";
     $("reviewFilters").hidden = scope === "archived";
   }
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
@@ -365,13 +367,20 @@ const paymentReviews = (() => {
     detail.textContent = date(row.created_at)+" · "+(extras.length ? (extras.length+1)+" comprobantes" : row.proof_name);
     info.append(title,detail);el.append(info);
     const sale = row.kind === "sale";
-    const entryStamp = sale ? row.system_recorded_at : row.excel_recorded_at;
+    const steps = [
+      {column:"confirmed_at", action:"confirm", done:"Pago recibido", pending:"Pago por confirmar",
+        mark:"Confirmar pago recibido", undo:"Deshacer pago recibido"}
+    ];
+    if (sale) steps.push({column:"system_recorded_at", action:"record-system", done:"Cargada al sistema",
+      pending:"Pendiente de cargar al sistema", mark:"Marcar cargada al sistema", undo:"Deshacer carga al sistema"});
+    steps.push({column:"excel_recorded_at", action:"record-excel", done:sale ? "Cargada al Excel" : "Cargado al Excel",
+      pending:sale && row.is_archived ? "Excel sin confirmar (archivo anterior)" : "Pendiente de cargar al Excel",
+      mark:sale ? "Marcar cargada al Excel" : "Marcar cargado al Excel", undo:"Deshacer carga al Excel"});
+
     const marks = document.createElement("div");
     marks.className = "supplement-marks";
-    for (const [stamp, done, pending] of [
-      [row.confirmed_at, "Pago recibido", "Pago por confirmar"],
-      [entryStamp, sale ? "Cargada al sistema" : "Cargado al Excel", sale ? "Pendiente de cargar al sistema" : "Pendiente de cargar al Excel"]
-    ]) {
+    for (const {column, done, pending} of steps) {
+      const stamp = row[column];
       const mark = document.createElement("span");
       mark.className = stamp ? "review-mark done" : "review-mark";
       mark.textContent = stamp ? done+" · "+date(stamp) : pending;
@@ -387,12 +396,9 @@ const paymentReviews = (() => {
       extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2))));
       el.append(files);
       actions.append(button("Agregar comprobantes",()=>openAddProofs(row)));
-      const markButton = (action, column, markLabel, undoLabel) =>
-        button(row[column] ? undoLabel : markLabel, () => changeMark(row, action, column));
-      actions.append(markButton("confirm","confirmed_at","Confirmar pago recibido","Deshacer pago recibido"));
-      actions.append(sale
-        ? markButton("record-system","system_recorded_at","Marcar cargada al sistema","Deshacer carga al sistema")
-        : markButton("record-excel","excel_recorded_at","Marcar cargado al Excel","Deshacer carga al Excel"));
+      for (const {column, action, mark, undo} of steps) {
+        actions.append(button(row[column] ? undo : mark, () => changeMark(row, action, column)));
+      }
       el.append(actions);
     }
     return el;
@@ -409,13 +415,14 @@ const paymentReviews = (() => {
     try {
       const filters = new URLSearchParams({kind,scope,status:$("reviewPaymentFilter").value});
       filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);
+      if (kind === "sale") filters.set("excel", $("reviewSaleExcelFilter").value);
       if (more) filters.set("before", next);
       const data = await (await request("/records?"+filters)).json();
       if (v!==version) return;
       if (!more) area.replaceChildren();
       const receipt = lastReceipt();
       if (!more && role === "reviewer" && scope === "active" && receipt &&
-          $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all") {
+          $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all" && $("reviewSaleExcelFilter").value === "all") {
         const index = data.items.findIndex(item => item.id === receipt.id);
         if (index > 0) data.items.unshift(data.items.splice(index, 1)[0]);
         if (index === -1) {

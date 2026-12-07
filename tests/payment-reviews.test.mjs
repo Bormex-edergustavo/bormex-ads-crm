@@ -57,7 +57,7 @@ async function backend(input, options = {}) {
     const item = JSON.parse(options.body);
     item.confirmed_at = null;
     Object.defineProperty(item,"is_archived",{enumerable:true,get() {
-      return Boolean(item.confirmed_at && (item.kind === "sale" ? item.system_recorded_at : item.excel_recorded_at));
+      return Boolean(item.confirmed_at && item.excel_recorded_at && (item.kind === "supplement" || item.system_recorded_at));
     }});
     records.set(item.id,item);
     return Response.json([item],{status:201});
@@ -69,7 +69,6 @@ async function backend(input, options = {}) {
     if (update[column] === null) assert(predicate.startsWith("eq."));
     else assert.equal(predicate,"is.null");
     if (column === "system_recorded_at") assert.equal(searchParams.get("kind"),"eq.sale");
-    if (column === "excel_recorded_at") assert.equal(searchParams.get("kind"),"eq.supplement");
     if (record && (predicate === "is.null" ? !record[column] : record[column] === predicate.slice(3)) && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
     return new Response(null,{status:204});
   }
@@ -181,7 +180,7 @@ test("Las dos colas conservan sus documentos, estados y permisos al reintentar",
   assert.equal(files.size,4);assert.equal(records.size,2);
 });
 
-test("Pago y Excel se marcan en cualquier orden sólo en complementos y conservan sus fechas al reintentar", async () => {
+test("Excel se filtra en ventas y complementos y conserva su fecha al reintentar", async () => {
   async function create(kind) {
     const f = form(kind);
     assert.equal((await call("/records","shortUploader",{method:"POST",body:f})).status,201);
@@ -189,8 +188,12 @@ test("Pago y Excel se marcan en cualquier orden sólo en complementos y conserva
   }
   const mark = (id,action,role="reviewer") => call("/records/"+id+"/"+action,role,{method:"POST"});
   const sale = await create("sale");
-  assert.equal((await mark(sale,"record-excel")).status,400);
-  assert(!records.get(sale).excel_recorded_at);
+  const salesIn = async filter => (await (await call("/records?kind=sale&status=pending&system=pending&excel="+filter)).json()).items;
+  assert((await salesIn("pending")).some(row=>row.id===sale));
+  assert.equal((await mark(sale,"record-excel","uploader")).status,403);
+  assert.equal((await mark(sale,"record-excel")).status,200);
+  assert((await salesIn("recorded")).some(row=>row.id===sale));
+  assert(!(await salesIn("pending")).some(row=>row.id===sale));
   for (const first of ["confirm","record-excel"]) {
     const id = await create("supplement");
     for (const role of ["shortUploader","uploader"]) assert.equal((await mark(id,"record-excel",role)).status,403);
@@ -208,49 +211,51 @@ test("Pago y Excel se marcan en cualquier orden sólo en complementos y conserva
   }
 });
 
-test("Archivo automático por tipo al completar ambas marcas en cualquier orden", async () => {
-  for (const kind of ["sale","supplement"]) {
-    const entry = kind === "sale" ? "record-system" : "record-excel";
-    for (const first of ["confirm",entry]) {
-      const f = form(kind), id = f.get("id");
-      assert.equal((await call("/records","shortUploader",{method:"POST",body:f})).status,201);
-      const mark = (action,role="reviewer") => call("/records/"+id+"/"+action,role,{method:"POST"});
-      const inScope = async scope => {
-        const response = await call("/records?kind="+kind+"&status=all&scope="+scope);
-        assert.equal(response.status,200);
-        return (await response.json()).items.some(item=>item.id===id);
-      };
-      assert.equal((await mark(entry,"shortUploader")).status,403);
-      assert.equal((await mark(entry==="record-system"?"record-excel":"record-system")).status,400);
-      assert(await inScope("active"));
-      const firstMark = await (await mark(first)).json();
-      assert.equal(firstMark.is_archived,false);
-      assert(await inScope("active")); assert(!(await inScope("archived")));
-      const second = first === "confirm" ? entry : "confirm";
-      const archived = await (await mark(second)).json();
-      assert.equal(archived.is_archived,true);
-      assert(!(await inScope("active"))); assert(await inScope("archived"));
-      const retry = await (await mark(second)).json();
-      assert.deepEqual(retry,archived);
-      assert.equal(await (await call("/records/"+id+"/proof")).text(),"%PDF-1.7 test");
+test("Las ventas se archivan con tres marcas y los complementos con dos, en cualquier orden", async () => {
+  const orders = [
+    ["confirm","record-system","record-excel"], ["confirm","record-excel","record-system"],
+    ["record-system","confirm","record-excel"], ["record-system","record-excel","confirm"],
+    ["record-excel","record-system","confirm"], ["record-excel","confirm","record-system"],
+    ["confirm","record-excel"], ["record-excel","confirm"]
+  ];
+  for (const order of orders) {
+    const kind = order.length === 3 ? "sale" : "supplement";
+    const f = form(kind), id = f.get("id");
+    assert.equal((await call("/records","shortUploader",{method:"POST",body:f})).status,201);
+    const mark = (action,role="reviewer") => call("/records/"+id+"/"+action,role,{method:"POST"});
+    const inScope = async scope => {
+      const response = await call("/records?kind="+kind+"&status=all&scope="+scope);
+      assert.equal(response.status,200);
+      return (await response.json()).items.some(item=>item.id===id);
+    };
+    if (kind === "supplement") assert.equal((await mark("record-system")).status,400);
+    for (const [index, action] of order.entries()) {
+      assert.equal((await mark(action,"shortUploader")).status,403);
+      const row = await (await mark(action)).json();
+      const closed = index === order.length - 1;
+      assert.equal(row.is_archived,closed);
+      assert.equal(await inScope("active"),!closed);
+      assert.equal(await inScope("archived"),closed);
+      assert.deepEqual(await (await mark(action)).json(),row);
     }
+    assert.equal(await (await call("/records/"+id+"/proof")).text(),"%PDF-1.7 test");
   }
 });
 
 test("Deshacer respeta el rol, la marca visible y la otra fecha, incluso después de archivar", async () => {
   for (const kind of ["sale","supplement"]) {
     const entry = kind === "sale" ? "record-system" : "record-excel";
-    const entryColumn = kind === "sale" ? "system_recorded_at" : "excel_recorded_at";
-    for (const target of ["confirm",entry]) {
+    const columns = {confirm:"confirmed_at","record-system":"system_recorded_at","record-excel":"excel_recorded_at"};
+    const actions = kind === "sale" ? ["confirm",entry,"record-excel"] : ["confirm",entry];
+    for (const target of actions) {
       const f = form(kind), id = f.get("id");
       await call("/records","shortUploader",{method:"POST",body:f});
       const send = (action,role="reviewer",stamp) => call("/records/"+id+"/"+action,role,{
         method:"POST",body:stamp ? JSON.stringify({marked_at:stamp}) : undefined
       });
-      await send("confirm");
-      const complete = await (await send(entry)).json();
-      const col = target === "confirm" ? "confirmed_at" : entryColumn;
-      const other = target === "confirm" ? entryColumn : "confirmed_at";
+      for (const action of actions) await send(action);
+      const complete = await (await call("/records/"+id)).json();
+      const col = columns[target];
       const undo = "undo-"+target, original = complete[col];
       assert(complete.is_archived);assert(original);
       assert.equal((await send(undo,"shortUploader",original)).status,403);
@@ -260,7 +265,8 @@ test("Deshacer respeta el rol, la marca visible y la otra fecha, incluso despué
       for (let retry=0; retry<2; retry++) {
         const res=await send(undo,"reviewer",original);assert.equal(res.status,200);
         const reopened=await res.json();
-        assert.equal(reopened[col],null);assert.equal(reopened[other],complete[other]);
+        assert.equal(reopened[col],null);
+        for (const action of actions.filter(action=>action!==target)) assert.equal(reopened[columns[action]],complete[columns[action]]);
         assert.equal(reopened.is_archived,false);
       }
       assert.equal((await (await send(target)).json()).is_archived,true);
