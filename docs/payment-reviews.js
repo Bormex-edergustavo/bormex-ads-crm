@@ -359,47 +359,92 @@ const paymentReviews = (() => {
       $("reviewMessage").append(" ", button("Deshacer última marca", () => changeMark(updated, action, column)));
     }
   }
-  function renderRow(row) {
-    const el=document.createElement("article");el.className="review-row";el.dataset.recordId=row.id;
-    const info=document.createElement("div"), title=document.createElement("strong"), detail=document.createElement("small");
-    title.textContent="#"+row.sequence_no+" · "+row.note_name;
-    const extras = row.extra_proofs || [];
-    detail.textContent = date(row.created_at)+" · "+(extras.length ? (extras.length+1)+" comprobantes" : row.proof_name);
-    info.append(title,detail);el.append(info);
-    const sale = row.kind === "sale";
-    const steps = [
-      {column:"confirmed_at", action:"confirm", done:"Pago recibido", pending:"Pago por confirmar",
-        mark:"Confirmar pago recibido", undo:"Deshacer pago recibido"}
-    ];
-    if (sale) steps.push({column:"system_recorded_at", action:"record-system", done:"Cargada al sistema",
-      pending:"Pendiente de cargar al sistema", mark:"Marcar cargada al sistema", undo:"Deshacer carga al sistema"});
-    steps.push({column:"excel_recorded_at", action:"record-excel", done:sale ? "Cargada al Excel" : "Cargado al Excel",
-      pending:sale && row.is_archived ? "Excel sin confirmar (archivo anterior)" : "Pendiente de cargar al Excel",
-      mark:sale ? "Marcar cargada al Excel" : "Marcar cargado al Excel", undo:"Deshacer carga al Excel"});
-
-    const marks = document.createElement("div");
-    marks.className = "supplement-marks";
-    for (const {column, done, pending} of steps) {
-      const stamp = row[column];
-      const mark = document.createElement("span");
-      mark.className = stamp ? "review-mark done" : "review-mark";
-      mark.textContent = stamp ? done+" · "+date(stamp) : pending;
-      marks.append(mark);
+  function renderStep(row, step) {
+    const stamp = row[step.column];
+    const label = document.createElement("label");
+    label.className = stamp ? "review-mark done" : "review-mark";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.id = "review-" + row.id + "-" + step.column;
+    checkbox.checked = Boolean(stamp);
+    checkbox.disabled = role !== "reviewer";
+    const name = document.createElement("span");
+    name.className = "review-step-name";
+    name.id = checkbox.id + "-name";
+    name.textContent = step.label;
+    checkbox.setAttribute("aria-labelledby", name.id);
+    const status = document.createElement("span");
+    status.className = "review-step-status";
+    status.id = checkbox.id + "-status";
+    const savedStatus = stamp ? step.done : step.pending || "Pendiente";
+    status.textContent = savedStatus;
+    checkbox.setAttribute("aria-describedby", status.id);
+    label.append(checkbox, name, status);
+    if (stamp) {
+      const time = document.createElement("time");
+      time.dateTime = stamp;
+      time.textContent = date(stamp);
+      label.append(time);
     }
-    info.append(marks);
+    if (!checkbox.disabled) {
+      checkbox.onchange = async () => {
+        checkbox.disabled = true;
+        status.textContent = "Guardando…";
+        try {
+          await changeMark(row, step.action, step.column);
+        } catch (error) {
+          message(error.message);
+        } finally {
+          // Keep the last saved state if the request failed before the row was refreshed.
+          checkbox.checked = Boolean(stamp);
+          checkbox.disabled = false;
+          status.textContent = savedStatus;
+        }
+        if (document.activeElement === document.body && document.body.dataset.view === "reviews" &&
+            kind === row.kind && !workspace.hidden) {
+          const target = $(checkbox.id) || $("reviewMessage").querySelector("button") || $("reviewListTitle");
+          target.focus({preventScroll:true});
+        }
+      };
+    }
+    return label;
+  }
+
+  function renderRow(row) {
+    const el = document.createElement("article");
+    el.className = "review-row";
+    el.dataset.recordId = row.id;
+    const header = document.createElement("header");
+    header.className = "review-row-heading";
+    const info = document.createElement("div"), title = document.createElement("strong"), detail = document.createElement("small");
+    title.textContent = "#" + row.sequence_no + " · " + row.note_name;
+    const extras = row.extra_proofs || [];
+    detail.textContent = date(row.created_at) + " · " + (extras.length ? (extras.length+1)+" comprobantes" : row.proof_name);
+    info.append(title, detail);
+    const sale = row.kind === "sale";
+    const steps = [{column:"confirmed_at", action:"confirm", label:"Pago", done:"Recibido"}];
+    if (sale) steps.push({column:"system_recorded_at", action:"record-system", label:"Sistema", done:"Cargada"});
+    steps.push({column:"excel_recorded_at", action:"record-excel", label:"Excel", done:sale ? "Cargada" : "Cargado",
+      pending:sale && row.is_archived ? "Sin confirmar (archivo anterior)" : "Pendiente"});
+
+    const progress = document.createElement("span");
+    progress.className = "review-progress";
+    progress.textContent = steps.filter(step => row[step.column]).length + " de " + steps.length + " completados";
+    header.append(info, progress);
+    const marks = document.createElement("div");
+    marks.className = "review-checklist";
+    marks.setAttribute("role","group");
+    marks.setAttribute("aria-label","Seguimiento del folio " + row.sequence_no);
+    for (const step of steps) marks.append(renderStep(row, step));
+    el.append(header, marks);
     if (role==="reviewer") {
-      const actions=document.createElement("div");actions.className="review-row-actions";
       const files = document.createElement("div");
       files.className = "review-files";
       files.append(attachmentTile(row,"note",row.note_name,row.note_type,"Nota"));
       files.append(attachmentTile(row,"proof",row.proof_name,row.proof_type,extras.length ? "Comprobante 1" : "Comprobante"));
       extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2))));
+      files.append(button("Agregar comprobantes",()=>openAddProofs(row)));
       el.append(files);
-      actions.append(button("Agregar comprobantes",()=>openAddProofs(row)));
-      for (const {column, action, mark, undo} of steps) {
-        actions.append(button(row[column] ? undo : mark, () => changeMark(row, action, column)));
-      }
-      el.append(actions);
     }
     return el;
   }
