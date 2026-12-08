@@ -17,7 +17,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, apikey, x-review-key, content-type",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
   "cache-control": "no-store",
   "x-content-type-options": "nosniff"
 };
@@ -72,6 +72,7 @@ async function fileType(f: File) {
 function lookup(id: string, select = detailFields) {
   const query = reviewQuery(select);
   query.set("id","eq."+id);
+  query.set("removed_files","is.null");
   return rows(query);
 }
 const storage = "/storage/v1/object/";
@@ -80,6 +81,49 @@ async function removeObjects(paths: string[]) {
     body:JSON.stringify({prefixes:paths})});
   if (!r.ok) console.error("review storage cleanup failed", r.status);
   return r.ok;
+}
+async function cleanRemovedReview(id: string, paths: string[]) {
+  if (!paths.length) return;
+  for (let start=0; start<paths.length; start+=500) {
+    if (!await removeObjects(paths.slice(start,start+500))) throw new Error("Storage cleanup pending");
+  }
+  const query = new URLSearchParams({id:"eq."+id,removed_files:"not.is.null"});
+  const ack = await internal("/rest/v1/crm_payment_reviews?"+query, {
+    method:"PATCH", headers:{"content-type":"application/json"}, body:JSON.stringify({removed_files:[]})
+  });
+  if (!ack.ok) throw new Error("Storage cleanup acknowledgement pending");
+}
+async function retryRemovedReviews() {
+  const waiting = await rows(new URLSearchParams({select:"id,removed_files",removed_files:"not.eq.{}",order:"sequence_no.asc",limit:"5"}));
+  await Promise.all(waiting.map((item:{id:string,removed_files:string[]})=>cleanRemovedReview(item.id,item.removed_files)));
+}
+async function removeReview(req: Request, id: string) {
+  const confirmation = await req.json().catch(()=>null);
+  if (confirmation?.confirmed !== true || !Number.isSafeInteger(confirmation.folio) || confirmation.folio < 1 ||
+      !Number.isSafeInteger(confirmation.proofs) || confirmation.proofs < 1 ||
+      !Array.isArray(confirmation.marks) || confirmation.marks.length !== 3 ||
+      !confirmation.marks.every((value:unknown)=>value===null || (typeof value==="string" && Number.isFinite(Date.parse(value))))) {
+    throw new Problem(400,"Confirma el folio que deseas eliminar.");
+  }
+  const response = await internal("/rest/v1/rpc/remove_crm_review", {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({
+      p_id:id, p_kind:getKind(confirmation.kind), p_folio:confirmation.folio,
+      p_proofs:confirmation.proofs, p_marks:confirmation.marks
+    })
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(()=>({}));
+    if (error.code==="P0002") throw new Problem(404,"Registro no encontrado.");
+    if (error.code==="22023") throw new Problem(409,"El folio cambió. Revísalo y vuelve a confirmar la eliminación.");
+    throw new Problem(502,"No se pudo eliminar el folio. Puedes reintentar.");
+  }
+  const paths: string[] = await response.json();
+  try {
+    await cleanRemovedReview(id,paths);
+  } catch {
+    throw new Problem(503,"El folio se retiró de las listas. Reintenta para terminar de borrar sus archivos.");
+  }
+  return json({removed:true});
 }
 function removeAttempt(folder: string) {
   return removeObjects([folder+"/note",folder+"/proof"]);
@@ -185,7 +229,7 @@ async function submit(req: Request, select: string) {
     }
     if (!created) await removeAttempt(folder);
     const [record] = await lookup(id,select);
-    if (!record) throw new Problem(502,"No se pudo verificar el folio. Puedes reintentar.");
+    if (!record) throw new Problem(410,"Este folio fue eliminado.");
     return json(record,created ? 201 : 200);
   }
   const saved = await internal("/rest/v1/crm_payment_reviews?select="+select, {method:"POST",
@@ -196,6 +240,7 @@ async function submit(req: Request, select: string) {
   if (saved.status === 409) {
     const [existing] = await lookup(id, select);
     if (existing) return json(existing);
+    throw new Problem(410,"Este folio fue eliminado.");
   }
   throw new Problem(502,"No se pudo guardar el registro. Reintenta con los mismos archivos.");
 }
@@ -205,7 +250,14 @@ Deno.serve(async req => {
     const role = await roleOf(req);
     const u = new URL(req.url);
     const path = u.pathname.replace(/^.*\/bormex-confirmaciones(?=\/|$)/,"");
-    if (path === "/session" && req.method === "GET") return json({role});
+    if (path === "/session" && req.method === "GET") {
+      if (role === "reviewer") {
+        const cleanup = retryRemovedReviews().catch(()=>console.error("review file cleanup deferred"));
+        if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(cleanup);
+        else await cleanup;
+      }
+      return json({role});
+    }
     if (path === "/proof-uploads" && req.method === "POST") return await stageProof(req);
     if (path === "/records" && req.method === "POST") {
       return await submit(req, role === "upload_only" ? "id,kind,sequence_no,confirmed_at" : role === "reviewer" ? detailFields : publicFields);
@@ -217,7 +269,7 @@ Deno.serve(async req => {
       const scope = u.searchParams.get("scope") || "active";
       if (scope !== "active" && scope !== "archived") throw new Problem(400, "Lista inválida.");
       const q = new URLSearchParams({
-        kind:"eq."+kind, is_archived:scope === "archived" ? "eq.true" : "eq.false",
+        kind:"eq."+kind, removed_files:"is.null", is_archived:scope === "archived" ? "eq.true" : "eq.false",
         order:"sequence_no.desc", limit:"31"
       });
       for (const [key,value] of reviewQuery(role === "reviewer" ? detailFields : publicFields)) q.set(key,value);
@@ -244,6 +296,7 @@ Deno.serve(async req => {
     const [, , id, action] = path.split("/");
     if (!path.startsWith("/records/") || !uuid.test(id)) throw new Problem(404,"Registro no encontrado.");
     if (role !== "reviewer") throw new Problem(403,"Se requiere la clave del responsable de confirmar.");
+    if (req.method === "DELETE" && path === "/records/"+id) return await removeReview(req,id);
     if (path === "/records/"+id+"/proofs" && req.method === "POST") {
       const body = await req.json();
       await finishProofs(id,batchInfo(body.batch,body.count),null);
@@ -281,7 +334,7 @@ Deno.serve(async req => {
         }
         previous = "eq."+stamp;
       }
-      const query = new URLSearchParams({id:"eq."+id, [column]:previous});
+      const query = new URLSearchParams({id:"eq."+id, removed_files:"is.null", [column]:previous});
       if (kind) query.set("kind", "eq."+kind);
       const r = await internal("/rest/v1/crm_payment_reviews?"+query, {
         method:"PATCH", headers:{"content-type":"application/json"},

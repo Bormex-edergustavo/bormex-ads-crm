@@ -273,3 +273,18 @@ test("Deshacer respeta el rol, la marca visible y la otra fecha, incluso despué
     }
   }
 });
+
+test("Eliminar requiere el permiso del equipo y la confirmación explícita del folio", async () => {
+  const f = form("sale"), id = f.get("id");
+  await call("/records","shortUploader",{method:"POST",body:f});
+  const detail = "/records/"+id;
+  const confirmation = {confirmed:true, kind:"sale", folio:1, proofs:1, marks:[null,null,null]};
+  const remove = (body, role="reviewer") => call(detail,role,{method:"DELETE",body:JSON.stringify(body)});
+  for (const role of ["shortUploader","uploader"]) assert.equal((await remove(confirmation,role)).status,403);
+  for (const change of [{confirmed:false},{folio:0},{proofs:0},{marks:[]},{kind:"otro"}]) {
+    assert.equal((await remove({...confirmation,...change})).status,400);
+  }
+  assert.equal((await call(detail,"reviewer",{method:"DELETE"})).status,400);
+  assert.equal((await call(detail)).status,200);
+  assert.equal(files.size,2);
+});

@@ -2262,11 +2262,16 @@ body[data-view="reviews"] .topbar [data-open-sale] { display:none; }
 .review-selected-proofs li > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .review-selected-proofs img { width:42px; height:42px; object-fit:contain; border-radius:.3rem; }
 .review-selected-proofs button { flex:none; font-size:.8rem; padding:.35rem .55rem; }
-#reviewAddDialog { width:min(480px,92vw); max-height:85vh; overflow:auto; border:0; border-radius:1rem; padding:1.25rem; }
-#reviewAddDialog::backdrop { background:#15203599; }
-#reviewAddDialog h2 { margin:0 0 1rem; }
+#reviewAddDialog, #reviewDeleteDialog { width:min(480px,92vw); max-height:85vh; overflow:auto; border:0; border-radius:1rem; padding:1.25rem; }
+#reviewAddDialog::backdrop, #reviewDeleteDialog::backdrop { background:#15203599; }
+#reviewAddDialog h2, #reviewDeleteDialog h2 { margin:0 0 1rem; }
 #reviewAddDialog .review-attachment { display:grid; gap:.65rem; }
 #reviewAddDialog input { max-width:100%; }
+#reviewDeleteNote { overflow-wrap:anywhere; font-weight:650; }
+#reviewDeleteError { color:var(--danger); }
+#reviewDeleteError:empty { display:none; }
+#reviewDeleteDialog .review-row-actions { justify-content:flex-end; }
+.review-files > .review-delete { align-self:center; margin-inline-start:auto; white-space:normal; }
 #reviewAddStatus { overflow-wrap:anywhere; }
 #reviewUpload + small { display: block; margin-top: .75rem; }
 

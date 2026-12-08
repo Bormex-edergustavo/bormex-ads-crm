@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261208-casillas-1" />
+    <link rel="stylesheet" href="styles.css?v=20261208-eliminar-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -300,6 +300,18 @@
             </section>
           </div>
           <p id="reviewMessage" role="status" aria-live="polite"></p>
+          <dialog id="reviewDeleteDialog" aria-labelledby="reviewDeleteTitle" aria-describedby="reviewDeleteDetail">
+            <form id="reviewDeleteForm">
+              <h2 id="reviewDeleteTitle">Eliminar folio</h2>
+              <p id="reviewDeleteNote"></p>
+              <p id="reviewDeleteDetail"></p>
+              <p id="reviewDeleteError" role="alert"></p>
+              <div class="review-row-actions">
+                <button type="button" class="secondary-button" id="reviewDeleteCancel" autofocus>Cancelar</button>
+                <button type="submit" class="danger-button">Sí, eliminar</button>
+              </div>
+            </form>
+          </dialog>
           <dialog id="reviewAddDialog" aria-labelledby="reviewAddTitle">
             <form id="reviewAddForm">
               <h2 id="reviewAddTitle">Agregar comprobantes</h2>
@@ -569,7 +581,7 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="payment-reviews.js?v=20261208-casillas-1"></script>
+    <script src="payment-reviews.js?v=20261208-eliminar-1"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script src="app.js?v=20261205-usuario-1"></script>
     <script>

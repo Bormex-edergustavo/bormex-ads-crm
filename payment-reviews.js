@@ -1,9 +1,9 @@
 const paymentReviews = (() => {
   // An existing team bookmark may still receive the previous Pages document.
-  if (!document.getElementById("reviewSaleExcelFilter")) {
+  if (!document.getElementById("reviewDeleteDialog")) {
     const page = new URL(location.href);
-    if (page.searchParams.get("formulario") !== "excel-ventas-20261207") {
-      page.searchParams.set("formulario","excel-ventas-20261207");
+    if (page.searchParams.get("formulario") !== "eliminar-20261208") {
+      page.searchParams.set("formulario","eliminar-20261208");
       location.replace(page.href);
     } else {
       const message = document.getElementById("reviewMessage");
@@ -89,7 +89,7 @@ const paymentReviews = (() => {
     $("reviewContinueStatus").textContent = "";
     scope = "active"; resetFilters();
     resetThumbnails(); closePreview(); form.reset(); $("reviewUnlock").reset();
-    closeAddProofs();
+    closeAddProofs(); closeDeleteReview();
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
@@ -444,6 +444,12 @@ const paymentReviews = (() => {
       files.append(attachmentTile(row,"proof",row.proof_name,row.proof_type,extras.length ? "Comprobante 1" : "Comprobante"));
       extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2))));
       files.append(button("Agregar comprobantes",()=>openAddProofs(row)));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger-button review-delete";
+      remove.textContent = sale ? "Eliminar venta" : "Eliminar complemento";
+      remove.addEventListener("click", () => openDeleteReview(row));
+      files.append(remove);
       el.append(files);
     }
     return el;
@@ -490,6 +496,61 @@ const paymentReviews = (() => {
     } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
   }
   $("reviewRefresh").onclick=()=>list();$("reviewMore").onclick=()=>list(true);
+  const deleteDialog = $("reviewDeleteDialog"), deleteForm = $("reviewDeleteForm");
+  let deleteRow = null;
+  function closeDeleteReview() {
+    deleteDialog.close();
+    deleteRow = null;
+    $("reviewDeleteError").textContent = "";
+    disableForm(deleteForm,false);
+  }
+  function openDeleteReview(row) {
+    deleteRow = row;
+    const item = row.kind === "sale" ? "la venta" : "el complemento de pago";
+    const proofs = 1 + (row.extra_proofs?.length || 0);
+    $("reviewDeleteTitle").textContent = "¿Eliminar " + item + " #" + row.sequence_no + "?";
+    $("reviewDeleteNote").textContent = "Nota · " + row.note_name;
+    $("reviewDeleteDetail").textContent = "Se eliminarán el folio, sus marcas, la nota y " +
+      (proofs === 1 ? "1 comprobante." : proofs + " comprobantes.") + " Esta acción es permanente.";
+    $("reviewDeleteError").textContent = "";
+    deleteDialog.showModal();
+    $("reviewDeleteCancel").focus();
+  }
+  $("reviewDeleteCancel").onclick = closeDeleteReview;
+  deleteDialog.oncancel = event => {
+    event.preventDefault();
+    if (!$("reviewDeleteCancel").disabled) closeDeleteReview();
+  };
+  deleteForm.onsubmit = async event => {
+    event.preventDefault();
+    const row = deleteRow, session = epoch;
+    if (!row || $("reviewDeleteCancel").disabled || role !== "reviewer") return;
+    disableForm(deleteForm,true);
+    $("reviewDeleteError").textContent = "";
+    let removed = true, result = "Folio #" + row.sequence_no + " eliminado.";
+    try {
+      await request("/records/"+row.id,{
+        method:"DELETE", body:JSON.stringify({confirmed:true, kind:row.kind, folio:row.sequence_no,
+          proofs:1+(row.extra_proofs?.length || 0), marks:[row.confirmed_at,row.system_recorded_at,row.excel_recorded_at]})
+      });
+    } catch (error) {
+      if (session !== epoch) return;
+      if (error.status !== 409 && error.status !== 404) {
+        $("reviewDeleteError").textContent = error.message;
+        if (error.status === 503) await list();
+        if (session !== epoch) return;
+        disableForm(deleteForm,false);
+        return;
+      }
+      removed = error.status === 404;
+      result = error.message;
+    }
+    if (session !== epoch) return;
+    closeDeleteReview();
+    if (removed && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
+    await list();
+    if (session === epoch) { message(result); focusSteps(); }
+  };
   const fileLimit = 16 * 1024 * 1024;
   const noteInput = $("noteFile"), noteSlot = noteInput.closest(".review-attachment");
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
@@ -549,7 +610,7 @@ const paymentReviews = (() => {
   noteInput.addEventListener("change",()=>{ resetDraft(); setNotePreview(noteInput.files[0]); });
   document.addEventListener("paste", event => {
     if (uploading || appending || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
-        $("reviewDialog").open || $("authGate")) return;
+        $("reviewDialog").open || deleteDialog.open || $("authGate")) return;
     const clipboard = event.clipboardData;
     let images = Array.from(clipboard?.files || []).filter(file=>file.type.startsWith("image/"));
     if (!images.length) images = Array.from(clipboard?.items || []).filter(item=>item.kind==="file" && item.type.startsWith("image/")).map(item=>item.getAsFile()).filter(Boolean);
