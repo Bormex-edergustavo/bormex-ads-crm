@@ -1097,6 +1097,28 @@ function createChatComposer({
         options.textContent = "Para usar plantillas entra con el código de administración. También puedes compartir el archivo desde tu teléfono.";
         return;
       }
+      replyWindow.billing(result.billing?.blocked === true);
+      if (result.billing?.blocked) {
+        const share = form.querySelector("[data-wa-share]");
+        options.innerHTML = `<div class="wa-billing">
+            <strong>Meta bloqueó el envío por un problema de pago</strong>
+            <p>Revisa WhatsApp Bormex en Cuentas de mensajes. Tu archivo se conserva.</p>
+            <a href="https://business.facebook.com/latest/billing_hub?business_id=1209100500255320" target="_blank" rel="noopener noreferrer">Revisar facturación de WhatsApp ↗</a>
+          </div>
+          <p>${share.hidden ? "Guarda el archivo y adjúntalo al chat en WhatsApp." : "Para compartirlo ahora, elige WhatsApp y el contacto en tu dispositivo."}</p>
+          <div class="wa-billing-actions">
+            <button type="button" data-wa-manual>${share.hidden ? "Volver al archivo" : "Compartir " + title}</button>
+            <button type="button" data-wa-recheck>Volver a consultar</button>
+          </div>`;
+        options.querySelector("[data-wa-recheck]").onclick = showTemplates;
+        options.querySelector("[data-wa-manual]").onclick = () => {
+          const ready = request === catalogRequest && active === draft && canEdit() &&
+            selected(active) === item && item.prepared === file && draft.conversation.phone === recipient;
+          closeReview();
+          if (ready && !share.hidden) share.click();
+        };
+        return;
+      }
       const matches = result.templates.filter(option => option.type === item.type && option.status === "APPROVED");
       if (!matches.length) {
         options.textContent = result.pending?.includes(item.type)
@@ -1226,6 +1248,7 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
+      if (mediaTemplate && [141006,131042].includes(Number(error.code)) && draft === active) replyWindow.billing(true);
       const messengerClosed = draft.conversation.channel === "messenger" && [2018278,2534022].includes(Number(error.code));
       if (messengerClosed) messenger.reject(draft);
       if (agent && error.status === 409) messenger.recheck(draft);
@@ -1269,6 +1292,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   const hint = notice.querySelector("[data-wa-hint]");
   let session = null;
   let expiryTimer, request, transfer;
+  let blocked = false;
   const active = s => s && session === s && getActiveConversation()?.id === s.id;
 
   function paint(s) {
@@ -1360,6 +1384,15 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session;
     if (!active(s)) return;
     s.messages = messages;
+    // A past payment error guides recovery. Only a fresh catalog check can
+    // block a paid submission. Never use a billing receipt as a new inbound.
+    const lastAttempt = messages.findLast(m => m.direction === "outbound" && (m.mediaTemplate || paymentFailure(m)));
+    if (lastAttempt && s.lastAttempt !== lastAttempt.id + lastAttempt.status) {
+      s.lastAttempt = lastAttempt.id + lastAttempt.status;
+      if (paymentFailure(lastAttempt)) s.hadBillingFailure = true;
+      if (["delivered","read"].includes(lastAttempt.status)) s.hadBillingFailure = false;
+      if (s.closed) refreshButtons();
+    }
     const event = messages.findLast(m => m.direction === "inbound" || expired(m));
     if (!event || event.id === s.latest) return;
     const first = !s.latest;
@@ -1372,16 +1405,61 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     if (!first || (s.closed && !s.pending)) verify();
   }
 
+  // A payment rejection concerns a paid send, not the customer's 24h window.
+  const paymentFailure = m => [131042,141006].includes(Number(m.deliveryError?.code));
+  const canRecover = m => m.channel === "whatsapp" && m.direction === "outbound" && m.status === "failed" &&
+    (expired(m) || paymentFailure(m)) && m.attachments?.[0]?.storagePath && ["image","video"].includes(m.attachments[0].type);
+
+  function canShareFile(file) {
+    try { return Boolean(navigator.share && navigator.canShare?.({ files:[file] })); }
+    catch { return false; }
+  }
+
+  const types = {
+    image: { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" },
+    video: { "video/mp4":"mp4", "video/3gpp":"3gp", "video/quicktime":"mov" },
+  };
+  const shareSupport = new Map();
+  function supportsFileShare(attachment) {
+    if (!navigator.share || !navigator.canShare || typeof File === "undefined") return false;
+    const type = (attachment.mimeType || "").split(";")[0].toLowerCase() || (attachment.type === "video" ? "video/mp4" : "image/jpeg");
+    const ext = types[attachment.type][type];
+    if (!ext) return false;
+    if (!shareSupport.has(type)) shareSupport.set(type, canShareFile(new File(["."], "archivo." + ext, {type})));
+    return shareSupport.get(type);
+  }
+
   function actions(message) {
-    const file = message.attachments?.[0];
-    if (message.channel !== "whatsapp" || !expired(message) || !file?.storagePath || !["image","video"].includes(file.type)) return "";
-    const label = file.type === "video" ? "video" : "foto";
-    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar ${label}</button>
+    if (!canRecover(message)) return "";
+    const attachment = message.attachments[0];
+    const label = attachment.type === "video" ? "video" : "foto";
+    const direct = supportsFileShare(attachment)
+      ? `<button type="button" data-wa-share-recovery title="Elige la app y el contacto">Compartir ${label}</button>` : "";
+    return `<div class="wa-recovery">${direct}<button type="button" data-wa-restore>Preparar ${label}</button>
       <button type="button" data-wa-save>Guardar ${label}</button></div>`;
   }
 
+  async function shareRecovery(s, message, file, secondTap) {
+    const fallback = "Guarda el archivo y adjúntalo en WhatsApp.";
+    if (!canShareFile(file)) return toast(fallback);
+    try {
+      if (secondTap || navigator.userActivation?.isActive !== false) {
+        await navigator.share({files:[file]});
+        return;
+      }
+    } catch (error) {
+      if (!active(s) || error.name === "AbortError") return;
+      if (secondTap || error.name !== "NotAllowedError") return toast(fallback);
+    }
+    // A slow download can outlive the original tap. Retain only this file
+    // in this chat, so the next explicit tap can open the picker synchronously.
+    if (!active(s)) return;
+    s.ready = { id:message.id, path:message.attachments[0].storagePath, file };
+    toast("Archivo listo. Pulsa Compartir de nuevo y elige WhatsApp y el contacto.");
+  }
+
   thread.addEventListener("click", async event => {
-    const button = event.target.closest("[data-wa-restore],[data-wa-save]");
+    const button = event.target.closest("[data-wa-restore],[data-wa-save],[data-wa-share-recovery]");
     if (!button) return;
     event.preventDefault();
     const s = session;
@@ -1389,19 +1467,27 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const bubble = button.closest("[data-thread-key]");
     const id = bubble?.dataset.threadKey?.slice(4);
     const message = s.messages?.find(m => m.id === id && m.conversationId === s.id);
-    if (!message || !actions(message)) return;
+    if (!message || !canRecover(message)) return;
+    const attachment = message.attachments[0];
+    const direct = button.hasAttribute("data-wa-share-recovery");
     const download = button.hasAttribute("data-wa-save");
     const current = transfer = new AbortController();
     button.disabled = true;
     try {
-      const video = message.attachments[0].type === "video";
+      const ready = s.ready;
+      s.ready = null;
+      if (direct && ready?.id === id && ready.path === attachment.storagePath) {
+        await shareRecovery(s, message, ready.file, true);
+        return;
+      }
+      const video = attachment.type === "video";
       const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/" + (video ? "video.mp4" : "foto.jpg"), { signal: current.signal });
-      if (!active(s) || current.signal.aborted || !bubble.isConnected) return;
+      if (!active(s) || current.signal.aborted || !bubble.isConnected ||
+          !s.messages?.some(m => m.id === id && m.conversationId === s.id && canRecover(m) &&
+            m.attachments[0].storagePath === attachment.storagePath)) return;
       const type = blob.type.split(";")[0].toLowerCase();
-      const ext = video ? { "video/mp4":"mp4","video/3gpp":"3gp","video/quicktime":"mov" }[type]
-        : { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
+      const ext = types[attachment.type][type];
       if (!blob.size || !ext) throw new Error();
-      const attachment = message.attachments[0];
       const name = (attachment.filename || (video ? "video" : "foto")).replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
       if (download) {
         const link = document.createElement("a");
@@ -1413,8 +1499,14 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         return;
       }
-      const caption = /^\[(image|photo|video)\]$/i.test(message.text || "") ? "" : message.text || attachment.caption || "";
-      restore(s.id, new File([blob], name, { type }), caption);
+      const file = new File([blob], name, { type });
+      if (direct) {
+        await shareRecovery(s, message, file, false);
+        return;
+      }
+      const caption = message.mediaTemplate || paymentFailure(message) || /^\[(image|photo|video)\]$/i.test(message.text || "")
+        ? "" : message.text || attachment.caption || "";
+      restore(s.id, file, caption);
     } catch {
       if (active(s) && !current.signal.aborted) toast("No se pudo recuperar el archivo. Vuelve a intentarlo.");
     } finally {
@@ -1425,16 +1517,21 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
 
   function updateShare(item) {
     const file = item?.prepared;
-    let available = false;
     const media = ["image","video"].includes(item?.type);
     const video = item?.type === "video";
     const shareLabel = video ? "Compartir video" : "Compartir foto";
     templateButton.hidden = !session?.closed || !media || !file || Boolean(item.error);
-    if (session?.closed && file && media && !item.error && navigator.share && navigator.canShare) {
-      try { available = navigator.canShare({ files: [file] }); } catch {}
-    }
+    const available = session?.closed && file && media && !item.error && canShareFile(file);
     if (session?.closed) {
-      const text = media && file
+      const needsCheck = blocked || session.hadBillingFailure;
+      templateButton.textContent = needsCheck ? "Consultar plantilla" : "Usar plantilla";
+      const text = needsCheck
+        ? media && file
+          ? available ? "Revisa el pago o pulsa " + shareLabel + " y elige el contacto en WhatsApp."
+            : "Revisa el pago o guarda el archivo para adjuntarlo en WhatsApp."
+          : session.hadBillingFailure ? "La última plantilla falló por pago. Comparte el archivo desde el mensaje o espera a que el cliente escriba."
+            : "Meta reportó un problema de pago. Adjunta un archivo para consultar el estado o compartirlo por WhatsApp."
+        : media && file
         ? available ? "Usa una plantilla o pulsa " + shareLabel + " para elegir WhatsApp y el contacto."
           : "Usa una plantilla o guarda el archivo para adjuntarlo en WhatsApp."
         : session.hint;
@@ -1453,6 +1550,13 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   return {
     select, actions, reject, updateShare,
+    billing(value) {
+      blocked = value;
+      if (active(session)) {
+        session.hadBillingFailure = false;
+        refreshButtons();
+      }
+    },
     observe,
     get pending() { return session?.pending; },
     get closed() { return !!session?.closed; },

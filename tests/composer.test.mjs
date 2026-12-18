@@ -453,3 +453,33 @@ test("A failed photo stays recoverable but a new reply never sends it automatica
   assert.deepEqual(paths,["/api/conversations/one/window","/api/conversations/one/window"]);
   select(null,"");
 });
+
+test("WhatsApp payment failures allow private media recovery without closing an open reply window", async () => {
+  const paths = [];
+  const { windowGuard, select } = windowFixture(async path => {
+    paths.push(path);
+    return { open: true };
+  });
+  select("one");
+  await windowGuard.pending;
+  for (const code of [131042, "141006"]) {
+    for (const type of ["image", "video"]) {
+      const message = {
+        id: code + type, conversationId: "one", direction: "outbound", status: "failed",
+        channel: "whatsapp", mediaTemplate: { name: "test" }, deliveryError: { code },
+        attachments: [{ type, storagePath: "private-path" }],
+      };
+      windowGuard.observe([message]);
+      assert.equal(windowGuard.closed, false);
+      const controls = windowGuard.actions(message);
+      assert.match(controls, /data-wa-restore/);
+      assert.match(controls, /data-wa-save/);
+      assert.doesNotMatch(controls, /private-path|data-wa-share-recovery/);
+      assert.equal(windowGuard.actions({ ...message, status: "delivered" }), "");
+      assert.equal(windowGuard.actions({ ...message, channel: "messenger" }), "");
+      assert.equal(windowGuard.actions({ ...message, direction: "inbound" }), "");
+    }
+  }
+  assert.deepEqual(paths, ["/api/conversations/one/window"]);
+  select(null, "");
+});

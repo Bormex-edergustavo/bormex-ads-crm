@@ -2473,32 +2473,56 @@ function templateOption(row: any) {
     type:header.format.toLowerCase(), text:body.text };
 }
 
-async function readMediaTemplates(name = "") {
+// Both checks must use the same WABA. Never expose the Graph response,
+// payment details or a token to the browser. Only these two reads are allowed.
+async function readTemplateAccount(kind: "health" | "templates", name = "") {
   const account = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "";
   if (!/^\d+$/.test(account) || dualhookRuntimeEnabled()) throw new HttpError(503,"Revisa la conexión de WhatsApp Business.",false);
+  const health = kind === "health";
   const tokens = uniqueTokens([whatsappAccessToken(), whatsappSendAccessToken()]);
   for (const token of tokens) {
     try {
-      const url = new URL(`https://graph.facebook.com/${graphVersion()}/${account}/message_templates`);
-      url.searchParams.set("fields","name,status,language,category,components");
-      url.searchParams.set("limit","100");
-      if (name) url.searchParams.set("name",name);
+      const url = new URL("https://graph.facebook.com/" + graphVersion() + "/" + account + (health ? "" : "/message_templates"));
+      url.searchParams.set("fields",health ? "health_status" : "name,status,language,category,components");
+      if (!health) {
+        url.searchParams.set("limit","100");
+        if (name) url.searchParams.set("name",name);
+      }
       if (token === whatsappSendAccessToken() && whatsappSendAppSecret()) {
         url.searchParams.set("appsecret_proof",await metaAppSecretProof(token,whatsappSendAppSecret()));
       }
-      const response = await fetch(url, { headers:{authorization:"Bearer "+token}, signal:AbortSignal.timeout(6000), redirect:"error" });
+      const response = await fetch(url, { headers:{authorization:"Bearer "+token}, signal:AbortSignal.timeout(health ? 3500 : 6000), redirect:"error" });
       if (!response.ok) continue;
       const json = await response.json();
-      if (Array.isArray(json.data)) return json.data.map(templateOption).filter(Boolean);
-    } catch { /* A token may authorize sending but not template management. */ }
+      if (health) {
+        if (String(json.id) === account && Array.isArray(json.health_status?.entities)) return json.health_status.entities;
+      } else if (Array.isArray(json.data)) return json.data;
+    } catch { /* The next configured credential may allow this read. */ }
   }
-  throw new HttpError(503,"No se pudieron consultar las plantillas de Meta. Inténtalo de nuevo.",false);
+  throw new HttpError(503,health
+    ? "No se pudo verificar la facturación de WhatsApp. Vuelve a consultar antes de enviar."
+    : "No se pudieron consultar las plantillas de Meta. Inténtalo de nuevo.",false);
+}
+
+async function readMediaTemplates(name = "") {
+  return (await readTemplateAccount("templates",name)).map(templateOption).filter(Boolean);
+}
+
+async function templateBilling() {
+  const entities = await readTemplateAccount("health");
+  const waba = entities.find((e:any) => e.entity_type === "WABA");
+  // A SIP, verification or phone limit is not evidence of a payment problem.
+  const payment = Array.isArray(waba?.errors) && waba.errors.find((e:any) =>
+    [141006,131042].includes(Number(e.error_code)));
+  if (payment) return {blocked:true,code:Number(payment.error_code)};
+  if (!waba?.can_send_message) throw new HttpError(503,"No se pudo verificar la facturación de WhatsApp. Vuelve a consultar.",false);
+  return {blocked:false,code:null};
 }
 
 async function templateCatalog(role: string) {
   const allowed = mediaTemplateAccess(role);
-  const templates = allowed ? await readMediaTemplates() : [];
-  const response = json({allowed, templates:templates.filter((t:any)=>t.status==="APPROVED"),
+  const [templates,billing] = allowed ? await Promise.all([readMediaTemplates(),templateBilling()]) : [[],null];
+  const response = json({allowed, billing, templates:templates.filter((t:any)=>t.status==="APPROVED"),
     pending:[...new Set(templates.filter((t:any)=>t.status==="PENDING").map((t:any)=>t.type))]});
   response.headers.set("cache-control","private, no-store");
   return response;
@@ -2516,7 +2540,11 @@ async function confirmMediaTemplate(choice: any, chatId: string, to: string, med
   }
   // Check status, category, content and language again after the upload. An
   // edited, paused or reclassified template requires a new explicit review.
-  const current = (await readMediaTemplates(choice.name)).find((t:any) =>
+  // Reread health at the last possible moment, including for older clients.
+  const [options,billing] = await Promise.all([readMediaTemplates(choice.name),templateBilling()]);
+  if (billing.blocked) throw new HttpError(409,
+    "Meta bloqueó las plantillas por un problema de pago de WhatsApp. Se conservó el archivo.", false, billing.code || 141006);
+  const current = options.find((t:any) =>
     t.status==="APPROVED" && t.name === choice.name && t.language === choice.language &&
     t.type === media.type && t.category === choice.category && t.text === choice.text);
   if (!current) throw new HttpError(409,"La plantilla cambió o ya no está aprobada. Vuelve a elegirla.",false);
@@ -2536,9 +2564,9 @@ async function sendMediaTemplate(to: string, media: any, option: any) {
   if (!response.ok) {
     const code = Number(result.error?.code);
     const reason = [132001,132015,132016].includes(code) ? "La plantilla no está disponible en Meta."
-      : code === 131042 ? "Revisa el método de pago de WhatsApp Business."
+      : [131042,141006].includes(code) ? "Revisa el método de pago de WhatsApp Business."
       : "Meta rechazó el envío de la plantilla.";
-    throw new HttpError(502, reason + (code ? " Código " + code + "." : ""), response.status >= 500 || response.status === 408);
+    throw new HttpError(502, reason + (code ? " Código " + code + "." : ""), response.status >= 500 || response.status === 408, code || undefined);
   }
   if (!result.messages?.[0]?.id) throw new HttpError(502,"No se pudo confirmar el envío. Revisa el chat antes de reintentar.",true);
   return result.messages[0].id;

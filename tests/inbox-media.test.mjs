@@ -942,9 +942,21 @@ function templateHarness(type='image',env={}) {
   const {text,...fields}=option;
   const row={...fields,components:[{type:'HEADER',format:type.toUpperCase(),example:{header_handle:['private-url']}},{type:'BODY',text}]};
   const rows=[row],lookups=[];
+  const health={id:'12345',health_status:{can_send_message:'LIMITED',entities:[
+    {entity_type:'BUSINESS',can_send_message:'LIMITED',errors:[{error_code:141010}]},
+    {entity_type:'WABA',can_send_message:'AVAILABLE',errors:[]},
+  ]}};
   const normal=h.c.fetch;
   h.c.fetch=async(input,options={})=>{
     const url=new URL(input);
+    if(url.pathname.endsWith('/12345')&&url.searchParams.get('fields')==='health_status'){
+      assert.equal(url.hostname,'graph.facebook.com');
+      assert.equal(options.method||'GET','GET');
+      assert(!url.searchParams.has('access_token'));
+      assert.match(options.headers.authorization,/^Bearer wa-/);
+      assert.equal(options.redirect,'error');
+      return Response.json(health);
+    }
     if(!url.pathname.endsWith('/message_templates'))return normal(input,options);
     assert.match(url.pathname,/\/12345\/message_templates$/);
     assert(!url.searchParams.has('access_token'));
@@ -957,7 +969,7 @@ function templateHarness(type='image',env={}) {
     return {text:'',replyToId:undefined,mediaStoragePath:file.storagePath,mediaId:file.mediaId,mediaType:file.type,
       mediaMimeType:file.mimeType,mediaFilename:file.filename,mediaTemplate:{...option,confirmed:true}};
   };
-  return {...h,option,rows,row,lookups,prepare};
+  return {...h,option,rows,row,lookups,prepare,health};
 }
 
 await test('Template catalog is private, omits examples, variable bodies, buttons and unapproved content',async()=>{
@@ -970,8 +982,59 @@ await test('Template catalog is private, omits examples, variable bodies, button
   assert.equal(templateHarness().c.mediaTemplateAccess('sales'),false);
   const res=await h.request(catalogPath,'GET',null,true,{authorization:'Basic '+btoa('sales:test-sales')});
   assert.match(res.headers.get('cache-control'),/no-store/);
-  assert.deepEqual(await accepted(res),{allowed:true,templates:[h.option],pending:['video']});
+  assert.deepEqual(await accepted(res),{allowed:true,templates:[h.option],pending:['video'],billing:{blocked:false,code:null}});
   assert.deepEqual(h.lookups,[null]);
+  assert.equal(h.sends().length,0);
+});
+
+await test('Billing rejection 141006 blocks only paid templates and never leaks Graph details or causes an automatic retry',async()=>{
+  const h=templateHarness();
+  const waba=h.health.health_status.entities[1];
+  waba.can_send_message='BLOCKED';
+  waba.errors=[{error_code:141006,error_description:'sensitive-provider-detail'}];
+  const catalog=await accepted(await h.request(catalogPath));
+  assert.deepEqual(catalog.billing,{blocked:true,code:141006});
+  assert.equal(catalog.templates.length,1);
+  assert(!JSON.stringify(catalog).includes('sensitive-provider-detail'));
+  const draft=await h.prepare();
+  const r=await h.send(draft);
+  assert.equal(r.status,409);
+  const e=await r.json();
+  assert.equal(e.uncertain,false);
+  assert.equal(e.code,141006);
+  assert.equal(h.sends().length,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+  h.original.at=ago(3);
+  await accepted(await h.send({text:'Respuesta normal'}));
+  assert.equal(h.sends().length,1);
+  assert.equal(JSON.parse(h.sends()[0].options.body).type,'text');
+});
+
+await test('Fresh billing checks handle a change after opening the dialog and unblock video after resolution',async()=>{
+  const h=templateHarness('video');
+  assert.equal((await accepted(await h.request(catalogPath))).billing.blocked,false);
+  const draft=await h.prepare();
+  const waba=h.health.health_status.entities[1];
+  waba.errors=[{error_code:'131042'}];
+  assert.equal((await h.send(draft)).status,409);
+  assert.equal(h.sends().length,0);
+  waba.errors=[];
+  assert.equal((await accepted(await h.request(catalogPath))).billing.blocked,false);
+  assert.equal(h.sends().length,0);
+  await accepted(await h.send(draft));
+  assert.equal(h.sends().length,1);
+});
+
+await test('Unknown or mismatched WhatsApp health never claims payment success or starts a paid send',async()=>{
+  const h=templateHarness();
+  const draft=await h.prepare();
+  h.health.id='different';
+  assert.equal((await h.request(catalogPath)).status,503);
+  h.health.id='12345';
+  h.health.health_status.entities=[];
+  const r=await h.send(draft);
+  assert.equal(r.status,503);
+  assert.equal((await r.json()).uncertain,false);
   assert.equal(h.sends().length,0);
 });
 
