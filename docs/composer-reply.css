@@ -51,14 +51,14 @@
   #crmView #composerQuoteText { padding-block: 3px; line-height: 16px; }
 }
 
-/* Keep a closed WhatsApp reply window visible when preparing a file, too. */
+/* Optional template and native share controls for the selected attachment. */
 #crmView [data-wa-window] {
   display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; flex: none;
-  margin: 0 0 8px; padding: 9px 12px; color: #674415; background: #fff7dd;
-  font-size: 13px; line-height: 1.4; border: 1px solid #eddfb6; border-radius: 12px;
+  margin: 0 0 8px; padding: 9px 12px; color: #315551; background: #e8f5f1;
+  font-size: 13px; line-height: 1.4; border: 1px solid #c6e5db; border-radius: 12px;
 }
 #crmView [data-wa-window] > div { flex: 1 1 250px; min-width: 0; }
-#crmView [data-wa-window] strong { display: block; font-size: 13px; color: #51360e; }
+#crmView [data-wa-window] strong { display: block; font-size: 13px; color: #006451; }
 #crmView [data-wa-window] :is(a,button), #crmView .wa-recovery button {
   display: inline-flex; justify-content: center; align-items: center; font-size: 13px;
   font-weight: 600; min-height: 34px; background: #fff; padding: 6px 10px;
@@ -218,3 +218,13 @@
 #waTemplateReview .wa-billing-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 #waTemplateReview .wa-billing-actions button { width: auto; height: auto; min-height: 40px; padding: 8px 14px; font-size: 14px; flex: 1 0 auto; }
 #waTemplateReview [data-wa-manual] { color: white; background: #00735e; }
+
+#crmView [data-wa-window] { padding:5px 8px; gap:4px 8px; }
+#crmView [data-wa-window] > div { flex-basis:165px; }
+#crmView [data-wa-window] strong { font-weight:600; }
+#waTemplateReview .wa-template-body { max-height:24dvh; overflow:auto; }
+#waTemplateReview [data-wa-open-text] { background:#00735e; color:#fff; }
+#waTemplateReview [hidden] { display:none !important; }
+@media (max-width:700px) {
+  #crmView [data-wa-window] > div, #crmView [data-wa-window] [data-wa-check] { display:none; }
+}

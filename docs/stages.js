@@ -497,7 +497,7 @@ window.crmStages = (() => {
 
   function previewRow(chat, index) {
     const sent = ["out", "outbound"].includes(chat.lastDirection);
-    const text = chatPreviewText(chat.lastMessage) || "Sin mensajes";
+    const text = chatPreviewText(messageTools.lastText(chat)) || "Sin mensajes";
     const label = getConversationDisplayName(chat) || "Contacto";
     const pending = chat.unansweredCount;
     const badge = Number.isSafeInteger(pending) && pending > 0

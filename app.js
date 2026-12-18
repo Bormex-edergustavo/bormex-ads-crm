@@ -174,6 +174,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   threadMedia.leave();
+  messageTools.close();
   messageActions.reset();
   chatComposer.reset();
   remoteConfig = {};
@@ -2031,7 +2032,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageTools.close(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -2488,7 +2489,7 @@ function getConversationSearchText(conversation) {
     conversation.campaign,
     conversation.phone,
     conversation.contactId,
-    conversation.lastMessage,
+    messageTools.lastText(conversation),
     attribution?.ad,
     attribution?.campaign,
   ]
@@ -2662,6 +2663,7 @@ document.addEventListener("click", event => {
 
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
+  if (changed) messageTools.close();
   const refresh = changed && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
@@ -2709,7 +2711,7 @@ function renderCrm({ listOnly = false } = {}) {
             ${renderConversationAvatar(conversation)}
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
-              <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
+              <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(messageTools.lastText(conversation)))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
               ${due ? `<span class="tag-mini-row"><span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span></span>` : ""}
             </span>
           </button>
@@ -2810,6 +2812,7 @@ function renderCrm({ listOnly = false } = {}) {
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
       const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
       previousDay = day;
+      if (messageTools.isRemoved(message.id)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";

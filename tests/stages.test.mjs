@@ -42,6 +42,7 @@ function harness() {
   const context = vm.createContext({
     window: { innerWidth: 1280 }, document, URLSearchParams, AbortController, ResizeObserver: class { observe() {} },
     getActiveView: () => "crm", accessRole: "sales", crmMobileThreadOpen: false, crmContactInfoOpen: false,
+    messageTools: { lastText: c => c.lastMessage },
     renderConversationAvatar: () => "<crm-avatar></crm-avatar>", chatPreviewText: s => s, formatChatListTime: () => "12:00",
     openInboxConversation: id => { context.opened = id; },
     getConversationDisplayName: row => row.name, getConversationAttribution: () => null,

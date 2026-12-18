@@ -1,6 +1,6 @@
 // Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
-async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
+async function sendReplyBatch(draft, { upload, send, progress, accepted, templateItem }) {
   const { id, channel, phone, contactId, name, customName } = draft.conversation;
   const recipient = {
     channel, conversationId: id, to: channel === "whatsapp" ? phone : contactId,
@@ -9,11 +9,18 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
       draft.items.some(item => !item.prepared || item.error)) return;
+  // Only the exact file reviewed by the user can incur a template charge.
+  if (templateItem && (channel !== "whatsapp" || !draft.items.includes(templateItem) || draft.reply ||
+      templateItem.shareLink || !["image","video"].includes(templateItem.type) ||
+      (total > 1 && templateItem.text.trim()))) throw new Error("Revisa el archivo de la plantilla.");
   const reply = draft.reply;
   if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
     throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
   }
   const post = async (text, item, consume) => {
+    if (reply && !draft.accepted && draft.reply !== reply) {
+      throw new Error("Se quitó la cita durante la preparación. Revisa tu borrador.");
+    }
     const media = item?.uploaded;
     let delta, receipt;
     try {
@@ -51,8 +58,8 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
       await post(draft.text.trim(), null, () => { draft.text = ""; });
     }
     while (draft.items.length && !draft.disposed) {
-      const item = draft.items[0];
-      draft.index = 0;
+      const item = templateItem || draft.items[0];
+      draft.index = draft.items.indexOf(item);
       const label = total > 1 ? `${total - draft.items.length + 1} de ${total} · ` : "";
       if (!item.uploaded) {
         progress(label + "Subiendo archivo…");
@@ -60,6 +67,15 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
         if (draft.disposed) return;
         if (!uploaded?.mediaId && !uploaded?.storagePath) throw new Error("La carga quedó incompleta.");
         item.uploaded = uploaded;
+      }
+      if (templateItem) {
+        await post("", item, () => {
+          draft.items.splice(draft.items.indexOf(item), 1);
+          draft.index = Math.max(0, Math.min(draft.index, draft.items.length - 1));
+          // Meta requires the approved body. Leave the comment as unsent text.
+          if (item.text.trim()) draft.text = item.text;
+        });
+        break;
       }
       // An audio message has no caption. Social channels also need a separate text.
       if (item.text.trim() && (item.type === "audio" || channel !== "whatsapp")) {
@@ -137,6 +153,7 @@ function createChatComposer({
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
     </button>`;
   recording.before(quote);
+  const review = document.createElement("dialog");
   const drafts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
   let previewed = null, thumbnailKey = "", viewVersion = 0;
@@ -211,6 +228,15 @@ function createChatComposer({
     input.focus({ preventScroll: true });
   }
 
+  function clearRemovedReply(id) {
+    if (!id) return;
+    for (const draft of drafts.values()) {
+      if (draft.reply?.id !== id) continue;
+      draft.reply = null;
+      if (draft === active) renderQuote();
+    }
+  }
+
   form.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
         !active?.reply || !canEdit() || form.querySelector("details[open]")) return;
@@ -262,6 +288,10 @@ function createChatComposer({
 
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
+    if (review.open && !replyWindow.closed) {
+      closeReview();
+      toast("El chat ya permite enviar sin plantilla. Revisa tu borrador.");
+    }
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
     const pending = draft?.items.some(item => !item.prepared || item.error);
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
@@ -277,9 +307,10 @@ function createChatComposer({
     submit.hidden = !!mic;
     replyWindow.updateShare(disabled ? null : selected(draft));
     messenger.lock(disabled);
-    submit.disabled = disabled || messenger.blocked || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
+    submit.disabled = disabled || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
-      messenger.confirmed ? "Enviar respuesta de agente" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
+      messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
+      wa && replyWindow.closed ? (["image","video"].includes(selected(draft)?.type) ? "Enviar con plantilla" : "Continuar en WhatsApp") :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -499,6 +530,44 @@ function createChatComposer({
     refresh(draft);
   }
 
+  // The destination can acquire a draft while the source files are loading.
+  // Check before switching chats and again when installing the preview.
+  function canForwardTo(id) {
+    if (typeof id !== "string" || !id.trim() || capture || review.open) return false;
+    const draft = drafts.get(id);
+    if (!draft) return true;
+    if (locked(draft) || draft.checking || draft.stopping || draft.reply || draft.items.length || draft.text) return false;
+    return draft !== active || (!input.value && !messenger.confirmed);
+  }
+
+  function prepareForward(id, content) {
+    if (!canEdit() || active.conversation.id !== id || !canForwardTo(id)) return false;
+    const { text = "", files = [] } = content || {};
+    if (typeof text !== "string" || !Array.isArray(files) || (!files.length && !text.trim())) return false;
+    for (const file of files) {
+      if (!(file instanceof File) || !file.size) return false;
+    }
+    // Copy only the editable content. Uploads, replies and template choices
+    // from the original conversation must never follow it to another chat.
+    const draft = active;
+    draft.text = text;
+    try {
+      if (files.length) addFiles(draft, files);
+      else {
+        setFeedback(draft);
+        refresh(draft);
+      }
+      return true;
+    } catch {
+      // Roll back even when only part of a batch acquired preview URLs.
+      draft.items.splice(0).forEach(dispose);
+      draft.index = 0;
+      draft.text = "";
+      refresh(draft);
+      return false;
+    }
+  }
+
   function toggleVideoAudio(draft) {
     const item = selected(draft);
     if (item?.type !== "video" || item.sourceHasAudio === false) return;
@@ -534,6 +603,9 @@ function createChatComposer({
       updateButtons();
       return;
     }
+    // A paste or mobile autocomplete can update the control before its
+    // input event. Preserve that text on the source chat when switching.
+    if (active && !locked(active) && input.value) (selected(active) || active).text = input.value;
     leave();
     if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
@@ -1050,9 +1122,8 @@ function createChatComposer({
     return apiForm("/api/media/upload", data);
   }
 
-  // This flow is independent of Enter. The exact text, recipient and file
+  // Enter can open this review but never authorize a charge. The recipient and file
   // must still match the preview when a person confirms a template send.
-  const review = document.createElement("dialog");
   review.id = "waTemplateReview";
   review.setAttribute("aria-labelledby", "waTemplateTitle");
   document.body.append(review);
@@ -1064,12 +1135,64 @@ function createChatComposer({
     review.replaceChildren();
   }
 
+  function showManualSend(draft) {
+    const recipient = draft.conversation.phone || draft.conversation.contactId;
+    const phone = normalizePhone(recipient);
+    const text = input.value.trim();
+    const item = selected(draft);
+    const file = item?.prepared;
+    const files = draft.items.map(i => i.prepared);
+    let shareable = false;
+    try { shareable = file && navigator.share && navigator.canShare?.({ files }); } catch {}
+    closeReview();
+    review.innerHTML = `<header><h2 id="waTemplateTitle">Continuar en WhatsApp</h2>
+        <button type="button" aria-label="Cerrar" data-wa-cancel>×</button></header>
+      <p>Para <strong dir="auto">${escapeHtml(getConversationDisplayName(draft.conversation))}</strong> · ${escapeHtml(recipient || "")}</p>
+      <p class="wa-template-body" dir="auto"></p>
+      <p>Después de 24 horas, Meta solo acepta plantillas aprobadas desde el CRM. Puedes continuar en WhatsApp o esperar a que el cliente escriba.</p>
+      <p>${file ? "Si abres el chat, adjunta los archivos manualmente. " : ""}${draft.reply ? "La cita se queda en el CRM. " : ""}El borrador se conservará aquí.</p>
+      <div class="wa-billing-actions">
+        ${shareable ? '<button type="button" data-wa-forward-files>Compartir archivos</button>' : ""}
+        ${/^\d{7,15}$/.test(phone) ? '<button type="button" data-wa-open-text>Abrir WhatsApp</button>' : ""}
+        <button type="button" data-wa-refresh-window>Actualizar</button>
+      </div>`;
+    review.querySelector(".wa-template-body").textContent = [file?.name, text].filter(Boolean).join(" · ");
+    review.querySelector("[data-wa-cancel]").onclick = closeReview;
+    review.querySelector("[data-wa-refresh-window]").onclick = () => {
+      closeReview();
+      replyWindow.verify();
+    };
+    const valid = () => {
+      const ok = draft === active && canEdit() && normalizePhone(active.conversation.phone || active.conversation.contactId) === phone &&
+        text === input.value.trim() && files.length === draft.items.length &&
+        files.every((f,i) => f === draft.items[i].prepared);
+      if (!ok) { closeReview(); toast("El borrador cambió. Vuelve a revisarlo."); }
+      return ok;
+    };
+    const open = review.querySelector("[data-wa-open-text]");
+    if (open) open.onclick = () => {
+      if (!valid()) return;
+      window.open("https://wa.me/" + phone + (text ? "?text=" + encodeURIComponent(text) : ""), "_blank", "noopener,noreferrer");
+      closeReview();
+    };
+    const share = review.querySelector("[data-wa-forward-files]");
+    if (share) share.onclick = async () => {
+      if (!valid()) return;
+      try { await navigator.share({files}); if (draft === active) closeReview(); }
+      catch (error) { if (error.name !== "AbortError") toast("Guarda y adjunta los archivos directamente en WhatsApp."); }
+    };
+    review.showModal();
+  }
+
   async function showTemplates() {
     const draft = active;
     const item = selected(draft);
     const file = item?.prepared;
     if (!canEdit() || !replyWindow.closed || !file || item.error || !["image","video"].includes(item.type)) return;
+    if (item.shareLink) return showManualSend(draft);
     const recipient = draft.conversation.phone;
+    const comment = item.text || "";
+    const count = draft.items.length;
     body.querySelector("video")?.pause();
     closeReview();
     const request = catalogRequest = new AbortController();
@@ -1086,8 +1209,10 @@ function createChatComposer({
     review.querySelector("[data-wa-cancel]").onclick = closeReview;
     review.showModal();
     const options = review.querySelector("[data-wa-options]");
-    if (draft.items.length !== 1 || draft.reply || item.text?.trim()) {
-      options.textContent = "La plantilla incluye su propio texto. Deja un solo archivo sin cita ni comentario para continuar. Tu borrador se conserva.";
+    if (draft.reply || (count > 1 && comment.trim())) {
+      options.textContent = draft.reply
+        ? "La plantilla no admite citas. Quita la cita y vuelve a pulsar Enviar. El archivo se conserva."
+        : "Las plantillas usan texto fijo. Quita el comentario de esta foto o video, o deja un solo archivo.";
       return;
     }
     try {
@@ -1127,9 +1252,11 @@ function createChatComposer({
             " Se necesita una plantilla con encabezado de " + title + " y texto fijo. Puedes compartir el archivo desde el teléfono.";
         return;
       }
-      options.innerHTML = `<label>Plantilla aprobada<select data-wa-choice>${matches.map((option,i) =>
+      options.innerHTML = `<label ${matches.length === 1 ? "hidden" : ""}>Plantilla aprobada<select data-wa-choice>${matches.map((option,i) =>
         `<option value="${i}">${escapeHtml(option.name)} · ${escapeHtml(option.language)}</option>`).join("")}</select></label>
         <p class="wa-template-body" dir="auto"></p>
+        ${count > 1 ? "<p>Se enviará solo este archivo. Los demás quedarán pendientes.</p>" : ""}
+        ${comment.trim() ? "<p>Se enviará el texto aprobado. Tu comentario quedará como borrador sin enviar.</p>" : ""}
         <p><span data-wa-category></span> · Meta puede cobrar este envío.</p>
         <label class="wa-template-confirm"><input type="checkbox"> El cliente pidió este archivo y aceptó recibirlo por WhatsApp.</label>
         <button type="button" data-wa-confirm disabled>Enviar ${title} con plantilla</button>`;
@@ -1151,8 +1278,8 @@ function createChatComposer({
         confirm.disabled = true;
         const choice = matches[select.selectedIndex];
         if (active !== draft || selected(active) !== item || draft.conversation.phone !== recipient ||
-            item.prepared !== file || !canEdit() || !replyWindow.closed || draft.items.length !== 1 ||
-            draft.reply || item.text?.trim() || item.error || !whatsappReady) {
+            item.prepared !== file || !canEdit() || !replyWindow.closed || draft.items.length !== count ||
+            draft.reply || (item.text || "") !== comment || item.error || item.shareLink || !whatsappReady) {
           closeReview();
           return toast("El chat o el archivo cambió. Revisa el borrador antes de enviar.");
         }
@@ -1166,7 +1293,7 @@ function createChatComposer({
 
   // Held Enter from the composer must never confirm a billable send.
   review.addEventListener("keydown", event => {
-    if (event.key === "Enter" && event.target.closest("[data-wa-confirm]")) event.preventDefault();
+    if (event.key === "Enter" && (event.repeat || event.target.closest("[data-wa-confirm]"))) event.preventDefault();
     event.stopPropagation();
   });
   for (const name of ["click","paste"]) review.addEventListener(name,event=>event.stopPropagation());
@@ -1195,7 +1322,11 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
-    if (replyWindow.closed !== Boolean(mediaTemplate)) return;
+    if (replyWindow.closed && !mediaTemplate) {
+      if (review.open || draft.conversation.channel !== "whatsapp") return;
+      return ["image","video"].includes(selected(draft)?.type) ? showTemplates() : showManualSend(draft);
+    }
+    if (mediaTemplate && !replyWindow.closed) return;
     // This opt-in belongs only to this chat and the manually submitted batch.
     const agent = draft.conversation.channel === "messenger" && messenger.consume(draft);
     draft.messengerError = false;
@@ -1205,6 +1336,7 @@ function createChatComposer({
     let historyError = "", progressItem = null;
     try {
       await sendReplyBatch(draft, {
+        templateItem: mediaTemplate ? selected(draft) : null,
         upload: (item, onProgress, recipient) => uploadFile(draft, item, onProgress, recipient),
         async send(payload) {
           const timer = setTimeout(() => {
@@ -1273,7 +1405,7 @@ function createChatComposer({
     }
   }
 
-  return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
+  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.length,
     observeWindow(messages) {
       replyWindow.observe(messages);
       messenger.observe(messages);
@@ -1299,12 +1431,6 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     if (!active(s)) return;
     const follow = thread.dataset.followBottom === "true";
     notice.hidden = !s.closed;
-    if (s.closed) {
-      const until = Date.parse(s.expiresAt);
-      const date = Number.isFinite(until) && until <= Date.now() ? new Date(until).toLocaleString("es-MX",
-        { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
-      s.hint = "Espera otro mensaje del cliente o usa una plantilla aprobada." + (date ? " Venció el " + date + "." : "");
-    }
     refreshButtons();
     if (follow && thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
   }
@@ -1384,15 +1510,6 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session;
     if (!active(s)) return;
     s.messages = messages;
-    // A past payment error guides recovery. Only a fresh catalog check can
-    // block a paid submission. Never use a billing receipt as a new inbound.
-    const lastAttempt = messages.findLast(m => m.direction === "outbound" && (m.mediaTemplate || paymentFailure(m)));
-    if (lastAttempt && s.lastAttempt !== lastAttempt.id + lastAttempt.status) {
-      s.lastAttempt = lastAttempt.id + lastAttempt.status;
-      if (paymentFailure(lastAttempt)) s.hadBillingFailure = true;
-      if (["delivered","read"].includes(lastAttempt.status)) s.hadBillingFailure = false;
-      if (s.closed) refreshButtons();
-    }
     const event = messages.findLast(m => m.direction === "inbound" || expired(m));
     if (!event || event.id === s.latest) return;
     const first = !s.latest;
@@ -1522,20 +1639,12 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const shareLabel = video ? "Compartir video" : "Compartir foto";
     templateButton.hidden = !session?.closed || !media || !file || Boolean(item.error);
     const available = session?.closed && file && media && !item.error && canShareFile(file);
-    if (session?.closed) {
-      const needsCheck = blocked || session.hadBillingFailure;
-      templateButton.textContent = needsCheck ? "Consultar plantilla" : "Usar plantilla";
-      const text = needsCheck
-        ? media && file
-          ? available ? "Revisa el pago o pulsa " + shareLabel + " y elige el contacto en WhatsApp."
-            : "Revisa el pago o guarda el archivo para adjuntarlo en WhatsApp."
-          : session.hadBillingFailure ? "La última plantilla falló por pago. Comparte el archivo desde el mensaje o espera a que el cliente escriba."
-            : "Meta reportó un problema de pago. Adjunta un archivo para consultar el estado o compartirlo por WhatsApp."
-        : media && file
-        ? available ? "Usa una plantilla o pulsa " + shareLabel + " para elegir WhatsApp y el contacto."
-          : "Usa una plantilla o guarda el archivo para adjuntarlo en WhatsApp."
-        : session.hint;
-      if (text && hint.textContent !== text) hint.textContent = text;
+    // No persistent warning when a conversation is idle. The normal send
+    // action routes through the live catalog, even after a past payment failure.
+    notice.hidden = templateButton.hidden;
+    if (!notice.hidden) {
+      templateButton.textContent = blocked ? "Consultar plantilla" : "Ver plantilla";
+      hint.textContent = blocked ? "Consulta si Meta ya habilitó el pago." : "Revisa el texto aprobado al enviar.";
     }
     share.textContent = shareLabel;
     share.hidden = !available;
@@ -1549,11 +1658,10 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   check.addEventListener("click", verify);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   return {
-    select, actions, reject, updateShare,
+    select, actions, reject, updateShare, verify,
     billing(value) {
       blocked = value;
       if (active(session)) {
-        session.hadBillingFailure = false;
         refreshButtons();
       }
     },

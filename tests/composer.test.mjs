@@ -483,3 +483,156 @@ test("WhatsApp payment failures allow private media recovery without closing an 
   assert.deepEqual(paths, ["/api/conversations/one/window"]);
   select(null, "");
 });
+
+function forwardFixture(overrides = {}) {
+  const node = () => {
+    const children = new Map();
+    return Object.assign(new EventTarget(), {
+      dataset: {}, style: {}, children: [], value: "", focusCount: 0,
+      classList: { toggle() {}, remove() {} },
+      querySelector(key) {
+        if (!children.has(key)) children.set(key, node());
+        return children.get(key);
+      },
+      querySelectorAll: () => [], closest(key) { return this.querySelector(key); },
+      focus() { this.focusCount++; },
+      removeAttribute(key) { delete this[key]; },
+      setAttribute(key, value) { this[key] = value; },
+      before() {}, append() {}, replaceChildren() {}, pause() {}, reset() {},
+    });
+  };
+  const document = Object.assign(node(), { createElement: node, body: node() });
+  const byId = document.getElementById = id => document.querySelector("#" + id);
+  const input = node(), requests = [];
+  byId("replyForm").elements = { text: input };
+  const create = runInNewContext(source + "\ncreateChatComposer", {
+    document, navigator: {}, window: node(), URL, File, AbortController, setTimeout, clearTimeout,
+  });
+  let chat;
+  const composer = create({
+    getActiveConversation: () => chat, getConversationDisplayName: c => c.id,
+    getMediaFileType: () => "image", validateMediaUpload: () => "",
+    previewMessage: m => m.text, escapeHtml: String, formatBytes: String, normalizePhone: String,
+    api: async path => { requests.push(path); return { open: true }; },
+    apiForm: async path => { requests.push(path); }, ...overrides,
+  });
+  function select(id, channel = "instagram") {
+    chat = { id, channel };
+    composer.select(chat, true);
+  }
+  function type(value) {
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
+  }
+  return { composer, byId, input, type, select, requests };
+}
+
+test("Forwarding checks the active destination twice and preserves drafts, quotes and unsynced input", () => {
+  const { composer, input, select, type, requests } = forwardFixture();
+  select("origin");
+  input.value = "Mi borrador";
+  assert.equal(composer.canForwardTo("origin"), false);
+  assert.equal(composer.canForwardTo("target"), true);
+  assert.equal(composer.prepareForward("target", { text: "Texto" }), false);
+  select("target");
+  assert.equal(composer.canForwardTo("origin"), false);
+  input.value = "aún sin evento";
+  assert.equal(composer.prepareForward("target", { text: "Texto" }), false);
+  assert.equal(input.value, "aún sin evento");
+  type("");
+  composer.replyTo({ id: "m1", conversationId: "target", text: "Cita" });
+  select("origin");
+  assert.equal(input.value, "Mi borrador");
+  assert.equal(composer.canForwardTo("target"), false);
+  composer.clearRemovedReply("m1");
+  assert.equal(composer.canForwardTo("target"), true);
+  select("target");
+  assert.equal(composer.prepareForward("target", { text: "  " }), false);
+  assert.equal(composer.prepareForward("target", {
+    text: "Línea 1\nLínea 2", reply: { id: "foreign" }, mediaTemplate: { name: "original" },
+  }), true);
+  assert.equal(input.value, "Línea 1\nLínea 2");
+  assert.equal(input["aria-describedby"], undefined);
+  assert.equal(composer.prepareForward("target", { text: "Otro" }), false);
+  type("Editado");
+  select("origin");
+  select("target");
+  assert.equal(input.value, "Editado");
+  assert.deepEqual(requests, []);
+});
+
+test("Forwarded media uses the normal editable preview, selection and validation without uploads", async () => {
+  const { composer, input, byId, type, select, requests } = forwardFixture({
+    validateMediaUpload: file => file.name === "bad.png" ? "Límite excedido" : "",
+  });
+  const file = new File(["ok"], "ok.png", { type: "image/png" });
+  select("target");
+  assert.equal(composer.prepareForward("target", { files: [file, {}] }), false);
+  assert.equal(composer.prepareForward("target", { files: [new File([], "empty.png")] }), false);
+  assert.equal(composer.hasFiles(), false);
+  assert.equal(composer.prepareForward("target", { text: "Pie", files: [file] }), true);
+  assert.equal(composer.canForwardTo("target"), false);
+  assert.equal(input.value, "Pie");
+  assert.equal(byId("sendApiButton").disabled, true);
+  await Promise.resolve();
+  assert.equal(byId("sendApiButton").disabled, false);
+  composer.replyTo({ id: "m1", conversationId: "target", text: "Cita" });
+  type("Pie editado");
+  const focusCount = input.focusCount;
+  composer.clearRemovedReply("m2");
+  assert.equal(input["aria-describedby"], "composerQuoteText");
+  composer.clearRemovedReply("m1");
+  assert.equal(input["aria-describedby"], undefined);
+  assert.equal(input.focusCount, focusCount);
+  assert.equal(composer.hasFiles(), true);
+  assert.equal(input.value, "Pie editado");
+  select("next");
+  assert.equal(composer.canForwardTo("target"), false);
+  assert.equal(composer.prepareForward("next", { files: [new File(["x"], "bad.png")] }), true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(byId("sendApiButton").disabled, true);
+  assert.match(byId("replyPreparation").innerHTML, /Límite excedido/);
+  assert.deepEqual(requests, []);
+  composer.reset();
+});
+
+test("Removing a quote during upload prevents a stale reply and keeps the attachment", async () => {
+  const { draft, handlers, messages } = fixture(["image"]);
+  quote(draft);
+  const upload = handlers.upload;
+  handlers.upload = async item => {
+    draft.reply = null;
+    return upload(item);
+  };
+  await assert.rejects(sendReplyBatch(draft, handlers), /quitó la cita/);
+  assert.equal(draft.items[0].text, "caption0");
+  assert.equal(draft.sending, false);
+  assert.equal(messages.length, 0);
+});
+
+test("Confirming a template for one selected photo cannot charge for the rest of the album", async () => {
+  const {draft, handlers, messages, uploads} = fixture(["image","video","image"]);
+  const templateItem = draft.items[1];
+  templateItem.text = "";
+  await sendReplyBatch(draft, {...handlers,templateItem});
+  assert.deepEqual(uploads,["file1"]);
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].mediaId,"file1");
+  assert.equal(messages[0].text,"");
+  assert.deepEqual(draft.items.map(i=>i.prepared.name),["file0","file2"]);
+  await assert.rejects(sendReplyBatch(draft, {...handlers,templateItem}),/plantilla/);
+  assert.equal(messages.length,1);
+});
+
+test("Template sends leave a custom caption as an unsent draft and preserve it on rejection", async () => {
+  const {draft,handlers,messages} = fixture(["image"]);
+  const templateItem = draft.items[0];
+  const reject = async()=>{throw Object.assign(new Error("rechazado"),{status:409});};
+  await assert.rejects(sendReplyBatch(draft, {...handlers,templateItem,send:reject}), /rechazado/);
+  assert.equal(draft.items[0].text,"caption0");
+  await sendReplyBatch(draft, {...handlers,templateItem});
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].text,"");
+  assert.equal(draft.items.length,0);
+  assert.equal(draft.text,"caption0");
+});

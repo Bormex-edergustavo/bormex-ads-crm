@@ -4,20 +4,24 @@
 #crmView .has-message-tools .attachment-list { grid-template-columns: minmax(0, 1fr); }
 #crmView .has-message-tools .message-media-frame { min-width: 0; max-width: 100%; }
 #crmView .has-message-tools .message-media-frame:not(.is-ready) { width: min(320px, 72vw); }
+#crmView .has-message-tools :is(.message-media-link, .message-media-link img, .message-file-link) {
+  -webkit-touch-callout: none;
+}
 #crmView .message-tools {
   position: absolute;
-  top: min(50%, 40px);
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
   width: max-content;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  gap: 3px;
   padding-inline: 6px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 110ms ease;
 }
 #crmView .inbound > .message-tools { left: 100%; }
-#crmView .outbound > .message-tools { right: 100%; }
+#crmView .outbound > .message-tools { right: 100%; flex-direction: row-reverse; }
 #crmView .message-bubble:is(:hover,:focus-within,.actions-open,.is-reacting) .message-tools {
   opacity: 1;
   pointer-events: auto;
@@ -35,12 +39,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 #crmView .message-tools button {
+  /* Leave the dropdown within reach when a photo is taller than the thread. */
+  position: sticky;
+  top: 6px;
+  margin-top: 6px;
   width: 33px;
   height: 33px;
   background: #ffffffde;
   box-shadow: 0 1px 3px #0b141a1f;
 }
-#crmView .message-tools button + button { margin-left: 3px; }
 #crmView .message-tools button:is(:hover,:focus-visible,[aria-expanded=true]) { color: #006b55; background: #fff; }
 #crmView .message-tools button:focus-visible, #crmView :is(.message-quote, .message-reactions):focus-visible,
 #reactionPicker button:focus-visible { outline: 2px solid #008069; outline-offset: 1px; }
@@ -122,6 +129,7 @@
   font-weight: 400;
 }
 #reactionPicker[hidden] { display: none; }
+#reactionPicker:not(:has(.reaction-line)) { width: 226px; border-radius: 16px; }
 #reactionPicker .reaction-line { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
 #reactionPicker .reaction-line button:only-child { grid-column: 4; }
 #reactionPicker .reaction-line button {
@@ -162,23 +170,28 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-#reactionPicker .reaction-footer { display: flex; flex-wrap: wrap; padding-top: 5px; }
-#reactionPicker :not(:first-child).reaction-footer { border-top: 1px solid #e9edef; margin-top: 5px; }
+#reactionPicker .reaction-footer { display: grid; }
+#reactionPicker :not(:first-child).reaction-footer { border-top: 1px solid #e9edef; margin-top: 5px; padding-top: 5px; }
 #reactionPicker .reaction-footer button {
-  gap: 7px;
-  flex: 1 0 auto;
-  color: #006b55;
+  gap: 12px;
+  justify-content: flex-start;
+  color: #263b44;
   font-weight: 500;
   padding: 0 12px;
-  min-height: 38px;
-  border-radius: 14px;
+  min-height: 40px;
+  border-radius: 10px;
 }
-#reactionPicker .reaction-footer button[data-emoji] { color: #aa333c; }
+#reactionPicker .reaction-footer button svg { flex: 0 0 auto; }
+#reactionPicker .reaction-footer button[data-remove-message] { color: #b22a39; }
+#reactionPicker .reaction-footer button[data-remove-message]:hover { background: #fff0f1; }
 
-/* A single visible trigger on compact threads opens reactions and a reply button. */
+/* The menu always includes the shortcuts hidden on smaller screens. */
+@container (min-width: 421px) and (max-width: 680px) {
+  #crmView .message-tools [data-react] + [data-quote-reply] { display: none; }
+}
 @container (max-width: 420px) {
   #crmView .message-bubble.has-message-tools { max-width: min(92%, calc(100% - 33px)); }
-  #crmView .message-tools [data-react] + [data-quote-reply] { display: none; }
+  #crmView .message-tools :is([data-react], [data-quote-reply]) { display: none; }
   #crmView .message-tools { padding-inline: 5px; }
 }
 @media (hover: none), (max-width: 760px) {

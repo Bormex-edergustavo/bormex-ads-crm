@@ -11,6 +11,9 @@ const messageActions = (() => {
   const icon = path => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const smile = icon('<circle cx="12" cy="12" r="9.4"/><path d="M8 14a4.6 4.6 0 0 0 8 0M9 9v.5m6-.5v.5"/>');
   const reply = icon('<path d="M9 4 2 11l7 7v-4.4c5.6 0 9.1 1 12.7 6C20 12.4 17 8.4 9 8.4z"/>');
+  const menu = icon('<path d="m6 9 6 6 6-6"/>');
+  const forward = icon('<path d="m15 4 7 7-7 7v-4.4c-5.6 0-9.1 1-12.7 6C4 12.4 7 8.4 15 8.4z"/>');
+  const trash = icon('<path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/>');
   const plus = icon('<path d="M5 12h14M12 5v14"/>');
   const quick = ["👍","❤️","😂","😮","😢","🙏"];
   const more = "😀 😃 😄 😁 😆 😅 🤣 😊 😇 🥰 😍 🤩 😘 😋 😜 🤗 🫡 🤔 🫢 🤭 🤫 😎 🥳 😌 😏 🥹 🤓 😬 🙄 😴 😞 😕 🥺 😭 😡 🤯 😱 🤪 🫠 😓 🥲 👏 👋 🤝 🫶 🙌 💪 🤙 👌 ✌️ 🤞 👀 👎 👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 🧡 💛 💚 🩵 💙 💜 🩷 🤍 💔 💖 💯 ✨ 🔥 🎉 🎂 🌹 🌟 🎁 💐 🥂 🚀 📦 🚚 📲 ⏰ 💰 📍 ✅ ☑️ ❌ ❓ ⚠️ 🔔".split(" ");
@@ -21,6 +24,7 @@ const messageActions = (() => {
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
   function preview(message = {}) {
+    if (messageTools.isRemoved(message.id)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
     let text = String(message.text || "").trim().replace(/\s+/g, " ");
     const placeholder = text.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
@@ -41,7 +45,7 @@ const messageActions = (() => {
       providerId && configured[channel] && channel === conversation.channel && !message.deleted && !["deleted", "failed"].includes(message.status) &&
       message.type !== "reaction" && ["inbound", "outbound"].includes(message.direction));
     const react = respond && message.direction === "inbound" && (!whatsapp || Date.now() - Date.parse(message.at) <= 30 * 86400000);
-    return { respond, react };
+    return { respond, react, forward:messageTools.canForward(message), remove:messageTools.canRemove(message) };
   }
 
   function contact() { return getConversationDisplayName(conversation) || "Contacto"; }
@@ -53,16 +57,17 @@ const messageActions = (() => {
     if (!id && !message.replyTo) return "";
     const original = messages.get(id) || message.replyTo;
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
-    const excerpt = original?.deleted || original?.status === "deleted" ? "Mensaje eliminado" :
+    const excerpt = messageTools.isRemoved(id) || original?.deleted || original?.status === "deleted" ? "Mensaje eliminado" :
       original?.text || original?.type || original?.attachments?.length ? preview(original) : "Carga mensajes anteriores para ver la cita";
     return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" title="Ir al mensaje original">
       <strong dir="auto">${escapeHtml(author)}</strong><bdi dir="auto">${escapeHtml(excerpt)}</bdi>
     </button>`;
   }
 
-  function actions({ respond, react }) {
-    if (!respond && !react) return "";
+  function actions({ respond, react, forward, remove }) {
+    if (!respond && !react && !forward && !remove) return "";
     return `<div class="message-tools" role="group" aria-label="Acciones del mensaje">
+      <button type="button" data-message-menu aria-haspopup="dialog" aria-expanded="false" aria-controls="reactionPicker" title="Opciones del mensaje" aria-label="Opciones del mensaje">${menu}</button>
       ${react ? `<button type="button" data-react aria-haspopup="dialog" aria-expanded="false" aria-controls="reactionPicker" title="Reaccionar" aria-label="Reaccionar">${smile}</button>` : ""}
       ${respond ? `<button type="button" data-quote-reply title="Responder" aria-label="Responder">${reply}</button>` : ""}
     </div>`;
@@ -77,20 +82,22 @@ const messageActions = (() => {
   }
 
   function annotate(bubble, message) {
-    const { respond, react } = capabilities(message);
-    const citation = quote(message);
-    const badges = reactions(message);
-    const error = message.reactionError;
-    const key = JSON.stringify([citation, badges, respond, react, error]);
+    const removed = messageTools.isRemoved(message.id);
+    const available = removed ? {} : capabilities(message);
+    const citation = removed ? "" : quote(message);
+    const badges = removed ? "" : reactions(message);
+    const error = removed ? null : message.reactionError;
+    const key = JSON.stringify([citation, badges, available, error]);
     if (annotations.get(bubble) !== key) {
       annotations.set(bubble, key);
       bubble.querySelectorAll(".message-tools,.message-quote,.message-reactions,.reaction-error").forEach(el => el.remove());
-      bubble.classList.toggle("has-message-tools", respond || react);
+      const tools = actions(available);
+      bubble.classList.toggle("has-message-tools", !!tools);
       bubble.classList.toggle("has-reactions", !!badges);
       if (citation) bubble.insertAdjacentHTML("afterbegin", citation);
       if (error) bubble.querySelector(".message-meta")?.insertAdjacentHTML("beforebegin",
         `<p class="reaction-error" role="status">Reacción no entregada. ${escapeHtml(error)}</p>`);
-      if (respond || react || badges) bubble.insertAdjacentHTML("beforeend", actions({ respond, react }) + badges);
+      if (tools || badges) bubble.insertAdjacentHTML("beforeend", tools + badges);
     }
     bubble.classList.toggle("is-reacting", pending.has(message.id));
   }
@@ -116,7 +123,7 @@ const messageActions = (() => {
     if (!conversation || !thread.contains(bubble) || getActiveView() !== "crm" ||
         getActiveConversation()?.id !== conversation.id || conversation.id !== thread.dataset.conversationId) return;
     const id = bubble.dataset.threadKey.slice(4);
-    if (nodes.get(id) === bubble) return messages.get(id);
+    if (nodes.get(id) === bubble && !messageTools.isRemoved(id)) return messages.get(id);
   }
 
   let jump = 0;
@@ -233,11 +240,12 @@ const messageActions = (() => {
     const same = open?.trigger === trigger;
     close();
     if (same) return;
-    const { respond, react } = capabilities(message);
+    const available = capabilities(message);
+    const { respond, react } = available;
     const { inbound, outbound } = message.reactions || {};
     const heartsOnly = conversation.channel === "instagram" && remoteConfig.instagramEmojiReactions !== true;
     if (pending.has(message.id)) return toast("Enviando reacción…");
-    if (!respond && !react && !inbound && !outbound) return;
+    if (!respond && !react && !available.forward && !available.remove && !inbound && !outbound) return;
     open = { trigger, bubble };
     if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
     bubble.classList.add("actions-open");
@@ -250,8 +258,10 @@ const messageActions = (() => {
       ${outbound ? `<div class="reaction-author"><bdi>Tú</bdi> ${escapeHtml(outbound)}</div>` : ""}
       <div class="reaction-footer">
         ${respond ? `<button type="button" data-quote-reply>${reply} Responder</button>` : ""}
-        ${outbound && react ? '<button type="button" data-emoji="">Quitar reacción</button>' : ""}
-        ${!respond && !react ? '<button type="button" data-close>Cerrar</button>' : ""}
+        ${available.forward ? `<button type="button" data-forward-message>${forward} Reenviar</button>` : ""}
+        ${outbound && react ? `<button type="button" data-emoji="">${smile} Quitar reacción</button>` : ""}
+        ${available.remove ? `<button type="button" data-remove-message>${trash} Eliminar para mí</button>` : ""}
+        ${!respond && !react && !available.forward && !available.remove ? '<button type="button" data-close>Cerrar</button>' : ""}
       </div>`;
     picker.hidden = false;
     picker.scrollTop = 0;
@@ -276,6 +286,8 @@ const messageActions = (() => {
       return;
     }
     close(true);
+    if (button.hasAttribute("data-forward-message") && messageTools.canForward(message)) return messageTools.forward(message);
+    if (button.hasAttribute("data-remove-message") && messageTools.canRemove(message)) return messageTools.remove(message);
     if (button.hasAttribute("data-quote-reply")) return respondTo(message);
     if (button.hasAttribute("data-emoji")) {
       const emoji = button.dataset.emoji;
@@ -284,7 +296,7 @@ const messageActions = (() => {
   });
 
   thread.addEventListener("click", event => {
-    const button = event.target.closest("[data-react], [data-quote-reply], .message-quote, .message-reactions");
+    const button = event.target.closest("[data-message-menu], [data-react], [data-quote-reply], .message-quote, .message-reactions");
     if (!button) return;
     const bubble = button.closest(".message-bubble");
     const message = current(bubble);
@@ -303,7 +315,8 @@ const messageActions = (() => {
     }
     if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
     if (!picker.contains(event.target)) return;
-    const delta = {ArrowLeft:-1, ArrowRight:1, ArrowDown:7, ArrowUp:-7}[event.key];
+    const step = event.target.closest(".reaction-line") ? 7 : 1;
+    const delta = {ArrowLeft:-1, ArrowRight:1, ArrowDown:step, ArrowUp:-step}[event.key];
     if (!delta) return;
     event.preventDefault();
     const buttons = [...picker.querySelectorAll("button")];
@@ -320,25 +333,42 @@ const messageActions = (() => {
     clearTimeout(press?.timer);
     press = null;
   }
+  // A long press on a preview opens its menu. Ignore the matching release
+  // click so the browser won't also open the gallery or download the file.
+  let heldLink;
+  thread.addEventListener("click", event => {
+    if (!heldLink?.contains(event.target) || !event.detail) return;
+    heldLink = null;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   thread.addEventListener("pointerdown", event => {
     cancelPress();
-    if (event.pointerType !== "touch" || !event.isPrimary || event.target.closest("a,button,video,audio,input")) return;
+    heldLink = null;
+    if (event.pointerType !== "touch" || !event.isPrimary || event.target.closest("button,video,audio,input")) return;
+    const link = event.target.closest("a");
+    if (link && !link.matches(".message-media-link, .message-file-link")) return;
     const bubble = event.target.closest(".message-bubble");
-    const trigger = bubble?.querySelector(".message-tools button");
+    const trigger = bubble?.querySelector("[data-message-menu]");
     if (!trigger) return;
-    press = { x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+    press = { id:event.pointerId, x:event.clientX, y:event.clientY, timer:setTimeout(() => {
       cancelPress();
       const message = current(bubble);
-      if (message && trigger.isConnected) show(trigger, bubble, message);
+      if (message && trigger.isConnected) {
+        show(trigger, bubble, message);
+        if (open?.bubble === bubble) heldLink = link;
+      }
     }, 450) };
   });
   thread.addEventListener("pointermove", event => {
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancelPress();
+    if (press && event.pointerId === press.id && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancelPress();
   });
   thread.addEventListener("contextmenu", event => {
     if (open?.bubble.contains(event.target)) event.preventDefault();
   });
-  for (const event of ["pointerup", "pointercancel"]) document.addEventListener(event, cancelPress, true);
+  for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, event => {
+    if (press && event.pointerId === press.id) cancelPress();
+  }, true);
   thread.addEventListener("scroll", () => { cancelPress(); position(); }, { passive:true });
   window.addEventListener("resize", position);
   window.visualViewport?.addEventListener("resize", position);
@@ -348,6 +378,7 @@ const messageActions = (() => {
     jump++;
     close();
     cancelPress();
+    heldLink = null;
     conversation = null;
     messages.clear();
     nodes.clear();
