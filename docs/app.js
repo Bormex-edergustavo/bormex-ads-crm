@@ -3,13 +3,12 @@ const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
 const GUEST_VIEW_KEY = "bormex_guest_view_v1";
 const SIDEBAR_COLLAPSED_KEY = "ventas_ads_sidebar_collapsed_v1";
-const ADS_ACCESS_CODE = "2607";
-const SALES_ACCESS_CODE = "1234";
 const API_BASE = getApiBase();
 const ADS_CONTROL_API_BASE = getAdsControlApiBase();
 const initialGuestView = sessionStorage.getItem(GUEST_VIEW_KEY);
 let panelCode = initialGuestView ? "" : localStorage.getItem(AUTH_STORAGE_KEY) || "";
-let accessRole = initialGuestView ? "guest" : roleFromCode(panelCode);
+// The authenticated server sets the role. Never embed panel codes in the site.
+let accessRole = initialGuestView ? "guest" : "";
 const MEDIA_TYPES = new Set(["image", "video", "audio", "document"]);
 const MEDIA_UPLOAD_LIMITS = {
   image: 5 * 1024 * 1024,
@@ -64,10 +63,6 @@ let remoteCoexistenceSetup = null;
 let crmSearchTimer = null;
 let crmContactInfoOpen = false;
 let crmMobileThreadOpen = false;
-let replyVideoJob = null;
-let replyAttachmentFile = null;
-let replyImagePreview = null;
-let replyUploadCache = null;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
 const mediaObjectUrlCache = new Map();
@@ -89,12 +84,6 @@ const today = () => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
 };
-
-function roleFromCode(code) {
-  if (String(code || "").trim() === SALES_ACCESS_CODE) return "sales";
-  if (String(code || "").trim() === ADS_ACCESS_CODE) return "ads";
-  return "";
-}
 
 function applySidebarState() {
   const shell = document.getElementById("appShell");
@@ -172,17 +161,12 @@ function wait(ms) {
 
 function resetRemoteSessionState({ clearData = false } = {}) {
   paymentReviews.lock();
+  window.crmStages?.reset();
+  clearTimeout(crmSearchTimer);
+  crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
-  replyAttachmentFile = null;
-  replyUploadCache = null;
-  resetReplyVideoJob();
-  if (replyImagePreview) URL.revokeObjectURL(replyImagePreview.url);
-  replyImagePreview = null;
-  const replyForm = document.getElementById("replyForm");
-  if (replyForm) replyForm.reset();
-  const replyPreview = document.getElementById("replyFilePreview");
-  if (replyPreview) { replyPreview.hidden = true; replyPreview.replaceChildren(); }
-  setReplyFeedback();
+  threadMedia.leave();
+  chatComposer.reset();
   remoteConfig = {};
   remoteCoexistenceSetup = null;
   lastCompactSyncAt = "";
@@ -220,7 +204,12 @@ async function api(path, options = {}) {
     showAuthGate();
     throw new Error("Ingresa el código del panel");
   }
-  if (!response.ok) throw new Error(payload.error || "No se pudo conectar");
+  if (!response.ok) {
+    const error = new Error(payload.error || "No se pudo conectar");
+    error.status = response.status;
+    error.uncertain = payload.uncertain;
+    throw error;
+  }
   hideAuthGate();
   return payload;
 }
@@ -339,7 +328,7 @@ function showAuthGate() {
     const requestedView = sessionStorage.getItem(GUEST_VIEW_KEY);
     sessionStorage.removeItem(GUEST_VIEW_KEY);
     panelCode = event.currentTarget.elements.code.value.trim();
-    accessRole = roleFromCode(panelCode);
+    accessRole = "";
     localStorage.setItem(AUTH_STORAGE_KEY, panelCode);
     hideAuthGate();
     await syncFromServer();
@@ -373,9 +362,10 @@ async function syncFromServer() {
     if (requestVersion !== remoteRequestVersion) return;
     serverAvailable = true;
     remoteConfig = config || {};
-    accessRole = config.role || roleFromCode(panelCode) || accessRole;
+    accessRole = config.role || accessRole;
     mergeRemoteState(remoteState);
     lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
+    if (getActiveView() === "crm") window.crmStages?.refresh();
     renderConnectionStatus(config, remoteState, remoteCoexistenceSetup);
     saveState();
     const activeConversationChanged = Array.isArray(remoteState.conversations)
@@ -1926,6 +1916,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "sales";
+  if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -1945,6 +1936,7 @@ function setView(view) {
     settings: "Datos",
   }[view];
   if (view === "reviews") paymentReviews.open();
+  if (!guest && view === "crm" && serverAvailable) window.crmStages?.refresh();
   renderActiveView(view);
 }
 
@@ -2009,71 +2001,6 @@ function updateCrmPanels() {
   document.querySelectorAll("[data-toggle-contact-info]").forEach(button => button.setAttribute("aria-expanded", String(crmContactInfoOpen)));
 }
 
-function getReplyAttachment() {
-  return replyAttachmentFile || document.getElementById("replyForm").elements.mediaFile.files?.[0] || null;
-}
-
-function setReplyFeedback(message = "", kind = "status") {
-  const feedback = document.getElementById("replyFeedback");
-  feedback.hidden = !message;
-  feedback.textContent = message;
-  feedback.className = `reply-feedback ${kind === "error" ? "is-error" : ""}`;
-  feedback.setAttribute("role", kind === "error" ? "alert" : "status");
-}
-
-function resetReplyVideoJob() {
-  if (!replyVideoJob) return;
-  replyVideoJob.controller.abort();
-  if (replyVideoJob.url) URL.revokeObjectURL(replyVideoJob.url);
-  replyVideoJob = null;
-  document.getElementById("replyForm").classList.remove("is-preparing-video");
-}
-
-function renderReplyFilePreview() {
-  const form = document.getElementById("replyForm");
-  const file = getReplyAttachment();
-  const preview = document.getElementById("replyFilePreview");
-  if (replyVideoJob && replyVideoJob.file !== file) resetReplyVideoJob();
-  if (replyImagePreview?.file !== file) {
-    if (replyImagePreview) URL.revokeObjectURL(replyImagePreview.url);
-    replyImagePreview = file?.type?.startsWith("image/") ? { file, url: URL.createObjectURL(file) } : null;
-  }
-  if (replyUploadCache?.file !== file) replyUploadCache = null;
-  const needsVideo = file && getActiveConversation()?.channel === "whatsapp" && getMediaFileType(file) === "video" && file.size > MEDIA_UPLOAD_LIMITS.video;
-  if (needsVideo && !replyVideoJob && file.size <= 100 * 1024 * 1024) {
-    const job = { file, controller: new AbortController(), status: "Preparando video…", prepared: null, error: "", url: "" };
-    replyVideoJob = job;
-    form.classList.add("is-preparing-video");
-    import("./video-tools.js?v=20261028-video-1").then(module => module.prepareWhatsAppVideo(file, {
-      signal: job.controller.signal,
-      onProgress: text => {
-        if (replyVideoJob !== job) return;
-        job.status = text;
-        const status = preview.querySelector(".video-preparation-status");
-        if (status) status.textContent = text;
-      },
-    })).then(prepared => {
-      if (replyVideoJob !== job) return;
-      job.prepared = prepared;
-      job.url = URL.createObjectURL(prepared);
-      job.status = `Video listo: ${formatBytes(file.size)} → ${formatBytes(prepared.size)}. El original se conserva.`;
-      form.classList.remove("is-preparing-video");
-      renderReplyFilePreview();
-    }).catch(error => {
-      if (replyVideoJob !== job || job.controller.signal.aborted) return;
-      job.error = error.message || "No se pudo preparar el video.";
-      job.status = job.error;
-      form.classList.remove("is-preparing-video");
-      renderReplyFilePreview();
-    });
-  }
-  preview.hidden = !file;
-  const job = replyVideoJob?.file === file ? replyVideoJob : null;
-  preview.innerHTML = file ? `${replyImagePreview ? `<img class="reply-image-preview" src="${replyImagePreview.url}" alt="Vista previa de la imagen para enviar" />` : ""}<div class="reply-file-details"><span>${escapeHtml(file.name)} <small>${formatBytes(file.size)}</small></span>${job ? `<span class="video-preparation-status ${job.error ? "is-error" : ""}" role="status">${escapeHtml(job.status)}</span>${job.prepared ? `<a class="prepared-video-download" href="${job.url}" download="${escapeHtml(job.prepared.name)}">Guardar copia preparada</a>` : ""}${job.error ? '<button class="secondary-button compact" type="button" data-retry-reply-video>Reintentar preparación</button>' : ""}` : ""}</div><button class="chat-icon-button" type="button" data-remove-reply-file aria-label="Quitar archivo">${crmIcon("close")}</button>` : "";
-  form.elements.text.style.height = "auto";
-  updateReplyActions(getActiveConversation());
-}
-
 function highlightThreadSearch(scrollToMatch = true) {
   const query = document.getElementById("threadSearch").value.trim().toLocaleLowerCase("es-MX");
   const bubbles = [...document.querySelectorAll("#messageThread .message-bubble")];
@@ -2125,10 +2052,20 @@ function renderConversationAvatar(conversation) {
   return `<span class="conversation-avatar ${channel}" aria-hidden="true">${crmIcon("user")}</span>`;
 }
 
+function normalizeInboxSearch(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
 function getConversationSearchText(conversation) {
   const attribution = getConversationAttribution(conversation);
-  return [
-    getConversationDisplayName(conversation),
+  return normalizeInboxSearch([
+    conversation.customName,
+    conversation.name,
+    conversation.whatsappContactName,
+    conversation.whatsappProfileName,
+    conversation.ad,
+    conversation.adset,
+    conversation.campaign,
     conversation.phone,
     conversation.contactId,
     conversation.lastMessage,
@@ -2137,16 +2074,16 @@ function getConversationSearchText(conversation) {
     conversationTags(conversation).map((tag) => tag.name).join(" "),
   ]
     .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+    .join(" "));
 }
 
 function getConversationRows() {
   const channelFilter = document.getElementById("crmChannelFilter")?.value || "all";
   const unreadFilter = document.getElementById("crmUnreadFilter")?.value || "all";
   const tagFilter = document.getElementById("crmTagFilter")?.value || "all";
-  const query = (document.getElementById("crmSearch")?.value || "").trim().toLowerCase();
+  const query = normalizeInboxSearch(document.getElementById("crmSearch")?.value);
   return [...(state.conversations || [])]
+    .filter((conversation) => !window.crmStages || window.crmStages.matches(conversation))
     .filter((conversation) => channelFilter === "all" || conversation.channel === channelFilter)
     .filter((conversation) => {
       const unreadCount = Math.max(0, Number(conversation.unread || 0));
@@ -2257,7 +2194,7 @@ function scheduleConversationSearch() {
   clearTimeout(crmSearchTimer);
   const requestVersion = ++crmSearchRequestVersion;
   const query = String(document.getElementById("crmSearch")?.value || "").trim();
-  if (query.length < 2) return;
+  if (query.length < 2 || window.crmStages?.ready) return;
   crmSearchTimer = window.setTimeout(async () => {
     try {
       const result = await api(`/api/conversations/search?query=${encodeURIComponent(query)}&limit=100`);
@@ -2288,13 +2225,12 @@ function renderCrm() {
   const threadWasNearBottom = thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 80;
 
   const conversations = getConversationRows();
-  if (!activeConversationId && conversations.length) activeConversationId = conversations[0].id;
-  if (activeConversationId && !conversations.some((item) => item.id === activeConversationId)) {
-    activeConversationId = conversations[0]?.id || "";
-  }
-
+  // Filtering changes the list, never the recipient of an open chat or its draft.
+  if (!activeConversationId && conversations.length && !window.crmStages?.filtered) activeConversationId = conversations[0].id;
+  const footer = window.crmStages?.render() || "";
   if (!conversations.length) {
-    list.innerHTML = `<div class="empty">Aquí aparecerán las conversaciones 1 a 1 nuevas que entreguen WhatsApp, Messenger e Instagram.</div>`;
+    const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
+    list.innerHTML = footer || `<div class="empty">${empty}</div>`;
   } else {
     list.innerHTML = conversations
       .map((conversation) => {
@@ -2303,20 +2239,25 @@ function renderCrm() {
         const due = conversationDueStatus(conversation);
         const unreadCount = Math.max(0, Number(conversation.unread || 0));
         return `
-          <button class="conversation-item ${conversation.id === activeConversationId ? "active" : ""} ${unreadCount ? "has-unread" : ""}" data-conversation-id="${escapeHtml(conversation.id)}" type="button" aria-current="${conversation.id === activeConversationId ? "true" : "false"}" ${attribution ? `title="${escapeHtml(attribution.ad || attribution.campaign || "Anuncio atribuido")}"` : ""}>
+          <div class="stage-row">
+          <button draggable="${Boolean(window.crmStages?.ready)}" class="conversation-item ${conversation.id === activeConversationId ? "active" : ""} ${unreadCount ? "has-unread" : ""}" data-conversation-id="${escapeHtml(conversation.id)}" type="button" aria-current="${conversation.id === activeConversationId ? "true" : "false"}" ${attribution ? `title="${escapeHtml(attribution.ad || attribution.campaign || "Anuncio atribuido")}"` : ""}>
             ${renderConversationAvatar(conversation)}
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
+              ${window.crmStages?.label(conversation) || ""}
               ${due || tags.length ? `<span class="tag-mini-row">${due ? `<span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span>` : ""}${tags.slice(0, 2).map(tag => `<span class="tag-mini" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`).join("")}</span>` : ""}
             </span>
-          </button>`;
+          </button>
+          ${window.crmStages?.button(conversation) || ""}
+          </div>`;
       })
-      .join("");
+      .join("") + footer;
   }
 
-  const active = conversations.find((conversation) => conversation.id === activeConversationId);
+  const active = getActiveConversation();
   if (!active) {
+    crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
     thread.innerHTML = `<div class="chat-welcome">${crmIcon("channel")}<h2>Tus conversaciones, en un solo lugar</h2><p>Selecciona un chat para ver los mensajes de WhatsApp, Messenger o Instagram.</p></div>`;
     crmContactInfoOpen = false;
@@ -2344,12 +2285,15 @@ function renderCrm() {
         ${renderConversationAvatar(active)}
         <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
       </button>
+      <div class="stage-current"></div>
       <div class="thread-header-actions">
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
       </div>`;
   }
+  const stage = header.querySelector(".stage-current");
+  if (stage) stage.innerHTML = window.crmStages?.button(active, true) || "";
   const contactContent = document.getElementById("crmContactContent");
   if (!contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
     contactContent.innerHTML = `
@@ -2427,8 +2371,8 @@ function renderCrm() {
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
       const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments, message.direction, message.deliveryError]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
-        ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${renderMessageAttachments(message.attachments, message)}
+        ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
         <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</time>${receipt}</div>
       </div>`;
@@ -2472,33 +2416,7 @@ function updateMessageThread(thread, html, conversationId) {
 }
 
 function updateReplyActions(conversation) {
-  const sendApiButton = document.getElementById("sendApiButton");
-  const openWhatsAppButton = document.getElementById("openWhatsAppDraft");
-  if (!sendApiButton || !openWhatsAppButton) return;
-
-  const isWhatsApp = conversation?.channel === "whatsapp";
-  const mediaStatus = document.getElementById("replyMediaStatus");
-  if (mediaStatus) mediaStatus.textContent = !conversation ? "Selecciona una conversación para enviar fotos o videos." : conversation?.channel === "instagram"
-    ? "Instagram: fotos hasta 8 MB; videos y audio hasta 25 MB."
-    : conversation?.channel === "messenger" ? "Messenger: fotos hasta 8 MB; videos y archivos hasta 25 MB."
-    : "WhatsApp: los videos grandes (hasta 100 MB) se preparan automáticamente. Fotos hasta 5 MB; audio hasta 16 MB; documentos hasta 100 MB.";
-  const canSendWhatsAppApi = Boolean(remoteConfig.whatsappSendApiConfigured);
-  openWhatsAppButton.disabled = !isWhatsApp;
-  openWhatsAppButton.textContent = isWhatsApp ? "Abrir WhatsApp" : "Solo WhatsApp";
-
-  if (isWhatsApp && !canSendWhatsAppApi) {
-    sendApiButton.disabled = true;
-    sendApiButton.textContent = "Envío no disponible";
-    sendApiButton.setAttribute("aria-label", "Envío no disponible");
-    sendApiButton.title = "Falta configurar WHATSAPP_SEND_ACCESS_TOKEN o WHATSAPP_COEX_ACCESS_TOKEN con permiso whatsapp_business_messaging.";
-    return;
-  }
-
-  const preparingVideo = conversation?.channel === "whatsapp" && replyVideoJob && !replyVideoJob.prepared;
-  sendApiButton.disabled = !conversation || Boolean(preparingVideo) || document.getElementById("replyForm").classList.contains("is-sending");
-  sendApiButton.textContent = "Enviar mensaje";
-  sendApiButton.setAttribute("aria-label", "Enviar mensaje");
-  sendApiButton.title = "";
+  chatComposer.select(conversation, Boolean(remoteConfig.whatsappSendApiConfigured));
 }
 
 function focusReplyComposer() {
@@ -2518,16 +2436,16 @@ function renderMessageAttachments(attachments = [], message = {}) {
           const label = getAttachmentLabel(attachment);
           const type = getAttachmentType(attachment);
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
-            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label);
+            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label, attachment);
           }
           if (attachment.url) {
-            return renderMediaPreview(attachment.url, type, label);
+            return renderMediaPreview(attachment.url, type, label, attachment);
           }
           if (attachment.id) {
             return `
               <div class="message-media-frame is-loading"
                 data-whatsapp-media-id="${escapeHtml(attachment.id)}"
-                data-media-type="${escapeHtml(type)}"
+                data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
               </div>
@@ -2570,9 +2488,9 @@ function normalizeMediaType(type) {
 
 function inferAttachmentTypeFromName(name, fallbackType = "document") {
   const value = String(name || "").trim().toLowerCase();
-  if (value.startsWith("image/") || /\.(jpe?g|png|gif|webp|heic|heif)([?#].*)?$/i.test(value)) return "image";
-  if (value.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp|3gpp)([?#].*)?$/i.test(value)) return "video";
-  if (value.startsWith("audio/") || /\.(mp3|ogg|oga|opus|wav|m4a|aac|amr)([?#].*)?$/i.test(value)) return "audio";
+  if (value.startsWith("image/") || /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif)([?#].*)?$/i.test(value)) return "image";
+  if (value.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp|3gpp|mkv|avi)([?#].*)?$/i.test(value)) return "video";
+  if (value.startsWith("audio/") || /\.(mp3|ogg|oga|opus|wav|m4a|aac|amr|flac|weba)([?#].*)?$/i.test(value)) return "audio";
   if (
     value.startsWith("application/") ||
     value.startsWith("text/") ||
@@ -2587,7 +2505,7 @@ function inferAttachmentTypeFromName(name, fallbackType = "document") {
 function getMediaFileType(file, fallbackType = "") {
   if (!file) return normalizeMediaType(fallbackType) || "document";
   return (
-    inferAttachmentTypeFromName(file.type, "") ||
+    (!/^application\/(octet-stream|ogg)(;|$)/i.test(file.type) && inferAttachmentTypeFromName(file.type, "")) ||
     inferAttachmentTypeFromName(file.name, "") ||
     normalizeMediaType(fallbackType) ||
     "document"
@@ -2607,6 +2525,8 @@ function getMediaTypeLabel(type) {
 }
 
 function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   const mb = bytes / 1024 / 1024;
   return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }
@@ -2683,35 +2603,9 @@ async function syncSocialInboxFromPanel() {
   }
 }
 
-function renderMediaPreview(url, type, label) {
+function renderMediaPreview(url, type, label, attachment) {
   if (!/^https?:\/\//i.test(url) && !url.startsWith("blob:") && !url.startsWith("/")) return `<span>Archivo sin dirección válida</span>`;
-  const safeUrl = escapeHtml(url);
-  const safeLabel = escapeHtml(label);
-  if (type === "image") {
-    return `
-      <a class="message-media-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" aria-label="Abrir ${safeLabel}">
-        <img class="message-media" src="${safeUrl}" alt="${safeLabel}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
-      </a>
-    `;
-  }
-  if (type === "video") {
-    return `
-      <div class="message-video-card">
-        <video class="message-media" src="${safeUrl}" controls playsinline preload="metadata" data-media-preview></video>
-        <a class="message-media-open" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">Abrir o descargar video</a>
-      </div>
-    `;
-  }
-  if (type === "audio") {
-    return `
-      <div class="message-audio-card">
-        <strong>${safeLabel}</strong>
-        <audio class="message-audio" src="${safeUrl}" controls preload="metadata"></audio>
-        <a class="message-audio-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">Abrir o descargar audio</a>
-      </div>
-    `;
-  }
-  return `<a class="message-file-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">${safeLabel}</a>`;
+  return threadMedia.preview(url, type, label, attachment);
 }
 
 async function hydrateMediaAttachments(root) {
@@ -2731,7 +2625,7 @@ async function hydrateMediaAttachments(root) {
         mediaObjectUrlCache.set(cacheKey, cached);
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
-        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label);
+        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label, { voice: frame.dataset.voice === "true" });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
@@ -3119,7 +3013,7 @@ function openWhatsAppDraft() {
     return;
   }
   const text = form.elements.text.value.trim();
-  const mediaFile = getReplyAttachment();
+  const mediaFile = chatComposer.hasFiles();
   if (!text && !mediaFile) {
     toast("Escribe un mensaje o selecciona un archivo");
     return;
@@ -3127,15 +3021,10 @@ function openWhatsAppDraft() {
   const phone = normalizePhone(conversation.phone);
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text || "")}`, "_blank", "noopener,noreferrer");
   if (mediaFile) {
-    toast("Se abrió WhatsApp. Adjunta el archivo manualmente en la ventana.");
+    toast("WhatsApp se abrió con el texto. Adjunta los archivos en esa ventana.");
     return;
   }
   toast("Se abrió WhatsApp con el texto listo");
-}
-
-function isWhatsAppPermissionError(error) {
-  const message = String(error?.message || "");
-  return message.includes("(#200)") || message.toLowerCase().includes("necessary permissions") || message.toLowerCase().includes("permiso");
 }
 
 function applyRemoteState(remoteState) {
@@ -3441,34 +3330,16 @@ document.getElementById("crmTagForm")?.addEventListener("submit", createCrmTag);
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
-document.querySelector("#replyForm input[name='mediaFile']")?.addEventListener("change", (event) => {
-  const form = document.getElementById("replyForm");
-  const file = event.currentTarget.files?.[0] || null;
-  if (!form) return;
-  replyAttachmentFile = file;
-  replyUploadCache = null;
-  setReplyFeedback();
-  if (file) form.elements.mediaType.value = getMediaFileType(file, form.elements.mediaType.value);
-  renderReplyFilePreview();
-  form.querySelector(".composer-attachments").open = false;
-});
-document.getElementById("replyForm").addEventListener("paste", event => {
-  const form = event.currentTarget;
-  if (!getActiveConversation() || form.classList.contains("is-sending")) return;
-  const clipboard = event.clipboardData;
-  const item = [...(clipboard?.items || [])].find(item => item.kind === "file" && item.type.startsWith("image/"));
-  const image = item?.getAsFile() || [...(clipboard?.files || [])].find(file => file.type.startsWith("image/"));
-  if (!image) return; // Preserve normal text paste and never fetch clipboard URLs.
-  event.preventDefault();
-  const mediaError = validateMediaUpload(image, "image", getActiveConversation().channel);
-  if (mediaError) { setReplyFeedback(mediaError, "error"); return; }
-  const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" })[image.type] || "png";
-  replyAttachmentFile = new File([image], `imagen-pegada-${Date.now()}.${extension}`, { type: image.type });
-  form.elements.mediaFile.value = "";
-  form.elements.mediaType.value = "image";
-  replyUploadCache = null;
-  setReplyFeedback("Imagen pegada. Revisa la vista previa y pulsa Enviar.");
-  renderReplyFilePreview();
+const chatComposer = createChatComposer({
+  api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
+  onAccepted(delta) {
+    applyRemoteState(delta);
+    if (getActiveView() === "crm") renderCrm();
+  },
+  onFinished() {
+    scheduleFreshSync(1200);
+    scheduleFreshSync(4500);
+  },
 });
 document.getElementById("statusFilter").addEventListener("change", renderPerformance);
 document.getElementById("syncAds").addEventListener("click", syncAdsFromMeta);
@@ -3644,22 +3515,12 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    chatComposer.leave();
+    threadMedia.leave();
     crmMobileThreadOpen = false; crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-crm-export]")) document.getElementById("exportJson").click();
   if (event.target.closest("[data-crm-logout]")) document.getElementById("logoutPanel").click();
-  const emoji = event.target.closest("[data-reply-emoji]");
-  if (emoji) {
-    const input = document.querySelector('#replyForm textarea');
-    input.setRangeText(emoji.dataset.replyEmoji, input.selectionStart, input.selectionEnd, "end");
-    document.querySelector('.composer-emojis').open = false;
-    input.focus({ preventScroll: true }); input.dispatchEvent(new Event("input"));
-  }
-  if (event.target.closest("[data-retry-reply-video]")) { resetReplyVideoJob(); renderReplyFilePreview(); }
-  if (event.target.closest("[data-remove-reply-file]")) {
-    replyAttachmentFile = null; replyUploadCache = null;
-    document.querySelector('#replyForm input[name="mediaFile"]').value = ""; setReplyFeedback(); renderReplyFilePreview();
-  }
   if (event.target.closest("[data-toggle-thread-search]")) {
     const bar = document.getElementById("threadSearchBar");
     bar.hidden = !bar.hidden; if (!bar.hidden) document.getElementById("threadSearch").focus();
@@ -3694,25 +3555,20 @@ crmMessageThread.addEventListener("scroll", () => {
   if (crmMessageThread.scrollTop + crmMessageThread.clientHeight >= crmMessageThread.scrollHeight - 80) crmMessageThread.dataset.followBottom = "true";
 }, { passive: true });
 
-document.querySelector('#replyForm textarea').addEventListener("input", event => {
-  event.target.style.height = "auto";
-  event.target.style.height = `${Math.min(event.target.scrollHeight, 120)}px`;
-});
-
 document.getElementById("syncSocialInbox")?.addEventListener("click", syncSocialInboxFromPanel);
 document.getElementById("messageThread").addEventListener("error", (event) => {
   const element = event.target;
   if (!element.matches?.("[data-media-preview]")) return;
-  const container = element.closest(".message-video-card, .message-media-link");
+  const container = element.closest(".message-video-card, .message-media-link, .message-audio-card");
   if (!container || container.querySelector(".media-error")) return;
   const note = document.createElement("span");
   note.className = "media-error";
-  note.textContent = "No se pudo cargar este archivo. Abre el enlace para ver el detalle del acceso.";
+  note.textContent = "No se pudo cargar este archivo. Intenta descargarlo.";
   container.append(note);
 }, true);
 document.getElementById("crmChannelFilter").addEventListener("change", async () => {
-  activeConversationId = "";
   renderCrm();
+  if (window.crmStages?.ready) return;
   const channel = document.getElementById("crmChannelFilter").value;
   try {
     const result = await api(`/api/conversations/search?channel=${encodeURIComponent(channel)}&limit=100`);
@@ -3720,16 +3576,9 @@ document.getElementById("crmChannelFilter").addEventListener("change", async () 
     renderCrm();
   } catch (error) { toast(error.message); }
 });
-document.getElementById("crmUnreadFilter").addEventListener("change", () => {
-  activeConversationId = "";
-  renderCrm();
-});
-document.getElementById("crmTagFilter").addEventListener("change", () => {
-  activeConversationId = "";
-  renderCrm();
-});
+document.getElementById("crmUnreadFilter").addEventListener("change", renderCrm);
+document.getElementById("crmTagFilter").addEventListener("change", renderCrm);
 document.getElementById("crmSearch").addEventListener("input", () => {
-  activeConversationId = "";
   renderCrm();
   scheduleConversationSearch();
 });
@@ -3766,110 +3615,6 @@ document.querySelectorAll("[data-range-preset]").forEach((button) => {
       toast(error.message);
     }
   });
-});
-
-document.getElementById("replyForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const conversation = (state.conversations || []).find((item) => item.id === activeConversationId);
-  const form = event.currentTarget;
-  if (form.classList.contains("is-sending")) return;
-  const sendApiButton = document.getElementById("sendApiButton");
-  const originalButtonText = sendApiButton?.textContent || "Enviar API Meta";
-  const text = form.elements.text.value.trim();
-  const originalMediaFile = getReplyAttachment();
-  const mediaFile = conversation?.channel === "whatsapp" && replyVideoJob?.file === originalMediaFile && replyVideoJob.prepared ? replyVideoJob.prepared : originalMediaFile;
-  const selectedMediaType = form.elements.mediaType.value;
-  const mediaType = mediaFile ? getMediaFileType(mediaFile, selectedMediaType) : normalizeMediaType(selectedMediaType);
-  if (!conversation || (!text && !mediaFile)) return;
-  if (mediaFile && conversation.channel === "whatsapp" && mediaType === "video" && mediaFile.size > MEDIA_UPLOAD_LIMITS.video && mediaFile.size <= 100 * 1024 * 1024) {
-    renderReplyFilePreview();
-    toast("El video se está preparando. Podrás enviarlo cuando termine.");
-    return;
-  }
-  const mediaError = validateMediaUpload(mediaFile, mediaType, conversation.channel);
-  if (mediaError) {
-    setReplyFeedback(mediaError, "error");
-    return;
-  }
-  if (conversation.channel === "whatsapp" && !remoteConfig.whatsappSendApiConfigured) {
-    setReplyFeedback("La conexión de WhatsApp no está lista para enviar. El archivo se conserva.", "error");
-    return;
-  }
-  try {
-    setReplyFeedback(mediaFile ? "Subiendo archivo…" : "Enviando mensaje…");
-    form.classList.add("is-sending");
-    if (sendApiButton) {
-      sendApiButton.disabled = true;
-      sendApiButton.textContent = mediaFile ? "Subiendo archivo..." : "Enviando...";
-    }
-    let uploadedMedia = replyUploadCache?.file === originalMediaFile && replyUploadCache.conversationId === conversation.id ? replyUploadCache.media : null;
-    if (mediaFile && !uploadedMedia) {
-      toast(`Subiendo ${mediaType === "document" ? "documento" : mediaType === "video" ? "video" : "archivo"}...`);
-      const uploadForm = new FormData();
-      uploadForm.append("file", mediaFile);
-      uploadForm.append("mediaType", mediaType);
-      uploadForm.append("channel", conversation.channel);
-      uploadForm.append("conversationId", conversation.id);
-      if (mediaFile.size > 2 * 1024 * 1024 && mediaFile.size <= 50 * 1024 * 1024) {
-        const { uploadInParts } = await import("./upload-tools.js?v=20261028-upload-1");
-        uploadedMedia = await uploadInParts(mediaFile, {
-          channel: conversation.channel, conversationId: conversation.id,
-          requestJson: (path, body) => api(path, { method: "POST", body: JSON.stringify(body) }),
-          requestForm: apiForm,
-          onProgress: status => { setReplyFeedback(status); if (sendApiButton) sendApiButton.textContent = status; },
-        });
-      } else uploadedMedia = await apiForm("/api/media/upload", uploadForm);
-      replyUploadCache = { file: originalMediaFile, conversationId: conversation.id, media: uploadedMedia };
-      if (sendApiButton) sendApiButton.textContent = "Enviando...";
-    }
-    setReplyFeedback("Enviando mensaje…");
-    const payload = {
-        channel: conversation.channel,
-        conversationId: conversation.id,
-        to: conversation.channel === "whatsapp" ? conversation.phone : conversation.contactId,
-        phone: conversation.phone,
-        contactId: conversation.contactId,
-        name: conversation.name,
-        customName: conversation.customName || "",
-        text,
-        mediaType: uploadedMedia?.type || mediaType,
-        mediaId: uploadedMedia?.mediaId || "",
-        mediaFilename: uploadedMedia?.filename || mediaFile?.name || "",
-        mediaMimeType: uploadedMedia?.mimeType || mediaFile?.type || "",
-        mediaStoragePath: uploadedMedia?.storagePath || "",
-      };
-    if (conversation.channel !== "whatsapp" && text && uploadedMedia) {
-      const textState = await api("/api/messages", { method: "POST", body: JSON.stringify({ ...payload, mediaType: "", mediaId: "", mediaFilename: "", mediaMimeType: "", mediaStoragePath: "" }) });
-      applyRemoteState(textState);
-      form.elements.text.value = "";
-      payload.text = "";
-      renderCrm();
-    }
-    const remoteState = await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
-    form.reset();
-    replyAttachmentFile = null; replyUploadCache = null;
-    renderReplyFilePreview();
-    setReplyFeedback("Mensaje aceptado por el canal.");
-    applyRemoteState(remoteState);
-    render();
-    scheduleFreshSync(1200);
-    scheduleFreshSync(4500);
-    toast(mediaFile ? "Mensaje con archivo enviado" : "Mensaje enviado");
-  } catch (error) {
-    console.error(error);
-    if (conversation.channel === "whatsapp" && isWhatsAppPermissionError(error)) {
-      setReplyFeedback("No se envió: Meta no autorizó el envío desde la cuenta de WhatsApp de Bormex. Tu mensaje y archivo se conservan para reintentar cuando se corrija la conexión.", "error");
-      return;
-    }
-    setReplyFeedback(`No se envió: ${error.message}. Tu mensaje y archivo se conservan.`, "error");
-  } finally {
-    form.classList.remove("is-sending");
-    if (sendApiButton) {
-      sendApiButton.disabled = false;
-      sendApiButton.textContent = originalButtonText;
-      updateReplyActions(conversation);
-    }
-  }
 });
 
 document.getElementById("rulesForm").addEventListener("submit", async (event) => {

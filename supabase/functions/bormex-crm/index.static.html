@@ -2063,13 +2063,7 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .reply-box.is-sending #sendApiButton::after { width: 18px; height: 18px; border: 2px solid #ffffff70; border-top-color: white; border-radius: 50%; background: transparent; mask: none; animation: crm-spin .8s linear infinite; }
 @keyframes crm-spin { to { transform: rotate(360deg); } }
 #crmView .reply-box .chat-popover-content { top: auto; bottom: calc(100% + 14px); right: auto; left: 0; width: 270px; }
-#crmView .composer-attachments label { display: grid; gap: 8px; margin: 8px 16px; font-size: 13px; color: #54656f; }
-#crmView .composer-attachments select { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid #e9edef; border-radius: 8px; background: #f5f6f6; box-shadow: none; font-size: 14px; }
-#crmView .attachment-picker { position: relative; border-radius: 8px; padding: 12px; background: #e7fce3; color: #008069 !important; font-weight: 500; cursor: pointer; overflow: hidden; }
-#crmView .attachment-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 #crmView .reply-media-status { padding: 8px 16px; margin: 0; line-height: 1.5; color: #667781; font-size: 12px; }
-#crmView .reply-file-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 6px 12px; border: 1px solid #d7e3da; border-radius: 10px; color: #111b21; background: #e5f5df; font-size: 13px; overflow-wrap: anywhere; }
-#crmView .reply-file-preview small { margin-left: 8px; color: #667781; font-size: 11px; }
 #crmView .reply-box .emoji-picker { display: grid; grid-template-columns: repeat(4, 1fr); width: 230px; padding: 10px; }
 #crmView .emoji-picker > button { padding: 9px; border-radius: 7px; text-align: center; font-size: 24px; line-height: 1; }
 #crmView .crm-contact-panel { display: block; min-width: 0; height: 100%; overflow: auto; background: #f0f2f5; border-left: 1px solid #d9dfe3; scrollbar-width: thin; }
@@ -2140,13 +2134,7 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .thread-contact-button .conversation-avatar > svg { width: 25px; height: 25px; }
 #crmView .contact-profile .conversation-avatar > svg { width: 58px; height: 58px; }
 
-#crmView .reply-file-details { min-width: 0; display: grid; gap: 5px; }
-#crmView .video-preparation-status { font-size: 12px; color: #008069; line-height: 1.4; }
-#crmView .video-preparation-status.is-error { color: #b45309; }
-#crmView .prepared-video-download { width: fit-content; font-size: 12px; color: #008069; text-decoration: underline; }
-#crmView .is-preparing-video #sendApiButton::after { width: 18px; height: 18px; border: 2px solid #ffffff70; border-top-color: white; border-radius: 50%; background: transparent; mask: none; animation: crm-spin .8s linear infinite; }
 
-#crmView .reply-image-preview { max-width: 180px; max-height: 140px; width: auto; height: auto; object-fit: contain; border-radius: 8px; flex-shrink: 0; background: white; }
 #crmView .reply-feedback { font-size: 13px; color: #54656f; padding: 8px 12px; background: #fff; border-radius: 8px; overflow-wrap: anywhere; }
 #crmView .reply-feedback.is-error { color: #8b1d28; background: #fff0f1; border: 1px solid #ecc5cb; }
 
@@ -2458,6 +2446,284 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   body[data-role="guest"] .nav-item, body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: auto; }
 }
 
+/* Composer and local attachment review, over the conversation only. */
+#crmView .crm-thread-panel { position: relative; grid-template-columns: minmax(0, 1fr); }
+#crmView .crm-thread-panel.is-dropping::after { content: "Suelta aquí para adjuntar"; display: grid; place-items: center; position: absolute; inset: 8px; border-radius: 18px; border: 2px dashed #008069; color: #00634e; background: #edfff8ef; font-size: 18px; font-weight: 600; pointer-events: none; z-index: 9; }
+#crmView .composer-attachments .chat-popover-content { width: min(265px, calc(100vw - 80px)); padding: 7px; border-radius: 16px; }
+#crmView .composer-attachments .chat-popover-content > button { display: flex; align-items: center; gap: 13px; padding: 11px 13px; border-radius: 9px; }
+#crmView .composer-attachments button svg { width: 21px; height: 21px; color: #008069; }
+#crmView .composer-attachments [data-pick="mediaFile"] svg { color: #6858c8; }
+#crmView .composer-attachments [data-pick="galleryFile"] svg { color: #216ad5; }
+#crmView .composer-attachments [data-camera] svg { color: #dd3875; }
+#crmView .composer-attachments [data-pick="audioFile"] svg { color: #e47119; }
+#crmView .composer-attachments[open] summary { background: #e9edef; transform: rotate(45deg); }
+#crmView .composer-attachments .reply-media-status { border-top: 1px solid #e9edef; margin-top: 5px; padding: 10px 13px 0; }
+#crmView .composer-pill #recordVoice { width: 38px; background: #008069; color: white; }
+#crmView .composer-pill #recordVoice:hover { background: #006b58; }
+#crmView #sendApiButton { position: relative; }
+#crmView #sendApiButton:disabled { opacity: .52; cursor: default; }
+#crmView #sendApiButton:not([data-count=""])::before { content: attr(data-count); position: absolute; font-size: 10px; font-weight: 600; min-width: 19px; padding: 3px; border-radius: 14px; color: #fff; background: #006b58; border: 2px solid #fff; top: -9px; right: -6px; }
+#crmView .reply-box { min-height: 0; min-width: 0; }
+#crmView .reply-box.has-selection { grid-area: thread-search-start / 1 / thread-reply-end / -1; display: flex; align-items: stretch; flex-direction: column; gap: 0; overflow: hidden; padding-top: 0; }
+#crmView .reply-box.has-selection .composer-pill { flex-shrink: 0; width: min(100%, 720px); align-self: center; }
+#crmView .reply-file-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; color: #111b21; }
+#crmView .reply-preview-top { display: flex; gap: 4px; align-items: center; padding-block: 10px; }
+#crmView .reply-title { flex: 1; min-width: 0; margin-inline: 5px; display: grid; gap: 3px; }
+#crmView .reply-title strong { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .reply-title small { font-size: 12px; color: #54656f; }
+#crmView .reply-stage { position: relative; flex: 1; min-height: 0; display: flex; }
+#crmView .reply-stage .chat-icon-button { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; background: #fffffff0; box-shadow: 0 1px 4px #0b141a26; }
+#crmView .reply-stage [data-step="-1"] { left: 3px; }
+#crmView .reply-stage [data-step="1"] { right: 3px; }
+#crmView #replyPreviewBody { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; color: #54656f; }
+#crmView #replyPreviewBody :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+#crmView #replyPreviewBody audio { width: min(420px, calc(100% - 82px)); box-shadow: 0 1px 4px #0b141a20; background: white; border-radius: 30px; }
+#crmView .reply-document { display: grid; place-items: center; height: min(100%, 140px); aspect-ratio: 4 / 5; font-size: 17px; font-weight: 600; letter-spacing: .04em; color: #008069; background: linear-gradient(45deg, #d9ede7 50%, #f0f2f5 51%) right top / 25px 25px no-repeat, white; border-radius: 6px; box-shadow: 0 2px 6px #0b141a14; }
+#crmView .reply-gallery { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 10px 0 12px; }
+#crmView #replyThumbnails { position: relative; min-width: 0; overflow-x: auto; display: flex; gap: 7px; scrollbar-width: thin; padding-block: 2px; }
+#crmView .reply-gallery button { position: relative; flex: 0 0 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 10px; background: #fff; color: #54656f; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+#crmView .reply-gallery button[aria-pressed="true"] { border-color: #00a884; color: #008069; }
+#crmView .reply-gallery img { width: 48px; height: 48px; object-fit: cover; border-radius: 7px; }
+#crmView .reply-gallery button.pending::after, #crmView .reply-gallery button.invalid::after { content: ""; position: absolute; right: 3px; top: 3px; width: 10px; height: 10px; border: 1px solid white; border-radius: 50%; background: #e6a034; }
+#crmView .reply-gallery button.invalid::after { background: #dc3545; }
+#crmView .reply-gallery button:focus-visible { outline: 2px solid #008069; outline-offset: -3px; }
+#crmView .reply-preparation { margin-top: 6px; font-size: 12px; line-height: 1.45; text-align: center; color: #54656f; max-height: 25%; overflow: auto; }
+#crmView .reply-preparation.is-error { color: #8b1d28; }
+#crmView :is(.reply-preparation, .reply-feedback) button { color: #006b58; font-size: 13px; font-weight: 600; border: 0; background: #fff; padding: 6px 10px; margin-left: 6px; border-radius: 8px; }
+#crmView .reply-feedback { margin: 0 auto 6px; width: fit-content; max-height: 20dvh; overflow: auto; flex-shrink: 0; text-align: center; line-height: 1.45; }
+#crmView .reply-recording { display: flex; gap: 8px; justify-content: flex-end; align-items: center; min-height: 50px; font-size: 13px; color: #54656f; }
+#crmView .reply-recording.live #recordingTime::before { content: ""; display: inline-block; width: 10px; height: 10px; background: #df3141; border-radius: 50%; margin-right: 6px; }
+#crmView #recordingTime { font-variant-numeric: tabular-nums; }
+#crmView .reply-recording .recording-label { margin-right: auto; }
+#crmView .reply-recording [data-pause-voice] { color: #d53143; }
+#crmView :is([data-finish-voice],[data-take-photo]) { display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; background: #008069; color: #fff; border: none; border-radius: 24px; font-size: 14px; }
+#crmView :is([data-finish-voice],[data-take-photo]) svg { width: 18px; height: 18px; }
+#crmView #replyCamera { position: fixed; inset: 0; max-width: min(600px,95vw); padding: 12px; background: #fff; border: none; border-radius: 14px; }
+#crmView #replyCamera::backdrop { background: #0b141ac9; }
+#crmView #replyCamera video { width: 100%; max-height: 65dvh; object-fit: contain; border-radius: 8px; background: #111b21; }
+#crmView #replyCamera div { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+@media (max-width: 700px) {
+  #crmView .composer-pill textarea { font-size: 16px; }
+  #crmView .reply-gallery { margin: 5px 0 8px; }
+  #crmView .reply-preview-top { padding-block: 6px; }
+  #crmView .reply-recording { gap: 4px; }
+}
+@media (max-height: 540px) {
+  #crmView .reply-preview-top { padding-block: 2px; }
+  #crmView .reply-gallery { margin-block: 2px; }
+  #crmView .reply-gallery button { flex-basis: 42px; height: 38px; font-size: 10px; }
+  #crmView .reply-gallery img { width: 38px; height: 34px; }
+  #crmView .composer-pill textarea { max-height: 58px; }
+}
+
+/* Media in the message thread */
+#crmView .message-bubble:has(.attachment-list) { padding: 4px; }
+#crmView .message-bubble:has(.attachment-list) > p { padding: 1px 5px 3px; }
+#crmView .message-bubble:has(.attachment-list) .message-meta { padding: 0 4px; }
+#crmView .attachment-list { margin-bottom: 3px; }
+#crmView .attachment-list :is(button, .thread-save) { border: none; color: #51646a; width: 32px; height: 32px; display: inline-grid; place-items: center; background: transparent; padding: 0; border-radius: 50%; cursor: pointer; }
+#crmView .attachment-list :is(button, .thread-save):hover { background: #0001; }
+#crmView .message-media-link { cursor: zoom-in; }
+#crmView .message-media-frame.is-ready { display: block; min-width: 0; min-height: 0; border: none; background: transparent; }
+#crmView .message-media-frame.is-ready:has(.message-media) { width: min(330px, 66vw); }
+#crmView .message-media-frame.is-ready:has(.message-audio) { overflow: visible; }
+#crmView .message-bubble:has(.message-media) { width: fit-content; }
+#crmView .message-media { width: min(330px, 66vw); max-width: 100%; border-radius: 6px; }
+#crmView .message-video-card { position: relative; max-width: 100%; }
+#crmView .video-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; }
+#crmView .video-actions :is(button,.thread-save) { color: #fff; background: #0b141a9e; }
+#crmView .video-actions :is(button,.thread-save):hover { background: #0b141a; }
+#crmView .message-file-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; width: min(300px, 65vw); max-width: 100%; text-decoration: none; background: #0b141a09; border: none; border-radius: 6px; font-weight: 500; }
+#crmView .message-file-link:hover { background: #0b141a13; }
+#crmView .message-file-link span { margin-top: 3px; }
+#crmView .file-extension { color: white; background: #63778f; min-width: 34px; padding: 16px 4px 6px; border-radius: 4px; text-align: center; font-size: 10px; font-weight: 600; clip-path: polygon(0 0, 72% 0, 100% 25%, 100% 100%, 0 100%); }
+#crmView .file-extension[data-extension=PDF] { background: #d34a50; }
+#crmView .file-extension[data-extension^=XL] { background: #108268; }
+#crmView .file-extension[data-extension^=DOC] { background: #3377bf; }
+#crmView .message-audio-card { width: min(320px, 68vw); max-width: 100%; grid-template-columns: auto minmax(45px, 1fr) auto auto; align-items: center; gap: 4px; border: none; padding: 8px 4px 2px; }
+#crmView .message-audio-card [data-play-audio] { color: #fff; background: #008069; width: 36px; height: 36px; }
+#crmView .message-audio-card [data-play-audio]:hover { background: #00624e; }
+#crmView .message-audio-card [data-rate] { background: #425a60; color: white; width: 39px; height: 22px; border-radius: 14px; font-size: 12px; font-weight: 600; }
+#crmView .message-audio-card [data-rate]:hover { background: #1e3b3f; }
+#crmView .voice-details { min-width: 0; padding: 0 4px; }
+#crmView .voice-details input { display: block; appearance: auto; width: 100%; min-width: 0; padding: 0; height: 26px; min-height: 0; border: 0; background: none; accent-color: #008069; cursor: pointer; margin: 0; box-shadow: none; }
+#crmView .voice-details div { font-weight: 400; display: flex; justify-content: space-between; color: #536770; font-size: 11px; line-height: 1.2; gap: 6px; }
+#crmView .voice-details span { opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .attachment-list .media-error { grid-column: 1/-1; color: #8c3030; padding: 6px; }
+#crmView .attachment-list [aria-busy=true] { cursor: wait; opacity: .5; }
+#mediaGallery { position: fixed; margin: 0; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0; color: white; background: #0b141af7; }
+#mediaGallery::backdrop { background: #0b141a; }
+#mediaGallery[open] { display: grid; grid-template-rows: auto minmax(0,1fr); grid-template-columns: minmax(0,1fr); }
+#mediaGallery [hidden] { display: none; }
+#mediaGallery header { display: flex; justify-content: flex-end; align-items: center; padding: 10px 16px; gap: 6px; }
+#mediaGallery header div { flex: 1; min-width: 0; }
+#mediaGallery strong, #mediaGallery small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#mediaGallery small { color: #a4b8bd; font-size: 12px; margin-top: 3px; }
+#mediaGallery :is(button, a) { cursor: pointer; display: grid; width: 40px; height: 40px; border-radius: 50%; border: none; place-items: center; background: #ffffff12; color: white; padding: 0; }
+#mediaGallery :is(button,a):hover, #mediaGallery [aria-pressed=true] { background: #ffffff35; }
+#mediaGallery [data-shift] { position: absolute; top: 50%; background: #223036b0; }
+#mediaGallery [data-shift="-1"] { left: 10px; }
+#mediaGallery [data-shift="1"] { right: 10px; }
+#mediaGallery [role=status] { position: absolute; bottom: 12%; text-align: center; width: 100%; pointer-events: none; }
+#mediaGallery .gallery-viewport { min-height: 0; overflow: auto; display: flex; }
+#mediaGallery :is(img, video) { margin: auto; max-height: 100%; max-width: 100%; object-fit: contain; }
+#mediaGallery img { cursor: zoom-in; }
+#mediaGallery .zoomed img { cursor: zoom-out; width: 200%; max-width: none; max-height: none; flex: none; }
+
+@media (max-width: 370px) {
+  #crmView .reply-box .emoji-picker { width: calc(100vw - 110px); }
+  #crmView .emoji-picker > button { padding: 6px; font-size: 21px; }
+  #crmView .composer-pill textarea::placeholder { font-size: 13px; }
+  #crmView .reply-title small { font-size: 11px; }
+}
+
+</style>
+    <style>
+/* Keep the composer anchored as the stage bar appears and on narrow screens. */
+#crmView.active { display: flex; flex-direction: column; gap: 0; }
+#crmView .crm-shell { flex: 1 1 0; min-width: 0; position: relative; }
+#stageBar {
+  display: flex; align-items: center; gap: 6px; padding: 7px 12px; min-width: 0;
+  background: #fff; border-bottom: 1px solid #e9edef; color: #36454d;
+}
+#stageBar button, #stageDialog button, #crmView [data-stage-move], #crmView [data-stage-more] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: 24px; background: transparent; box-shadow: none;
+  min-height: 36px; padding: 0 10px; color: inherit; font-size: 13px; line-height: 1.2;
+  transition: background .13s;
+}
+#stageBar button:focus-visible, #stageDialog button:focus-visible, #crmView [data-stage-move]:focus-visible, #crmView [data-stage-more]:focus-visible {
+  outline: 2px solid #008069; outline-offset: -2px;
+}
+#stageBar svg, #stageDialog svg, #crmView [data-stage-move] svg {
+  width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+#stageBar button:hover, #stageDialog button:not(:disabled):hover { background: #f0f2f5; }
+#stageBar .stage-scroll { flex: 1; min-width: 0; position: relative; }
+#stageFilters {
+  display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
+  scroll-padding: 32px; overscroll-behavior-x: contain;
+}
+#stageFilters::-webkit-scrollbar { display: none; }
+#stageFilters button { flex: 0 0 auto; white-space: nowrap; }
+#stageFilters button span, #crmView [data-stage-move] span {
+  max-width: min(220px, 36vw); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+#stageFilters small {
+  font-size: 11px; font-weight: 500; color: #52626b; background: #f0f2f5;
+  border-radius: 12px; min-width: 19px; padding: 3px 5px; font-variant-numeric: tabular-nums;
+}
+#stageFilters button[aria-pressed="true"] { background: #dcf8e7; color: #006453; font-weight: 600; }
+#stageFilters button[aria-pressed="true"] small { color: #006453; background: #c6eed8; }
+#stageBar button[data-stage-scroll] {
+  position: absolute; top: 0; padding: 0; width: 28px; height: 100%; border-radius: 0;
+  background: #fff; color: #54656f; box-shadow: -5px 0 10px #ffffffec;
+}
+#stageBar button[data-stage-scroll="-1"] { left: 0; box-shadow: 5px 0 10px #ffffffec; }
+#stageBar button[data-stage-scroll="1"] { right: 0; }
+#stageBar button[data-stage-edit] { flex: 0 0 auto; color: #007363; font-weight: 500; }
+#stageBar button[data-stage-retry] { color: #973024; }
+#stageBar.is-dragging [data-stage-filter]:not([data-stage-filter="*"]) { background: #edfaf5; }
+#stageBar.is-dragging #stageFilters .is-over { outline: 2px dashed #008069; outline-offset: -2px; background: #d0f5dd; }
+#crmView .stage-dot {
+  display: inline-block; flex: none; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--stage-color); box-shadow: inset 0 0 0 1px #10253114;
+}
+#crmView .stage-row { position: relative; }
+#crmView .stage-row .conversation-avatar { pointer-events: none; }
+#crmView .stage-row [data-stage-move] {
+  position: absolute; top: 38px; left: 35px; min-height: 31px; padding: 0; width: 37px; gap: 0;
+  background: transparent; color: #566770;
+}
+#crmView .stage-row [data-stage-move]::before {
+  content: ""; position: absolute; inset: 5px 4px; border-radius: 18px;
+  background: white; box-shadow: 0 1px 4px #0b141a22, 0 0 0 1px #e9edef;
+}
+#crmView .stage-row [data-stage-move]:hover::before { box-shadow: 0 0 0 1px #008069; }
+#crmView .stage-row [data-stage-move] > * { position: relative; }
+#crmView .stage-row [data-stage-move] svg { width: 12px; height: 12px; stroke-width: 2.5; }
+#crmView .stage-label {
+  display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%;
+  font-size: 11px; color: #54656f; line-height: 1.2; border-radius: 8px;
+}
+#crmView .stage-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .stage-label .stage-dot { width: 7px; height: 7px; }
+#crmView .stage-current:empty { display: none; }
+#crmView .stage-current [data-stage-move] { background: #fff; min-height: 33px; color: #36454d; }
+#crmView .stage-current [data-stage-move] span { max-width: min(14vw, 180px); }
+#crmView .stage-current [data-stage-move] svg { width: 15px; height: 15px; }
+#crmView .stage-current [data-stage-move]:hover { box-shadow: 0 0 0 1px #a8beb4; }
+#crmView .stage-loading, #crmView [data-stage-more] {
+  display: block; margin: 14px auto; padding: 10px 16px; color: #006b58; font-size: 13px; text-align: center;
+}
+#crmView [data-stage-more] { background: #e3f7ec; }
+
+#stageDialog {
+  width: min(485px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 28px);
+  border: 0; border-radius: 18px; color: #111b21; background: white; padding: 0;
+  box-shadow: 0 12px 42px #0b141a38; overscroll-behavior: contain;
+}
+#stageDialog:has(.stage-choices) { width: min(380px, calc(100vw - 20px)); }
+#stageDialog::backdrop { background: #0b141a67; }
+#stageDialog fieldset { margin: 0; padding: 14px 18px; border: 0; min-width: 0; }
+#stageDialog header, #stageDialog footer, #stageDialog .stage-tools { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+#stageDialog h2 { color: #111b21; font-size: 19px; font-weight: 600; letter-spacing: -.2px; margin: 0; }
+#stageDialog p { margin: 0; font-size: 13px; line-height: 1.45; color: #54656f; overflow-wrap: anywhere; }
+#stageDialog .stage-subtitle { margin: 0 0 12px; }
+#stageDialog .stage-choices, #stageDialog .stage-fields { max-height: min(396px, 48dvh); overflow: auto; scrollbar-width: thin; }
+#stageDialog .stage-choices button {
+  display: flex; justify-content: flex-start; text-align: left; width: 100%; gap: 12px; min-height: 43px;
+  font-size: 14px; padding: 9px 12px; border-radius: 10px; overflow-wrap: anywhere;
+}
+#stageDialog .stage-choices [aria-pressed="true"] { background: #e3f7ec; color: #006b58; opacity: 1; cursor: default; }
+#stageDialog .stage-choices button svg { margin-left: auto; }
+#stageDialog [data-stage-index] { display: grid; grid-template-columns: 34px minmax(0,1fr) repeat(3, 34px); align-items: center; gap: 4px; padding: 4px 0; }
+#stageDialog [data-stage-index] button, #stageDialog header button { width: 34px; min-height: 34px; padding: 0; color: #54656f; }
+#stageDialog [data-stage-index] button:disabled { opacity: .26; }
+#stageDialog [data-stage-action="remove"]:hover { color: #b42334; background: #ffeef0; }
+#stageDialog input { width: 100%; min-width: 0; height: 39px; min-height: 0; background: #f5f6f6; border: 0; border-radius: 9px; box-shadow: none; }
+#stageDialog input[type="text"] { padding: 0 10px; font-size: 14px; color: #111b21; font-weight: 400; }
+#stageDialog input[type="color"] { cursor: pointer; background: none; padding: 6px; }
+#stageDialog input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px 0; }
+#stageDialog input[type="color"]::-webkit-color-swatch { border-radius: 50%; border: 1px solid #0b141a1a; }
+#stageDialog input[type="color"]::-moz-color-swatch { border-radius: 50%; border: 1px solid #0b141a1a; }
+#stageDialog .stage-tools { flex-wrap: wrap; gap: 0; margin: 6px 0; }
+#stageDialog .stage-tools button, #stageDialog footer button { color: #007363; font-weight: 500; }
+#stageDialog .stage-note { padding: 9px 12px; border-radius: 9px; background: #f5f6f6; font-size: 12px; }
+#stageDialog .stage-note.is-warning { color: #844709; background: #fff4dd; }
+#stageDialog footer { justify-content: flex-end; margin-top: 12px; border-top: 1px solid #e9edef; padding-top: 12px; }
+#stageDialog button[type="submit"] { background: #008069; color: #fff; padding-inline: 18px; }
+#stageDialog button[type="submit"]:hover { background: #006b58; }
+#stageDialog [role="alert"]:not(:empty) { color: #a52232; margin-top: 8px; }
+
+@media (max-width: 1360px) {
+  #stageBar { padding-inline: 6px; gap: 2px; }
+  #stageFilters button { padding-inline: 8px; gap: 4px; font-size: 12px; }
+}
+@media (max-width: 1220px) {
+  #stageBar [data-stage-edit] span { display: none; }
+}
+@media (max-width: 1020px) {
+  #crmView .stage-current [data-stage-move] span { display: none; }
+  #crmView .stage-current [data-stage-move] { gap: 1px; padding: 0 5px; }
+}
+@media (max-width: 760px) {
+  #stageBar { padding-block: 4px; }
+  #stageFilters button { font-size: 13px; }
+  #stageBar button[data-stage-edit] { width: 34px; }
+  #stageDialog fieldset { padding: 12px; }
+  #stageDialog [data-stage-index] { gap: 1px; }
+  #stageDialog input[type="text"] { font-size: 16px; }
+  #crmView .stage-current [data-stage-move] { background: none; }
+  #crmView .stage-current [data-stage-move] svg { width: 12px; }
+}
+@media (max-width: 375px) {
+  #crmView .thread-contact-button .conversation-avatar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stageBar button, #stageDialog button, #crmView [data-stage-move] { transition: none; }
+}
+
 </style>
   </head>
   <body>
@@ -2617,7 +2883,18 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
         </section>
 
         <section class="view" id="crmView" aria-label="Bandeja de conversaciones">
+          <div id="stageBar" aria-label="Estatus de clientes" role="group" hidden>
+            <div class="stage-scroll">
+              <div id="stageFilters" aria-label="Filtrar chats por estatus" role="group"></div>
+              <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+              <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+            </div>
+            <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
+            </button>
+          </div>
           <section class="crm-shell">
+            <dialog id="stageDialog" aria-labelledby="stageTitle"></dialog>
             <div class="crm-list-panel">
               <header class="inbox-heading">
                 <h2>Chats</h2>
@@ -2665,28 +2942,67 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
               </div>
               <div class="message-thread" id="messageThread" aria-label="Mensajes"></div>
               <form class="reply-box" id="replyForm">
+                <section id="replyFilePreview" class="reply-file-preview" hidden aria-label="Vista previa de archivos">
+                  <header class="reply-preview-top">
+                    <button type="button" class="chat-icon-button" data-cancel-selection aria-label="Cancelar selección" title="Cancelar selección"><i data-lucide="x"></i></button>
+                    <div class="reply-title"><strong id="replyFilename"></strong><small id="replyFileInfo"></small></div>
+                    <a class="chat-icon-button" id="replyDownload" title="Guardar copia" aria-label="Guardar copia" download><i data-lucide="download"></i></a>
+                    <button type="button" class="chat-icon-button" data-remove-reply-file aria-label="Quitar archivo" title="Quitar archivo"><i data-lucide="trash-2"></i></button>
+                  </header>
+                  <div class="reply-stage">
+                    <button type="button" class="chat-icon-button" data-step="-1" aria-label="Archivo anterior"><i data-lucide="chevron-left"></i></button>
+                    <div id="replyPreviewBody"></div>
+                    <button type="button" class="chat-icon-button" data-step="1" aria-label="Archivo siguiente"><i data-lucide="chevron-right"></i></button>
+                  </div>
+                  <div class="reply-preparation" id="replyPreparation" role="status" hidden></div>
+                  <div class="reply-gallery">
+                    <div id="replyThumbnails" role="group" aria-label="Archivos a enviar"></div>
+                    <button type="button" data-pick="mediaFile" title="Añadir archivos" aria-label="Añadir archivos"><i data-lucide="plus"></i></button>
+                  </div>
+                </section>
                 <div class="reply-feedback" id="replyFeedback" role="status" aria-live="polite" hidden></div>
-                <div class="reply-file-preview" id="replyFilePreview" hidden></div>
+                <div class="reply-recording" id="replyRecording" hidden>
+                  <button class="chat-icon-button" type="button" data-discard-voice aria-label="Descartar nota de voz" title="Descartar nota de voz"><i data-lucide="trash-2"></i></button>
+                  <span id="recordingTime"></span>
+                  <span class="recording-label" id="recordingLabel" role="status"></span>
+                  <button class="chat-icon-button" type="button" data-pause-voice aria-label="Pausar grabación" title="Pausar grabación"><span><i data-lucide="pause"></i></span><span hidden><i data-lucide="play"></i></span></button>
+                  <button type="button" data-finish-voice aria-label="Detener y escuchar" title="Detener y escuchar"><i data-lucide="square"></i> Listo</button>
+                </div>
                 <div class="composer-pill">
                   <details class="chat-popover composer-attachments">
                     <summary class="chat-icon-button" aria-label="Adjuntar archivo" title="Adjuntar archivo"><i data-lucide="plus"></i></summary>
                     <div class="chat-popover-content">
-                      <label>Tipo de adjunto<select name="mediaType" aria-label="Tipo de adjunto"><option value="image">Foto</option><option value="video">Video</option><option value="document">Documento</option><option value="audio">Audio</option></select></label>
-                      <label class="attachment-picker">Seleccionar archivo<input name="mediaFile" type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.mp3,.ogg,.oga,.opus,.wav,.m4a,.aac,.amr,.mp4,.mov,.webm,.m4v,.3gp" /></label>
-                      <p id="replyMediaStatus" class="reply-media-status" role="status"></p>
-                      <button id="openWhatsAppDraft" type="button">Abrir WhatsApp</button>
+                      <button type="button" data-pick="mediaFile"><i data-lucide="file-text"></i>Documento</button>
+                      <button type="button" data-pick="galleryFile"><i data-lucide="image"></i>Fotos y videos</button>
+                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara</button>
+                      <button type="button" data-pick="audioFile"><i data-lucide="headphones"></i>Audio</button>
+                      <button type="button" data-record-voice><i data-lucide="mic"></i>Nota de voz</button>
+                      <p id="replyMediaStatus" class="reply-media-status"></p>
+                      <button id="openWhatsAppDraft" type="button"><i data-lucide="external-link"></i>Abrir WhatsApp</button>
                     </div>
                   </details>
+                  <input name="mediaFile" type="file" multiple hidden />
+                  <input name="galleryFile" type="file" accept="image/*,video/*,.heic,.heif,.mov,.m4v" multiple hidden />
+                  <input name="audioFile" type="file" accept="audio/*,.oga,.opus,.amr,.m4a" multiple hidden />
+                  <input name="cameraFile" type="file" accept="image/*" capture="environment" hidden />
                   <details class="chat-popover composer-emojis">
                     <summary class="chat-icon-button" aria-label="Emojis" title="Emojis"><i data-lucide="smile"></i></summary>
                     <div class="chat-popover-content emoji-picker" aria-label="Seleccionar emoji">
                       <button type="button" data-reply-emoji="😀">😀</button><button type="button" data-reply-emoji="😊">😊</button><button type="button" data-reply-emoji="👍">👍</button><button type="button" data-reply-emoji="🙏">🙏</button><button type="button" data-reply-emoji="❤️">❤️</button><button type="button" data-reply-emoji="🙌">🙌</button><button type="button" data-reply-emoji="✅">✅</button><button type="button" data-reply-emoji="🎉">🎉</button><button type="button" data-reply-emoji="👋">👋</button><button type="button" data-reply-emoji="🤝">🤝</button><button type="button" data-reply-emoji="✨">✨</button><button type="button" data-reply-emoji="📦">📦</button>
                     </div>
                   </details>
-                  <textarea name="text" rows="1" aria-label="Escribe un mensaje" placeholder="Escribe un mensaje o pega una imagen"></textarea>
+                  <textarea name="text" rows="1" aria-label="Escribe un mensaje" placeholder="Escribe un mensaje"></textarea>
+                  <button id="recordVoice" data-record-voice class="chat-icon-button" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><i data-lucide="mic"></i></button>
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
               </form>
+              <dialog id="replyCamera" aria-label="Tomar foto">
+                <video autoplay muted playsinline></video>
+                <div>
+                  <button type="button" class="chat-icon-button" data-close-camera title="Cerrar cámara" aria-label="Cerrar cámara"><i data-lucide="x"></i></button>
+                  <button type="button" data-take-photo><i data-lucide="camera"></i> Tomar foto</button>
+                </div>
+              </dialog>
             </div>
             <aside class="crm-contact-panel" id="crmContactPanel" aria-label="Información del contacto" hidden>
               <header class="contact-panel-heading"><button class="chat-icon-button" data-close-contact-info type="button" aria-label="Cerrar información del contacto" title="Cerrar"><i data-lucide="x"></i></button><h2>Información del contacto</h2></header>
@@ -3034,6 +3350,1331 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog id="mediaGallery" aria-label="Visor de fotos y videos">
+      <header>
+        <div><strong></strong><small></small></div>
+        <button type="button" data-zoom aria-label="Ampliar o reducir foto" title="Ampliar o reducir"><i data-lucide="zoom-in"></i></button>
+        <a data-save-file download title="Descargar" aria-label="Descargar"><i data-lucide="download"></i></a>
+        <button type="button" data-close-gallery autofocus aria-label="Cerrar visor" title="Cerrar"><i data-lucide="x"></i></button>
+      </header>
+      <div class="gallery-viewport"></div>
+      <button type="button" data-shift="-1" aria-label="Anterior"><i data-lucide="chevron-left"></i></button>
+      <button type="button" data-shift="1" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
+      <div role="status"></div>
+    </dialog>
+    <script>
+// Keep the controls with their message node. CRM refreshes reconcile the thread by ID.
+const threadMedia = (() => {
+  const thread = document.getElementById("messageThread");
+  const gallery = document.getElementById("mediaGallery");
+  const viewport = gallery.querySelector(".gallery-viewport");
+  const caption = gallery.querySelector("strong");
+  const download = gallery.querySelector("[data-save-file]");
+  const zoom = gallery.querySelector("[data-zoom]");
+  let files = [], selected = 0;
+  const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="21" height="21" aria-hidden="true">${path}</svg>`;
+  const saveIcon = icon('<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>');
+  const enlarge = icon('<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>');
+  const play = icon('<path fill="currentColor" d="M6 4v16l13-8z"/>');
+  const pause = icon('<path stroke-width="4" d="M8 5v14m8-14v14"/>');
+
+  function preview(url, type, label, attachment = {}) {
+    const src = escapeHtml(url), name = escapeHtml(label);
+    const link = `href="${src}" target="_blank" rel="noreferrer noopener" download="${name}" data-save-file`;
+    const save = `<a class="thread-save" ${link} title="Descargar" aria-label="Descargar ${name}">${saveIcon}</a>`;
+    if (type === "image") return `<a class="message-media-link" href="${src}" target="_blank" rel="noreferrer noopener" aria-label="Abrir ${name}">
+      <img class="message-media" src="${src}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
+    </a>`;
+    if (type === "video") return `<div class="message-video-card">
+      <video class="message-media" src="${src}" controls playsinline preload="metadata" aria-label="${name}" data-media-preview></video>
+      <div class="video-actions"><button type="button" data-expand-video aria-label="Ampliar video" title="Ampliar video">${enlarge}</button>${save}</div>
+    </div>`;
+    if (type === "audio") return `<div class="message-audio-card">
+      <audio class="message-audio" src="${src}" preload="metadata" hidden data-media-preview></audio>
+      <button type="button" data-play-audio aria-label="Reproducir audio">${play}</button>
+      <div class="voice-details">
+        <input type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Posición del audio" />
+        <div><time>0:00</time><span>${attachment.voice ? "Nota de voz" : name}</span></div>
+      </div>
+      <button type="button" data-rate aria-label="Cambiar velocidad de reproducción" title="Cambiar velocidad">1×</button>
+      ${save}
+    </div>`;
+    const ext = label.match(/\.([a-z0-9]{1,6})$/i)?.[1]?.toUpperCase() || "DOC";
+    const detail = [attachment.size && formatBytes(attachment.size), attachment.shareLink && "Enlace de 7 días"].filter(Boolean).join(" · ");
+    return `<a class="message-file-link" ${link} aria-label="Descargar ${name}">
+      <b class="file-extension" data-extension="${ext}">${ext}</b>
+      <div>${name}${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</div>${saveIcon}
+    </a>`;
+  }
+
+  function timeLabel(seconds) {
+    const n = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
+    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  }
+
+  function updateAudio({ target: audio }) {
+    if (!audio.matches(".message-audio")) return;
+    const card = audio.closest(".message-audio-card");
+    const button = card.querySelector("[data-play-audio]");
+    const playing = !audio.paused && !audio.ended;
+    if (playing !== button.classList.contains("playing")) {
+      button.classList.toggle("playing", playing);
+      button.setAttribute("aria-label", playing ? "Pausar audio" : "Reproducir audio");
+      button.innerHTML = playing ? pause : play;
+    }
+    const input = card.querySelector("input");
+    input.disabled = !Number.isFinite(audio.duration) || !audio.duration;
+    input.value = !input.disabled && !audio.ended ? Math.round(1000 * audio.currentTime / audio.duration) : 0;
+    const elapsed = timeLabel(audio.currentTime);
+    input.setAttribute("aria-valuetext", elapsed + " de " + timeLabel(audio.duration));
+    card.querySelector("time").textContent = playing || (audio.currentTime && !audio.ended) ? elapsed : timeLabel(audio.duration);
+  }
+
+  for (const event of ["timeupdate","durationchange","play","pause","ended"]) thread.addEventListener(event, updateAudio, true);
+  thread.addEventListener("input", ({ target }) => {
+    if (!target.matches(".message-audio-card input")) return;
+    const audio = target.closest(".message-audio-card").querySelector("audio");
+    if (Number.isFinite(audio.duration)) audio.currentTime = audio.duration * Number(target.value) / 1000;
+  });
+  thread.addEventListener("play", event => {
+    for (const other of thread.querySelectorAll("audio,video")) if (other !== event.target && !other.paused) other.pause();
+  }, true);
+
+  async function saveFile(anchor) {
+    if (anchor.getAttribute("aria-busy") === "true") return;
+    anchor.setAttribute("aria-busy", "true");
+    const url = anchor.href, filename = anchor.download;
+    try {
+      const response = await fetch(url, { referrerPolicy: "no-referrer" });
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      const extension = blob.type.split(";")[0].split("/")[1];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "") ? filename : filename + "." + extension;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch {
+      if (gallery.open) gallery.querySelector("[role=status]").textContent = "No se pudo descargar este archivo.";
+      else toast("No se pudo descargar el archivo. Comprueba la conexión y el acceso.");
+    } finally { anchor.removeAttribute("aria-busy"); }
+  }
+
+  function display(index) {
+    if (!files[index]) return;
+    selected = index;
+    const source = files[index];
+    const isVideo = source.tagName === "VIDEO";
+    const title = source.alt || source.getAttribute("aria-label") || (isVideo ? "Video" : "Foto");
+    caption.textContent = title;
+    gallery.querySelector("small").textContent = (index + 1) + " de " + files.length;
+    gallery.querySelector("[role=status]").textContent = "";
+    gallery.querySelector('[data-shift="-1"]').hidden = index === 0;
+    gallery.querySelector('[data-shift="1"]').hidden = index + 1 === files.length;
+    download.href = source.src;
+    download.download = title;
+    zoom.hidden = isVideo;
+    zoom.setAttribute("aria-pressed", "false");
+    viewport.classList.remove("zoomed");
+    viewport.querySelector("video")?.pause();
+    const media = source.cloneNode(false);
+    media.removeAttribute("loading");
+    media.removeAttribute("class");
+    media.removeAttribute("data-media-preview");
+    media.addEventListener("error", () => {
+      if (media.parentElement === viewport) gallery.querySelector("[role=status]").textContent = "No se pudo abrir el archivo.";
+    });
+    if (isVideo) {
+      source.pause();
+      media.currentTime = source.currentTime;
+    }
+    viewport.replaceChildren(media);
+    viewport.scrollTo(0, 0);
+  }
+
+  thread.addEventListener("click", event => {
+    const anchor = event.target.closest("[data-save-file]");
+    if (anchor) { event.preventDefault(); saveFile(anchor); return; }
+    const card = event.target.closest(".message-audio-card");
+    if (card) {
+      const audio = card.querySelector("audio");
+      if (event.target.closest("[data-play-audio]")) {
+        if (!audio.paused) audio.pause();
+        else audio.play().catch(() => toast("No se pudo reproducir el audio. Puedes intentar descargarlo."));
+      }
+      const rate = event.target.closest("[data-rate]");
+      if (rate) {
+        audio.playbackRate = audio.playbackRate >= 2 ? 1 : audio.playbackRate + .5;
+        rate.textContent = audio.playbackRate + "×";
+      }
+      return;
+    }
+    const source = event.target.closest(".message-media-link")?.querySelector("img")
+      || event.target.closest("[data-expand-video]")?.closest(".message-video-card").querySelector("video");
+    if (!source || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    files = [...thread.querySelectorAll("img[data-media-preview],video[data-media-preview]")];
+    gallery.showModal();
+    display(files.indexOf(source));
+  });
+  gallery.addEventListener("click", event => {
+    if (event.target.closest("[data-close-gallery]") || event.target === viewport) return gallery.close();
+    if (event.target.closest("[data-save-file]")) { event.preventDefault(); saveFile(download); return; }
+    const shift = event.target.closest("[data-shift]");
+    if (shift) return display(selected + Number(shift.dataset.shift));
+    if (event.target.closest("[data-zoom],.gallery-viewport img")) {
+      const larger = viewport.classList.toggle("zoomed");
+      zoom.setAttribute("aria-pressed", String(larger));
+      viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth)/2, (viewport.scrollHeight - viewport.clientHeight)/2);
+    }
+  });
+  gallery.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.target.tagName === "VIDEO" || viewport.classList.contains("zoomed")) return;
+    if (event.key === "ArrowLeft") display(selected - 1);
+    if (event.key === "ArrowRight") display(selected + 1);
+  });
+  gallery.addEventListener("close", () => {
+    viewport.querySelector("video")?.pause();
+    viewport.replaceChildren();
+    download.removeAttribute("href");
+    files = [];
+  });
+  function leave() {
+    if (gallery.open) gallery.close();
+    for (const item of thread.querySelectorAll("audio,video")) if (!item.paused) item.pause();
+  }
+  return { preview, leave };
+})();
+
+</script>
+    <script>
+// Each click owns a fixed recipient and an ordered list. Never retry /messages in
+// the background. Only an explicit rejection or a failed upload is safe to retry.
+async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
+  const { id, channel, phone, contactId, name, customName } = draft.conversation;
+  const recipient = {
+    channel, conversationId: id, to: channel === "whatsapp" ? phone : contactId,
+    phone, contactId, name, customName: customName || "",
+  };
+  const total = draft.items.length;
+  if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
+      draft.items.some(item => !item.prepared || item.error)) return;
+  const post = async (text, item, consume) => {
+    const media = item?.uploaded;
+    let delta, receipt;
+    try {
+      delta = await send({
+        ...recipient, text,
+        ...(media ? {
+          mediaType: media.type || item.type, mediaId: media.mediaId || "",
+          mediaFilename: media.filename || item.prepared.name, mediaMimeType: media.mimeType || item.prepared.type,
+          mediaStoragePath: media.storagePath || "", ...(item.voice ? { voice: true } : {}),
+          ...(item.shareLink ? { shareLink: true } : {}),
+        } : {}),
+      });
+      receipt = delta?.messages?.find(row => row.id && row.conversationId === id && row.direction !== "inbound");
+      if (!receipt) throw new Error("Falta la confirmación del canal.");
+    } catch (error) {
+      const rejected = error.uncertain === false ||
+        (error.uncertain !== true && error.status >= 400 && error.status < 500 && error.status !== 408);
+      if (!rejected) draft.uncertain = { item, text };
+      throw error;
+    }
+    if (draft.disposed) return;
+    // Retire it before rendering. Even if the UI fails, it must not be sent twice.
+    consume();
+    draft.accepted++;
+    accepted(delta, item);
+    if (receipt.status === "failed") throw new Error("El canal reportó un fallo. Revisa el mensaje en el chat.");
+  };
+  draft.sending = true;
+  draft.accepted = 0;
+  try {
+    if (!total) {
+      progress("Enviando mensaje…");
+      await post(draft.text.trim(), null, () => { draft.text = ""; });
+    }
+    while (draft.items.length && !draft.disposed) {
+      const item = draft.items[0];
+      draft.index = 0;
+      const label = total > 1 ? `${total - draft.items.length + 1} de ${total} · ` : "";
+      if (!item.uploaded) {
+        progress(label + "Subiendo archivo…");
+        const uploaded = await upload(item, text => progress(label + text), recipient);
+        if (draft.disposed) return;
+        if (!uploaded?.mediaId && !uploaded?.storagePath) throw new Error("La carga quedó incompleta.");
+        item.uploaded = uploaded;
+      }
+      // An audio message has no caption. Social channels also need a separate text.
+      if (item.text.trim() && (item.type === "audio" || channel !== "whatsapp")) {
+        progress(label + "Enviando texto…");
+        await post(item.text.trim(), null, () => { item.text = ""; });
+        if (draft.disposed) return;
+      }
+      progress(label + "Enviando archivo…");
+      await post(item.text.trim(), item, () => { draft.items.shift(); });
+    }
+  } finally {
+    draft.sending = false;
+  }
+}
+
+function createChatComposer({
+  api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
+  onAccepted, onFinished,
+}) {
+  const byId = id => document.getElementById(id);
+  const form = byId("replyForm"), input = form.elements.text, submit = byId("sendApiButton");
+  const panel = form.closest(".crm-thread-panel"), picker = form.querySelector(".composer-attachments");
+  const feedback = byId("replyFeedback"), thumbs = byId("replyThumbnails"), body = byId("replyPreviewBody");
+  const camera = byId("replyCamera"), recording = byId("replyRecording");
+  const drafts = new Map();
+  let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
+  let previewed = null, thumbnailKey = "";
+  const selected = draft => draft?.items[draft.index];
+  const locked = draft => !draft || draft.sending || draft.disposed || draft.uncertain || capture;
+  const canEdit = () => !locked(active) && active.conversation.id === getActiveConversation()?.id;
+
+  function dispose(item) {
+    item.controller?.abort();
+    URL.revokeObjectURL(item.url);
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  }
+
+  function setFeedback(draft, text = "", error = false) {
+    draft.notice = text;
+    draft.error = error;
+    if (draft === active) showFeedback();
+  }
+
+  function showFeedback() {
+    feedback.hidden = !active?.notice;
+    feedback.classList.toggle("is-error", Boolean(active?.error));
+    feedback.setAttribute("role", active?.error ? "alert" : "status");
+    feedback.textContent = active?.notice || "";
+    if (active?.uncertain) {
+      const skip = document.createElement("button");
+      skip.type = "button";
+      skip.dataset.skipUncertain = "";
+      skip.textContent = active.uncertain.item ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      feedback.append(" ", skip);
+    }
+  }
+
+  function sizeInput() {
+    input.style.height = "auto";
+    input.style.height = `${Math.min(120, Math.max(38, input.scrollHeight))}px`;
+  }
+
+  function updateButtons() {
+    const draft = active, count = draft?.items.length || 0;
+    const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
+    const pending = draft?.items.some(item => !item.prepared || item.error);
+    const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
+    form.classList.toggle("is-sending", Boolean(draft?.sending));
+    form.querySelector(".composer-pill").hidden = !draft || !!draft.uncertain || capture?.kind === "voice";
+    picker.inert = disabled;
+    form.querySelector(".composer-emojis").inert = disabled;
+    input.readOnly = disabled;
+    byId("openWhatsAppDraft").hidden = !wa;
+    byId("recordVoice").hidden = !mic;
+    picker.querySelector("[data-record-voice]").hidden = !wa;
+    submit.hidden = !!mic;
+    submit.disabled = disabled || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
+    const title = wa && !whatsappReady ? "WhatsApp sin conexión" :
+      pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
+    submit.setAttribute("aria-label", title);
+    submit.title = title;
+    submit.dataset.count = count > 1 ? count : "";
+    byId("replyFilePreview").querySelectorAll("button").forEach(button => { button.disabled = disabled; });
+    byId("replyMediaStatus").textContent = wa
+      ? whatsappReady ? "También puedes pegar o arrastrar archivos al chat." : "WhatsApp sin conexión. Puedes preparar un borrador."
+      : draft?.conversation.channel === "instagram"
+        ? "Instagram admite fotos, videos y audios." : "Fotos hasta 8 MB y otros archivos hasta 25 MB.";
+  }
+
+  function renderItem(draft, item) {
+    const file = item.prepared || item.file;
+    byId("replyFilename").textContent = item.voice ? "Nota de voz" : file.name;
+    const size = item.prepared && item.file.size !== file.size
+      ? `${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : formatBytes(file.size);
+    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}`;
+    const download = byId("replyDownload");
+    download.href = item.url;
+    download.download = file.name;
+    download.hidden = !item.prepared && item.type === "document";
+    form.querySelector('[data-step="-1"]').hidden = draft.index === 0;
+    form.querySelector('[data-step="1"]').hidden = draft.index + 1 === draft.items.length;
+    const source = item.previewUrl || item.url;
+    if (previewed !== source) {
+      body.replaceChildren();
+      previewed = source;
+      if (item.type === "document") {
+        const card = document.createElement("div");
+        card.className = "reply-document";
+        card.textContent = file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase() || "DOC";
+        body.append(card);
+      } else {
+        const media = document.createElement(item.type === "image" ? "img" : item.type);
+        if (item.type === "image") {
+          media.className = "reply-image-preview";
+          media.alt = "Vista previa de la imagen";
+        } else {
+          media.controls = true;
+          media.playsInline = true;
+          media.preload = "metadata";
+        }
+        media.addEventListener("error", () => {
+          if (media.parentNode === body) body.textContent = item.prepared ? "Vista previa no disponible en este navegador." : "Vista previa pendiente";
+        });
+        media.src = source;
+        body.append(media);
+      }
+    }
+    const key = draft.items.map(it => it.url + (it.error ? "!" : it.prepared ? "+" : "-")).join();
+    if (key !== thumbnailKey) {
+      thumbnailKey = key;
+      thumbs.innerHTML = draft.items.map((it, i) => {
+        const label = escapeHtml(it.file.name);
+        const ext = it.file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "DOC";
+        const badge = { video: "▶", audio: "♫", document: it.shareLink ? "Enlace" : ext }[it.type];
+        return `<button type="button" data-thumb="${i}" aria-label="${i + 1}. ${label}" title="${label}" class="${it.error ? "invalid" : it.prepared ? "" : "pending"}">${badge || `<img alt="" src="${it.url}">`}</button>`;
+      }).join("");
+    }
+    [...thumbs.children].forEach((btn, i) => {
+      const current = draft.index === i;
+      btn.setAttribute("aria-pressed", String(current));
+      if (current && (btn.offsetLeft < thumbs.scrollLeft || btn.offsetLeft + btn.offsetWidth > thumbs.scrollLeft + thumbs.clientWidth)) {
+        thumbs.scrollLeft = btn.offsetLeft - (thumbs.clientWidth - btn.offsetWidth) / 2;
+      }
+    });
+    const info = byId("replyPreparation");
+    const problem = draft.items.findIndex(it => it.error);
+    const preparing = draft.items.findIndex(it => !it.prepared && !it.error);
+    info.hidden = draft.sending || (problem < 0 && preparing < 0 && item.prepared === item.file && !item.shareLink);
+    info.classList.toggle("is-error", problem >= 0);
+    if (!info.hidden) {
+      if (item.error) {
+        const action = item.canShareLink ? '<button type="button" data-share-link>Usar enlace de 7 días</button>'
+          : `<button type="button" data-retry-prepare>${item.convertible ? "Convertir copia a MP4" : "Reintentar preparación"}</button>`;
+        info.innerHTML = `${escapeHtml(item.error)} ${action}`;
+      } else if (item.shareLink) {
+        info.textContent = "Se enviará un enlace. Quien lo tenga podrá descargar el archivo durante 7 días.";
+        if (problem >= 0) info.insertAdjacentHTML("beforeend", ` <button type="button" data-thumb="${problem}">Revisar archivo ${problem + 1}</button>`);
+      } else if (problem >= 0) {
+        info.innerHTML = `<button type="button" data-thumb="${problem}">Revisar archivo ${problem + 1}</button>`;
+      } else if (preparing >= 0) {
+        info.textContent = `${draft.items.length > 1 ? `Archivo ${preparing + 1} · ` : ""}${draft.items[preparing].progress}`;
+      } else {
+        info.textContent = "Copia lista para enviar. Se conserva el original.";
+      }
+    }
+  }
+
+  function refresh(draft = active) {
+    if (draft !== active) return;
+    // Leave the thread visible if the channel did not confirm the last attempt.
+    const item = draft?.uncertain ? null : selected(draft);
+    form.classList.toggle("has-selection", !!item);
+    byId("replyFilePreview").hidden = !item;
+    if (item) renderItem(draft, item);
+    else {
+      body.replaceChildren();
+      thumbs.replaceChildren();
+      byId("replyDownload").removeAttribute("href");
+      previewed = null;
+      thumbnailKey = "";
+    }
+    const text = (item || draft)?.text || "";
+    if (input.value !== text) input.value = text;
+    input.placeholder = !item ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
+      ? "Texto aparte (opcional)" : "Añade un comentario";
+    input.setAttribute("aria-label", input.placeholder);
+    showFeedback();
+    updateButtons();
+    sizeInput();
+  }
+
+  // Run expensive local media conversions one at a time even across conversations.
+  function prepare(draft, item, convertVideo = false) {
+    item.controller?.abort();
+    item.controller = new AbortController();
+    const { signal } = item.controller;
+    item.error = "";
+    item.convertible = false;
+    item.progress = "Preparando archivo…";
+    preparation = preparation.then(async () => {
+      if (signal.aborted) return;
+      try {
+        const { channel } = draft.conversation;
+        if (!item.file.size) throw new Error("El archivo está vacío.");
+        let file = item.file;
+        if (channel === "whatsapp") {
+          const { prepareWhatsAppMedia } = await import("./media-tools.js?v=20261218-1");
+          if (signal.aborted) return;
+          file = await prepareWhatsAppMedia(file, {
+            type: item.type, voice: item.voice, signal, convertVideo,
+            onProgress(text) {
+              if (signal.aborted || item.progress === text) return;
+              item.progress = text;
+              if (active === draft && !selected(draft)?.shareLink && !draft.items.some(it => it.error)) {
+                const i = draft.items.indexOf(item);
+                byId("replyPreparation").textContent = `${draft.items.length > 1 ? `Archivo ${i + 1} · ` : ""}${text}`;
+              }
+            },
+          });
+        }
+        if (signal.aborted) return;
+        const type = getMediaFileType(file, item.type);
+        const error = validateMediaUpload(file, type, channel);
+        if (error) throw new Error(error);
+        if (file !== item.file) {
+          // Older browsers may record MP4 natively but cannot decode Ogg Opus.
+          // In that case let the user listen to the local source before sending.
+          if (item.voice && !document.createElement("audio").canPlayType(file.type)) item.previewUrl = item.url;
+          else URL.revokeObjectURL(item.url);
+          item.url = URL.createObjectURL(file);
+        }
+        item.type = type;
+        item.prepared = file;
+      } catch (error) {
+        if (signal.aborted) return;
+        item.error = error.message || "No se pudo preparar el archivo.";
+        item.convertible = error.code === "VIDEO_INCOMPATIBLE";
+        item.canShareLink = error.canShareLink === true;
+      }
+      refresh(draft);
+    });
+  }
+
+  function addFiles(draft, files, voice = false) {
+    if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
+    if (draft === active) form.querySelectorAll("details").forEach(menu => { menu.open = false; });
+    draft.index = draft.items.length;
+    for (const file of files) {
+      const item = {
+        file, voice, type: voice ? "audio" : getMediaFileType(file), url: URL.createObjectURL(file),
+        text: draft.text, prepared: null, uploaded: null,
+      };
+      draft.text = "";
+      draft.items.push(item);
+      prepare(draft, item);
+    }
+    draft.notice = "";
+    draft.error = false;
+    refresh(draft);
+  }
+
+  function removeFiles(draft, all = false) {
+    const removed = draft.items.splice(all ? 0 : draft.index, all ? draft.items.length : 1);
+    removed.forEach(dispose);
+    draft.index = Math.max(0, Math.min(draft.index, draft.items.length - 1));
+    if (!draft.items.length) draft.text = removed[0]?.text || "";
+    draft.notice = "";
+    draft.error = false;
+    refresh(draft);
+  }
+
+  function select(conversation, ready) {
+    whatsappReady = ready;
+    if (active && active.conversation.id === conversation?.id) {
+      active.conversation = conversation;
+      updateButtons();
+      return;
+    }
+    leave();
+    if (active && !active.items.length && !active.text && !active.sending && !active.uncertain && !active.error && !active.stopping) {
+      drafts.delete(active.conversation.id);
+    }
+    active = null;
+    if (conversation) {
+      active = drafts.get(conversation.id) || { text: "", items: [], index: 0 };
+      active.conversation = conversation;
+      drafts.set(conversation.id, active);
+    }
+    refresh();
+  }
+
+  function leave() {
+    // Retain a recording as an unsent draft when the agent switches contacts.
+    if (capture?.recorder) {
+      capture.keep = true;
+      capture.draft.stopping = true;
+    }
+    cancelCapture();
+    form.querySelectorAll("details").forEach(menu => { menu.open = false; });
+    panel.classList.remove("is-dropping");
+    body.querySelector("audio, video")?.pause();
+  }
+
+  function reset() {
+    leave();
+    for (const draft of drafts.values()) {
+      draft.disposed = true;
+      draft.items.forEach(dispose);
+    }
+    drafts.clear();
+    active = null;
+    form.reset();
+    refresh();
+  }
+
+  function pick(name) {
+    const field = form.elements[name];
+    field.dataset.chat = active.conversation.id;
+    field.click();
+    picker.open = false;
+  }
+
+  for (const field of form.querySelectorAll("input[type=file]")) {
+    field.addEventListener("change", () => {
+      const files = [...field.files];
+      field.value = "";
+      if (canEdit() && (!field.dataset.chat || field.dataset.chat === active.conversation.id)) addFiles(active, files);
+      delete field.dataset.chat;
+    });
+    field.addEventListener("cancel", () => { delete field.dataset.chat; });
+  }
+
+  input.addEventListener("input", () => {
+    if (!canEdit()) return;
+    (selected(active) || active).text = input.value;
+    if (active.notice && !active.error) setFeedback(active);
+    sizeInput();
+    updateButtons();
+  });
+  document.addEventListener("paste", event => {
+    if (!canEdit() || !form.getClientRects().length || event.defaultPrevented) return;
+    if (!panel.contains(event.target) && event.target !== document.body && event.target !== document) return;
+    if (event.target !== input && event.target.closest?.("input,textarea,[contenteditable]")) return;
+    const clipboard = event.clipboardData;
+    let files = [...(clipboard?.files || [])];
+    if (!files.length) files = [...(clipboard?.items || [])].filter(it => it.kind === "file").map(it => it.getAsFile()).filter(Boolean);
+    if (!files.length) return; // Keep native text paste. Never fetch a URL from the clipboard.
+    event.preventDefault();
+    addFiles(active, files);
+  });
+  for (const type of ["dragenter", "dragover", "drop"]) panel.addEventListener(type, event => {
+    const data = event.dataTransfer;
+    if (!data?.types.includes("Files") && !data?.files.length) return;
+    event.preventDefault();
+    const editable = canEdit();
+    panel.classList.toggle("is-dropping", editable && type !== "drop");
+    if (type === "dragover") data.dropEffect = editable ? "copy" : "none";
+    if (editable && type === "drop") addFiles(active, [...data.files]);
+  });
+  panel.addEventListener("dragleave", event => {
+    if (!panel.contains(event.relatedTarget)) panel.classList.remove("is-dropping");
+  });
+  document.addEventListener("dragend", () => panel.classList.remove("is-dropping"));
+
+  function cancelCapture() {
+    const session = capture;
+    if (!session) return;
+    capture = null;
+    clearInterval(session.timer);
+    if (session.recorder && session.recorder.state !== "inactive") session.recorder.stop();
+    session.stream?.getTracks().forEach(track => track.stop());
+    if (camera.open) camera.close();
+    camera.querySelector("video").srcObject = null;
+    recording.hidden = true;
+    updateButtons();
+  }
+
+  function captureFailure(session, message) {
+    if (capture !== session) return;
+    cancelCapture();
+    setFeedback(session.draft, message, true);
+  }
+
+  async function startCapture(kind) {
+    if (!canEdit()) return;
+    picker.open = false;
+    const voice = kind === "voice";
+    if (!voice && window.matchMedia("(pointer: coarse)").matches) {
+      pick("cameraFile");
+      return;
+    }
+    const session = { kind, draft: active };
+    capture = session;
+    setFeedback(active);
+    updateButtons();
+    if (voice) {
+      recording.hidden = false;
+      byId("recordingTime").textContent = "";
+      byId("recordingLabel").textContent = "Activando micrófono…";
+      recording.classList.remove("live");
+      recording.querySelector("[data-pause-voice]").disabled = true;
+      recording.querySelector("[data-finish-voice]").disabled = true;
+    } else {
+      camera.showModal();
+      camera.querySelector("[data-take-photo]").disabled = true;
+    }
+    try {
+      if (voice && !window.MediaRecorder) throw new Error("MediaRecorder");
+      const stream = await navigator.mediaDevices.getUserMedia(voice ? { audio: true } : { video: true });
+      if (capture !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      session.stream = stream;
+      if (voice) beginRecording(session);
+      else {
+        const video = camera.querySelector("video");
+        video.srcObject = stream;
+        await video.play();
+        if (capture === session) camera.querySelector("[data-take-photo]").disabled = false;
+      }
+    } catch {
+      captureFailure(session, voice
+        ? "No se pudo grabar. Revisa el permiso de micrófono o adjunta un audio."
+        : "No se pudo abrir la cámara. Revisa los permisos o adjunta una foto.");
+    }
+  }
+
+  function beginRecording(session) {
+    const parts = [];
+    const mime = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"]
+      .find(type => MediaRecorder.isTypeSupported?.(type));
+    const recorder = new MediaRecorder(session.stream, mime ? { mimeType: mime } : {});
+    session.recorder = recorder;
+    recorder.ondataavailable = event => {
+      if ((capture === session || session.keep) && event.data.size) parts.push(event.data);
+    };
+    recorder.onerror = () => captureFailure(session, "Falló la grabación. Intenta de nuevo.");
+    recorder.onstop = () => {
+      if (session.draft.disposed || (capture !== session && !session.keep)) return;
+      session.draft.stopping = false;
+      if (capture === session) cancelCapture();
+      if (!parts.length) return setFeedback(session.draft, "No se grabó audio. Intenta de nuevo.", true);
+      const type = parts[0].type || recorder.mimeType || mime || "audio/webm";
+      const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "m4a" : "webm";
+      addFiles(session.draft, [new File(parts, `voz-${Date.now()}.${ext}`, { type })], true);
+    };
+    session.elapsed = 0;
+    session.started = performance.now();
+    recorder.start();
+    recording.querySelector("[data-pause-voice]").disabled = false;
+    recording.querySelector("[data-finish-voice]").disabled = false;
+    session.timer = setInterval(updateRecording, 250);
+    updateRecording();
+  }
+
+  function updateRecording() {
+    if (!capture?.recorder) return;
+    const live = capture.recorder.state === "recording";
+    const seconds = Math.floor((capture.elapsed + (live ? performance.now() - capture.started : 0)) / 1000);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    if (byId("recordingTime").textContent !== clock) byId("recordingTime").textContent = clock;
+    if (recording.classList.contains("live") === live) return;
+    recording.classList.toggle("live", live);
+    byId("recordingLabel").textContent = live ? "Grabando" : "Pausado";
+    const pause = recording.querySelector("[data-pause-voice]");
+    pause.title = live ? "Pausar grabación" : "Continuar grabación";
+    pause.setAttribute("aria-label", pause.title);
+    pause.children[0].hidden = !live;
+    pause.children[1].hidden = live;
+  }
+
+  camera.addEventListener("cancel", cancelCapture);
+  camera.querySelector("[data-close-camera]").addEventListener("click", cancelCapture);
+  camera.querySelector("[data-take-photo]").addEventListener("click", event => {
+    const session = capture, video = camera.querySelector("video");
+    if (!session || !video.videoWidth) return;
+    event.currentTarget.disabled = true;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      if (capture !== session) return;
+      if (!blob) return captureFailure(session, "No se pudo tomar la foto.");
+      cancelCapture();
+      addFiles(session.draft, [new File([blob], `foto-${Date.now()}.jpg`, { type: blob.type })]);
+    }, "image/jpeg", .94);
+  });
+  window.addEventListener("pagehide", cancelCapture);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && capture?.recorder?.state === "recording") recording.querySelector("[data-pause-voice]").click();
+  });
+
+  form.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || button.disabled) return;
+    const data = button.dataset;
+    if ("discardVoice" in data) return cancelCapture();
+    if ("finishVoice" in data && capture?.recorder?.state !== "inactive") {
+      button.disabled = true;
+      recording.querySelector("[data-pause-voice]").disabled = true;
+      capture?.recorder?.stop();
+      return;
+    }
+    if ("pauseVoice" in data && capture?.recorder) {
+      if (capture.recorder.state === "recording") {
+        capture.recorder.pause();
+        capture.elapsed += performance.now() - capture.started;
+      } else if (capture.recorder.state === "paused") {
+        capture.started = performance.now();
+        capture.recorder.resume();
+      }
+      updateRecording();
+      return;
+    }
+    if ("skipUncertain" in data && active?.uncertain && !active.sending) {
+      if (active.uncertain.item) dispose(active.items.shift());
+      else (active.items[0] || active).text = "";
+      active.uncertain = null;
+      active.notice = "";
+      active.error = false;
+      refresh();
+      return;
+    }
+    if (!canEdit()) return;
+    if (data.pick) return pick(data.pick);
+    if ("camera" in data) return startCapture("camera");
+    if ("recordVoice" in data) return startCapture("voice");
+    if (data.replyEmoji) {
+      input.setRangeText(data.replyEmoji, input.selectionStart, input.selectionEnd, "end");
+      form.querySelector(".composer-emojis").open = false;
+      input.focus({ preventScroll: true });
+      input.dispatchEvent(new Event("input"));
+      return;
+    }
+    if ("removeReplyFile" in data) return removeFiles(active);
+    if ("cancelSelection" in data) return removeFiles(active, true);
+    if ("shareLink" in data && selected(active)?.canShareLink) {
+      const item = selected(active);
+      item.shareLink = true;
+      item.prepared = item.file;
+      item.error = "";
+      refresh();
+    }
+    if ("retryPrepare" in data) {
+      const item = selected(active);
+      prepare(active, item, item.convertible);
+      refresh();
+    }
+    if ("thumb" in data || data.step) {
+      active.index = data.step ? active.index + Number(data.step) : Number(data.thumb);
+      refresh();
+    }
+  });
+
+  async function uploadFile(draft, item, onProgress, { channel, conversationId }) {
+    const file = item.prepared;
+    function checkSession() {
+      if (draft.disposed) throw new DOMException("Sesión cerrada", "AbortError");
+    }
+    if (file.size > 2 * 1024 * 1024 && file.size <= 50 * 1024 * 1024) {
+      const { uploadInParts } = await import("./upload-tools.js?v=20261218-1");
+      return uploadInParts(file, {
+        channel, conversationId, onProgress, ...(item.shareLink ? { shareLink: true } : {}),
+        requestJson(path, data) {
+          checkSession();
+          return api(path, { method: "POST", body: JSON.stringify(data) });
+        },
+        requestForm(...args) {
+          checkSession();
+          return apiForm(...args);
+        },
+      });
+    }
+    const data = new FormData();
+    data.set("file", file);
+    data.set("mediaType", item.type);
+    if (item.shareLink) data.set("shareLink", "true");
+    data.set("channel", channel);
+    data.set("conversationId", conversationId);
+    return apiForm("/api/media/upload", data);
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!canEdit() || submit.disabled || submit.hidden) return;
+    const draft = active;
+    for (const menu of form.querySelectorAll("details")) menu.open = false;
+    let historyError = "";
+    try {
+      await sendReplyBatch(draft, {
+        upload: (item, onProgress, recipient) => uploadFile(draft, item, onProgress, recipient),
+        send: payload => api("/api/messages", { method: "POST", body: JSON.stringify(payload) }),
+        accepted(delta, item) {
+          if (item) dispose(item);
+          if (delta.historyError) historyError = "Un mensaje fue aceptado, pero no se guardó en el historial. No lo reenvíes.";
+          onAccepted(delta);
+        },
+        progress(text) {
+          setFeedback(draft, text);
+          refresh(draft);
+        },
+      });
+      const result = draft.accepted === 1 ? "Mensaje aceptado por el canal." : `${draft.accepted} mensajes aceptados por el canal.`;
+      setFeedback(draft, historyError || result, !!historyError);
+      if (!historyError) {
+        setTimeout(() => {
+          if (!draft.disposed && draft.notice === result) setFeedback(draft);
+        }, 3500);
+      }
+    } catch (error) {
+      const pending = draft.items.length ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const reason = error.message || "No se pudo completar el envío";
+      const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
+      const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
+      const uncertain = `No se pudo confirmar el envío de «${subject}». Revisa el chat antes de continuar. El mensaje no se reenviará.`;
+      setFeedback(draft, [historyError, draft.uncertain ? uncertain : rejected].filter(Boolean).join(" "), true);
+    } finally {
+      if (!draft.disposed) {
+        refresh(draft);
+        if (draft.accepted || draft.uncertain) onFinished();
+      }
+    }
+  });
+
+  return { select, leave, reset, hasFiles: () => !!active?.items.length };
+}
+
+</script>
+    <script>
+// Shared sales stages belong to the inbox, independently of WhatsApp labels and sales.
+window.crmStages = (() => {
+  const bar = document.getElementById("stageBar");
+  const filters = document.getElementById("stageFilters");
+  const list = document.getElementById("conversationList");
+  const dialog = document.getElementById("stageDialog");
+  const none = { id: "", name: "Sin asignar", color: "#82919A" };
+  const all = { id: "*", name: "Todos" };
+  const channel = () => document.getElementById("crmChannelFilter").value || "all";
+  const query = () => document.getElementById("crmSearch").value.trim();
+  const format = new Intl.NumberFormat("es-MX");
+  const colors = ["#CE496E", "#925438", "#475569", "#A154AF", "#CF3C37", "#779322"];
+  let data = null;
+  let selected = all.id;
+  let page = null;
+  let version = 0;
+  let saving = false;
+  let reading = false;
+  let unavailable = false;
+  let editing = null;
+  let moving = null;
+  let dragging = null;
+  let lastFilters = "";
+
+  function current(id) {
+    return data?.stages.find(s => s.id === data.assignments[id]) || none;
+  }
+
+  function matches(chat) {
+    return selected === all.id || current(chat.id).id === selected;
+  }
+
+  function count(id, scope = channel()) {
+    const counts = scope === "all" ? data.counts : data.countsByChannel?.[scope];
+    if (id === all.id) return [...data.stages, none].reduce((n, stage) => n + Number(counts?.[stage.id] || 0), 0);
+    return Number(counts?.[id] || 0);
+  }
+
+  function dot(stage) {
+    const color = /^#[0-9a-f]{6}$/i.test(stage.color) ? stage.color : none.color;
+    return `<i class="stage-dot" style="--stage-color:${color}" aria-hidden="true"></i>`;
+  }
+
+  function label(chat) {
+    const stage = current(chat.id);
+    if (!stage.id || selected === stage.id) return "";
+    return `<span class="stage-label">${dot(stage)}<span>${escapeHtml(stage.name)}</span></span>`;
+  }
+
+  function button(chat, header = false) {
+    if (!data) return "";
+    const stage = current(chat.id);
+    const title = `Cambiar estatus de ${getConversationDisplayName(chat)} · ${stage.name}`;
+    return `<button type="button" data-stage-move="${escapeHtml(chat.id)}" aria-label="${escapeHtml(title)}" aria-haspopup="dialog" title="${escapeHtml(title)}">
+      ${dot(stage)}${header ? `<span>${escapeHtml(stage.name)}</span>` : ""}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>`;
+  }
+
+  function updateArrows() {
+    const left = filters.scrollLeft;
+    bar.querySelector('[data-stage-scroll="-1"]').hidden = left <= 2;
+    bar.querySelector('[data-stage-scroll="1"]').hidden = filters.scrollWidth - filters.clientWidth - left <= 2;
+  }
+
+  function renderFilters() {
+    bar.hidden = !data && !unavailable;
+    bar.querySelector("[data-stage-edit]").hidden = !data;
+    const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
+    const html = retry + (data ? [all, ...data.stages, none].map(stage => {
+      const total = format.format(count(stage.id));
+      const label = escapeHtml(stage.name);
+      const title = stage.id === all.id ? "Todos los chats" : `Filtrar por ${label} o arrastrar un chat aquí`;
+      return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}" title="${title}">
+        ${stage.id === all.id ? "" : dot(stage)}<span>${label}</span><small>${total}</small>
+      </button>`;
+    }).join("") : "");
+    if (html === lastFilters) return;
+    lastFilters = html;
+    const focused = document.activeElement?.dataset.stageFilter;
+    filters.innerHTML = html;
+    if (focused !== undefined) [...filters.children].find(el => el.dataset.stageFilter === focused)?.focus({ preventScroll: true });
+    updateArrows();
+  }
+
+  // The compact sync only includes recent chats. Fetch older records on demand,
+  // always from page zero first since the local cache can contain arbitrary IDs.
+  function render() {
+    renderFilters();
+    if (!data) return "";
+    const scope = channel();
+    const q = query();
+    const key = JSON.stringify([selected, scope, q]);
+    const loaded = state.conversations.filter(chat => matches(chat) && (scope === "all" || chat.channel === scope)).length;
+    const complete = loaded >= count(selected, scope);
+    if (page?.key !== key) {
+      clearTimeout(page?.timer);
+      page = { key, offset: 0, hasMore: !complete, loading: false };
+      if (!complete && (q.length >= 2 || (!q && (selected !== all.id || scope !== "all")))) {
+        page.loading = true;
+        const target = page;
+        page.timer = setTimeout(() => loadPage(target), q ? 300 : 0);
+      }
+    }
+    if (page.loading) return '<div class="stage-loading" role="status">Buscando chats…</div>';
+    if (page.error) return '<button type="button" data-stage-more>No se pudo cargar · Reintentar</button>';
+    return !complete && page.hasMore ? '<button type="button" data-stage-more>Cargar más chats</button>' : "";
+  }
+
+  async function loadPage(target) {
+    if (target !== page || !data) return;
+    target.loading = true;
+    target.error = false;
+    const params = new URLSearchParams({ channel: channel(), limit: "200" });
+    if (selected !== all.id) params.set("stageId", selected);
+    if (query().length >= 2) params.set("q", query());
+    const before = state.conversations.length;
+    try {
+      do {
+        params.set("offset", String(target.offset));
+        const result = await api(`/api/stages/chats?${params}`);
+        if (target !== page) return;
+        mergeRemoteState({ partial: true, conversations: result.conversations });
+        target.offset += result.conversations.length;
+        target.hasMore = Boolean(result.hasMore && result.conversations.length && target.offset < result.total);
+      } while (target.hasMore && target.manual && state.conversations.length === before);
+    } catch {
+      target.error = true;
+    } finally {
+      target.loading = false;
+      if (target === page && getActiveView() === "crm") renderCrm();
+    }
+  }
+
+  function clearPage() {
+    clearTimeout(page?.timer);
+    page = null;
+  }
+
+  function apply(next) {
+    if (!Array.isArray(next?.stages) || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
+    if (selected !== all.id && selected && !next.stages.some(s => s.id === selected)) selected = all.id;
+    const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
+    if (changed || (selected !== all.id && JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments))) clearPage();
+    data = next;
+    unavailable = false;
+  }
+
+  async function refresh() {
+    if (saving || reading || accessRole === "guest") return;
+    reading = true;
+    const ticket = ++version;
+    try {
+      const result = await api("/api/stages");
+      if (ticket !== version) return;
+      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) {
+        reading = false;
+        return;
+      }
+      apply(result);
+    } catch {
+      if (ticket !== version) return;
+      unavailable = true;
+    }
+    reading = false;
+    if (getActiveView() === "crm") renderCrm();
+  }
+
+  function reset() {
+    version++;
+    data = editing = moving = dragging = null;
+    reading = saving = unavailable = false;
+    selected = all.id;
+    clearPage();
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+    renderFilters();
+  }
+
+  async function save(payload, message) {
+    if (saving || !data) return;
+    const ticket = ++version;
+    reading = false;
+    saving = true;
+    const form = dialog.querySelector("fieldset");
+    if (form) form.disabled = true;
+    try {
+      const result = await api("/api/stages", { method: "POST", body: JSON.stringify(payload) });
+      if (ticket !== version) return;
+      apply(result);
+      if (dialog.open) dialog.close();
+      toast(message);
+    } catch (error) {
+      if (ticket !== version) return;
+      const explanation = error.message || "No se pudo guardar. Actualiza los estatus e inténtalo de nuevo.";
+      if (dialog.open) dialog.querySelector("[role=alert]").textContent = explanation;
+      else toast(explanation);
+      saving = false;
+      await refresh();
+      if (error.status === 409 && dialog.open && dialog.querySelector("fieldset") === form) {
+        dialog.querySelector("[role=alert]").textContent = explanation + " Cierra y vuelve a abrir este panel para ver los cambios.";
+      }
+      return;
+    } finally {
+      if (ticket === version) saving = false;
+      if (form) form.disabled = false;
+    }
+    if (getActiveView() === "crm") renderCrm();
+  }
+
+  function changeFor(id) {
+    return { conversationId: id, previousStageId: current(id).id, revision: data.revision };
+  }
+
+  function move(change, stageId) {
+    const stage = stageId ? data.stages.find(s => s.id === stageId) : none;
+    if (!stage || change.previousStageId === stageId) return;
+    return save({ ...change, stageId }, `Chat en «${stage.name}»`);
+  }
+
+  function openDialog(title, subtitle, content) {
+    dialog.innerHTML = `<form><fieldset>
+      <header><h2 id="stageTitle">${title}</h2><button data-stage-close type="button" aria-label="Cerrar">${crmIcon("close")}</button></header>
+      <p class="stage-subtitle">${escapeHtml(subtitle)}</p>
+      ${content}
+      <p role="alert"></p>
+    </fieldset></form>`;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openMove(id) {
+    const chat = state.conversations.find(c => c.id === id);
+    if (!chat || !data || saving) return;
+    editing = null;
+    moving = changeFor(id);
+    const label = [getConversationDisplayName(chat), getChannelLabel(chat.channel)].join(" · ");
+    openDialog("Mover a estatus", label, `<div class="stage-choices">
+      ${[...data.stages, none].map(stage => {
+        const active = moving.previousStageId === stage.id;
+        return `<button type="button" data-stage-target="${escapeHtml(stage.id)}" aria-pressed="${active}" ${active ? "disabled" : ""}>
+          ${dot(stage)}<span>${escapeHtml(stage.name)}</span>${active ? crmIcon("check") : ""}
+        </button>`;
+      }).join("")}
+      </div><footer><button type="button" data-stage-edit>Editar estatus</button></footer>`);
+  }
+
+  function openEditor() {
+    if (!data || saving) return;
+    moving = null;
+    editing = { revision: data.revision, stages: data.stages.map(s => ({ ...s })), removed: [] };
+    openDialog("Editar estatus", "Los cambios se aplican a todo el equipo.", `
+      <div class="stage-fields"></div>
+      <div class="stage-tools">
+        <button type="button" data-stage-add>＋ Agregar estatus</button>
+        <button type="button" data-stage-undo>Deshacer eliminación</button>
+      </div>
+      <p class="stage-note" role="status"></p>
+      <footer>
+        <button type="button" data-stage-close>Cancelar</button>
+        <button type="submit">Guardar cambios</button>
+      </footer>`);
+    renderEditor();
+  }
+
+  function renderEditor(focus = -1) {
+    const { stages, removed } = editing;
+    const fields = dialog.querySelector(".stage-fields");
+    fields.innerHTML = stages.map((stage, i) => `<div data-stage-index="${i}">
+      <input type="color" value="${escapeHtml(stage.color)}" aria-label="Color del estatus ${i+1}" title="Elegir color" />
+      <input type="text" value="${escapeHtml(stage.name)}" required maxlength="40" aria-label="Nombre del estatus ${i+1}" placeholder="Nuevo estatus" />
+      <button type="button" data-stage-action="up" aria-label="Subir estatus ${i+1}" title="Subir" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+      <button type="button" data-stage-action="down" aria-label="Bajar estatus ${i+1}" title="Bajar" ${i === stages.length-1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button type="button" data-stage-action="remove" aria-label="Quitar estatus ${i+1}" title="Quitar estatus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+    </div>`).join("");
+    dialog.querySelector("[data-stage-add]").disabled = stages.length >= 30;
+    dialog.querySelector("[data-stage-undo]").hidden = !removed.length;
+    dialog.querySelector("[data-stage-undo]").disabled = stages.length >= 30;
+    dialog.querySelector("[role=alert]").textContent = "";
+    updateNote();
+    if (focus >= 0) fields.children[focus]?.querySelector('input[type="text"]').focus();
+  }
+
+  function updateNote() {
+    const { stages, removed } = editing;
+    const first = stages.find(s => s.id === "new");
+    const note = dialog.querySelector(".stage-note");
+    const hasRemoved = removed.some(({ stage }) => data.stages.some(s => s.id === stage.id));
+    const affected = removed.reduce((n, { stage }) => n + count(stage.id, "all"), 0);
+    const message = hasRemoved ? `Al guardar, los chats de los estatus eliminados (${format.format(affected)}) pasarán a «Sin asignar». Se conserva todo su historial. ` : "";
+    note.classList.toggle("is-warning", hasRemoved);
+    note.textContent = message + (first ? `Los chats nuevos entran en «${first.name.trim() || "…"}».` : "Los chats nuevos quedan sin asignar.");
+  }
+
+  function editStages(event) {
+    const { stages, removed } = editing;
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-stage-add") && stages.length < 30) {
+      stages.push({ id: uid("stage"), name: "", color: colors[stages.length % colors.length] });
+      renderEditor(stages.length - 1);
+    } else if (button.hasAttribute("data-stage-undo") && removed.length && stages.length < 30) {
+      const { i, stage } = removed.pop();
+      stages.splice(i, 0, stage);
+      renderEditor(Math.min(i, stages.length - 1));
+    } else if (button.dataset.stageAction) {
+      const i = Number(button.closest("[data-stage-index]").dataset.stageIndex);
+      if (button.dataset.stageAction === "remove") {
+        removed.push({ i, stage: stages.splice(i, 1)[0] });
+        renderEditor();
+      } else {
+        const j = i + (button.dataset.stageAction === "up" ? -1 : 1);
+        if (!stages[j]) return;
+        [stages[i], stages[j]] = [stages[j], stages[i]];
+        renderEditor();
+        const destination = dialog.querySelector(".stage-fields").children[j];
+        const direction = button.dataset.stageAction;
+        const next = destination.querySelector(`[data-stage-action="${direction}"]`);
+        (next.disabled ? destination.querySelector("[data-stage-action]:not(:disabled)") : next)?.focus();
+      }
+    }
+  }
+
+  dialog.addEventListener("input", event => {
+    if (!editing) return;
+    const row = event.target.closest("[data-stage-index]");
+    if (!row) return;
+    const key = event.target.type === "color" ? "color" : "name";
+    editing.stages[row.dataset.stageIndex][key] = event.target.value;
+    dialog.querySelectorAll("input:invalid").forEach(input => input.setCustomValidity(""));
+    updateNote();
+  });
+
+  dialog.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!editing) return;
+    const stages = editing.stages.map(s => ({ ...s, name: s.name.trim().replace(/\s+/g, " ") }));
+    const seen = new Set(["todos", "sin asignar"]);
+    for (const [i, stage] of stages.entries()) {
+      const key = normalizeInboxSearch(stage.name);
+      if (!key || seen.has(key)) {
+        const input = dialog.querySelectorAll('input[type="text"]')[i];
+        input.setCustomValidity(key ? "Este nombre ya está en uso." : "Escribe un nombre.");
+        input.reportValidity();
+        return;
+      }
+      seen.add(key);
+    }
+    save({ revision: editing.revision, stages }, "Estatus actualizados");
+  });
+
+  dialog.addEventListener("keydown", event => event.stopPropagation());
+  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+  dialog.addEventListener("click", event => {
+    if (saving) return;
+    if (event.target === dialog || event.target.closest("[data-stage-close]")) dialog.close();
+    else if (event.target.closest("[data-stage-edit]")) openEditor();
+    else if (moving && event.target.closest("[data-stage-target]")) move(moving, event.target.closest("[data-stage-target]").dataset.stageTarget);
+    else if (editing) editStages(event);
+  });
+
+  filters.addEventListener("scroll", updateArrows, { passive: true });
+  new ResizeObserver(updateArrows).observe(filters);
+  bar.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.hasAttribute("data-stage-edit")) return openEditor();
+    if (button.hasAttribute("data-stage-retry")) return refresh();
+    if (button.dataset.stageScroll) {
+      filters.scrollBy({ left: Number(button.dataset.stageScroll) * Math.max(120, filters.clientWidth - 60) });
+    } else if (button.dataset.stageFilter !== undefined) {
+      selected = button.dataset.stageFilter;
+      list.scrollTop = 0;
+      if (crmMobileThreadOpen && window.matchMedia("(max-width: 760px)").matches) {
+        crmMobileThreadOpen = crmContactInfoOpen = false;
+        updateCrmPanels();
+      }
+      renderCrm();
+      filters.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  });
+
+  document.getElementById("crmView").addEventListener("click", event => {
+    const button = event.target.closest("[data-stage-move]");
+    if (button) openMove(button.dataset.stageMove);
+    if (page && !page.loading && event.target.closest("[data-stage-more]")) {
+      page.manual = true;
+      loadPage(page);
+      renderCrm();
+    }
+  });
+
+  // Only accept drags initiated inside this inbox. Never trust dropped text or files.
+  list.addEventListener("dragstart", event => {
+    const item = event.target.closest(".conversation-item");
+    if (!item || !data || saving) return;
+    dragging = changeFor(item.dataset.conversationId);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-bormex-chat", "move");
+    bar.classList.add("is-dragging");
+  });
+
+  function finishDrag() {
+    dragging = null;
+    bar.classList.remove("is-dragging");
+    bar.querySelector(".is-over")?.classList.remove("is-over");
+  }
+
+  document.addEventListener("dragend", finishDrag);
+  bar.addEventListener("dragover", event => {
+    if (!dragging) return;
+    event.preventDefault();
+    const button = event.target.closest("[data-stage-filter]");
+    const target = button && button.dataset.stageFilter !== all.id && dragging.previousStageId !== button.dataset.stageFilter;
+    event.dataTransfer.dropEffect = target ? "move" : "none";
+    bar.querySelector(".is-over")?.classList.remove("is-over");
+    if (target) button.classList.add("is-over");
+    const bounds = filters.getBoundingClientRect();
+    if (event.clientX > bounds.right - 32) filters.scrollLeft += 24;
+    if (event.clientX < bounds.left + 32) filters.scrollLeft -= 24;
+  });
+  bar.addEventListener("dragleave", event => {
+    if (!bar.contains(event.relatedTarget)) bar.querySelector(".is-over")?.classList.remove("is-over");
+  });
+  bar.addEventListener("drop", event => {
+    if (!dragging) return;
+    event.preventDefault();
+    const button = event.target.closest("[data-stage-filter]");
+    if (button) move(dragging, button.dataset.stageFilter);
+    finishDrag();
+  });
+
+  return {
+    matches, button, label, render, refresh, reset,
+    get ready() { return Boolean(data); },
+    get filtered() { return selected !== all.id; },
+  };
+})();
+
+</script>
     <script>
 const paymentReviews = (() => {
   // An existing team bookmark may still receive the previous Pages document.
@@ -3725,20 +5366,19 @@ const paymentReviews = (() => {
 })();
 
 </script>
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script>
 const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
 const GUEST_VIEW_KEY = "bormex_guest_view_v1";
 const SIDEBAR_COLLAPSED_KEY = "ventas_ads_sidebar_collapsed_v1";
-const ADS_ACCESS_CODE = "2607";
-const SALES_ACCESS_CODE = "1234";
 const API_BASE = getApiBase();
 const ADS_CONTROL_API_BASE = getAdsControlApiBase();
 const initialGuestView = sessionStorage.getItem(GUEST_VIEW_KEY);
 let panelCode = initialGuestView ? "" : localStorage.getItem(AUTH_STORAGE_KEY) || "";
-let accessRole = initialGuestView ? "guest" : roleFromCode(panelCode);
+// The authenticated server sets the role. Never embed panel codes in the site.
+let accessRole = initialGuestView ? "guest" : "";
 const MEDIA_TYPES = new Set(["image", "video", "audio", "document"]);
 const MEDIA_UPLOAD_LIMITS = {
   image: 5 * 1024 * 1024,
@@ -3793,10 +5433,6 @@ let remoteCoexistenceSetup = null;
 let crmSearchTimer = null;
 let crmContactInfoOpen = false;
 let crmMobileThreadOpen = false;
-let replyVideoJob = null;
-let replyAttachmentFile = null;
-let replyImagePreview = null;
-let replyUploadCache = null;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
 const mediaObjectUrlCache = new Map();
@@ -3818,12 +5454,6 @@ const today = () => {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
 };
-
-function roleFromCode(code) {
-  if (String(code || "").trim() === SALES_ACCESS_CODE) return "sales";
-  if (String(code || "").trim() === ADS_ACCESS_CODE) return "ads";
-  return "";
-}
 
 function applySidebarState() {
   const shell = document.getElementById("appShell");
@@ -3901,17 +5531,12 @@ function wait(ms) {
 
 function resetRemoteSessionState({ clearData = false } = {}) {
   paymentReviews.lock();
+  window.crmStages?.reset();
+  clearTimeout(crmSearchTimer);
+  crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
-  replyAttachmentFile = null;
-  replyUploadCache = null;
-  resetReplyVideoJob();
-  if (replyImagePreview) URL.revokeObjectURL(replyImagePreview.url);
-  replyImagePreview = null;
-  const replyForm = document.getElementById("replyForm");
-  if (replyForm) replyForm.reset();
-  const replyPreview = document.getElementById("replyFilePreview");
-  if (replyPreview) { replyPreview.hidden = true; replyPreview.replaceChildren(); }
-  setReplyFeedback();
+  threadMedia.leave();
+  chatComposer.reset();
   remoteConfig = {};
   remoteCoexistenceSetup = null;
   lastCompactSyncAt = "";
@@ -3949,7 +5574,12 @@ async function api(path, options = {}) {
     showAuthGate();
     throw new Error("Ingresa el código del panel");
   }
-  if (!response.ok) throw new Error(payload.error || "No se pudo conectar");
+  if (!response.ok) {
+    const error = new Error(payload.error || "No se pudo conectar");
+    error.status = response.status;
+    error.uncertain = payload.uncertain;
+    throw error;
+  }
   hideAuthGate();
   return payload;
 }
@@ -4068,7 +5698,7 @@ function showAuthGate() {
     const requestedView = sessionStorage.getItem(GUEST_VIEW_KEY);
     sessionStorage.removeItem(GUEST_VIEW_KEY);
     panelCode = event.currentTarget.elements.code.value.trim();
-    accessRole = roleFromCode(panelCode);
+    accessRole = "";
     localStorage.setItem(AUTH_STORAGE_KEY, panelCode);
     hideAuthGate();
     await syncFromServer();
@@ -4102,9 +5732,10 @@ async function syncFromServer() {
     if (requestVersion !== remoteRequestVersion) return;
     serverAvailable = true;
     remoteConfig = config || {};
-    accessRole = config.role || roleFromCode(panelCode) || accessRole;
+    accessRole = config.role || accessRole;
     mergeRemoteState(remoteState);
     lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
+    if (getActiveView() === "crm") window.crmStages?.refresh();
     renderConnectionStatus(config, remoteState, remoteCoexistenceSetup);
     saveState();
     const activeConversationChanged = Array.isArray(remoteState.conversations)
@@ -5655,6 +7286,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "sales";
+  if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -5674,6 +7306,7 @@ function setView(view) {
     settings: "Datos",
   }[view];
   if (view === "reviews") paymentReviews.open();
+  if (!guest && view === "crm" && serverAvailable) window.crmStages?.refresh();
   renderActiveView(view);
 }
 
@@ -5738,71 +7371,6 @@ function updateCrmPanels() {
   document.querySelectorAll("[data-toggle-contact-info]").forEach(button => button.setAttribute("aria-expanded", String(crmContactInfoOpen)));
 }
 
-function getReplyAttachment() {
-  return replyAttachmentFile || document.getElementById("replyForm").elements.mediaFile.files?.[0] || null;
-}
-
-function setReplyFeedback(message = "", kind = "status") {
-  const feedback = document.getElementById("replyFeedback");
-  feedback.hidden = !message;
-  feedback.textContent = message;
-  feedback.className = `reply-feedback ${kind === "error" ? "is-error" : ""}`;
-  feedback.setAttribute("role", kind === "error" ? "alert" : "status");
-}
-
-function resetReplyVideoJob() {
-  if (!replyVideoJob) return;
-  replyVideoJob.controller.abort();
-  if (replyVideoJob.url) URL.revokeObjectURL(replyVideoJob.url);
-  replyVideoJob = null;
-  document.getElementById("replyForm").classList.remove("is-preparing-video");
-}
-
-function renderReplyFilePreview() {
-  const form = document.getElementById("replyForm");
-  const file = getReplyAttachment();
-  const preview = document.getElementById("replyFilePreview");
-  if (replyVideoJob && replyVideoJob.file !== file) resetReplyVideoJob();
-  if (replyImagePreview?.file !== file) {
-    if (replyImagePreview) URL.revokeObjectURL(replyImagePreview.url);
-    replyImagePreview = file?.type?.startsWith("image/") ? { file, url: URL.createObjectURL(file) } : null;
-  }
-  if (replyUploadCache?.file !== file) replyUploadCache = null;
-  const needsVideo = file && getActiveConversation()?.channel === "whatsapp" && getMediaFileType(file) === "video" && file.size > MEDIA_UPLOAD_LIMITS.video;
-  if (needsVideo && !replyVideoJob && file.size <= 100 * 1024 * 1024) {
-    const job = { file, controller: new AbortController(), status: "Preparando video…", prepared: null, error: "", url: "" };
-    replyVideoJob = job;
-    form.classList.add("is-preparing-video");
-    import("./video-tools.js?v=20261028-video-1").then(module => module.prepareWhatsAppVideo(file, {
-      signal: job.controller.signal,
-      onProgress: text => {
-        if (replyVideoJob !== job) return;
-        job.status = text;
-        const status = preview.querySelector(".video-preparation-status");
-        if (status) status.textContent = text;
-      },
-    })).then(prepared => {
-      if (replyVideoJob !== job) return;
-      job.prepared = prepared;
-      job.url = URL.createObjectURL(prepared);
-      job.status = `Video listo: ${formatBytes(file.size)} → ${formatBytes(prepared.size)}. El original se conserva.`;
-      form.classList.remove("is-preparing-video");
-      renderReplyFilePreview();
-    }).catch(error => {
-      if (replyVideoJob !== job || job.controller.signal.aborted) return;
-      job.error = error.message || "No se pudo preparar el video.";
-      job.status = job.error;
-      form.classList.remove("is-preparing-video");
-      renderReplyFilePreview();
-    });
-  }
-  preview.hidden = !file;
-  const job = replyVideoJob?.file === file ? replyVideoJob : null;
-  preview.innerHTML = file ? `${replyImagePreview ? `<img class="reply-image-preview" src="${replyImagePreview.url}" alt="Vista previa de la imagen para enviar" />` : ""}<div class="reply-file-details"><span>${escapeHtml(file.name)} <small>${formatBytes(file.size)}</small></span>${job ? `<span class="video-preparation-status ${job.error ? "is-error" : ""}" role="status">${escapeHtml(job.status)}</span>${job.prepared ? `<a class="prepared-video-download" href="${job.url}" download="${escapeHtml(job.prepared.name)}">Guardar copia preparada</a>` : ""}${job.error ? '<button class="secondary-button compact" type="button" data-retry-reply-video>Reintentar preparación</button>' : ""}` : ""}</div><button class="chat-icon-button" type="button" data-remove-reply-file aria-label="Quitar archivo">${crmIcon("close")}</button>` : "";
-  form.elements.text.style.height = "auto";
-  updateReplyActions(getActiveConversation());
-}
-
 function highlightThreadSearch(scrollToMatch = true) {
   const query = document.getElementById("threadSearch").value.trim().toLocaleLowerCase("es-MX");
   const bubbles = [...document.querySelectorAll("#messageThread .message-bubble")];
@@ -5854,10 +7422,20 @@ function renderConversationAvatar(conversation) {
   return `<span class="conversation-avatar ${channel}" aria-hidden="true">${crmIcon("user")}</span>`;
 }
 
+function normalizeInboxSearch(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
 function getConversationSearchText(conversation) {
   const attribution = getConversationAttribution(conversation);
-  return [
-    getConversationDisplayName(conversation),
+  return normalizeInboxSearch([
+    conversation.customName,
+    conversation.name,
+    conversation.whatsappContactName,
+    conversation.whatsappProfileName,
+    conversation.ad,
+    conversation.adset,
+    conversation.campaign,
     conversation.phone,
     conversation.contactId,
     conversation.lastMessage,
@@ -5866,16 +7444,16 @@ function getConversationSearchText(conversation) {
     conversationTags(conversation).map((tag) => tag.name).join(" "),
   ]
     .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+    .join(" "));
 }
 
 function getConversationRows() {
   const channelFilter = document.getElementById("crmChannelFilter")?.value || "all";
   const unreadFilter = document.getElementById("crmUnreadFilter")?.value || "all";
   const tagFilter = document.getElementById("crmTagFilter")?.value || "all";
-  const query = (document.getElementById("crmSearch")?.value || "").trim().toLowerCase();
+  const query = normalizeInboxSearch(document.getElementById("crmSearch")?.value);
   return [...(state.conversations || [])]
+    .filter((conversation) => !window.crmStages || window.crmStages.matches(conversation))
     .filter((conversation) => channelFilter === "all" || conversation.channel === channelFilter)
     .filter((conversation) => {
       const unreadCount = Math.max(0, Number(conversation.unread || 0));
@@ -5986,7 +7564,7 @@ function scheduleConversationSearch() {
   clearTimeout(crmSearchTimer);
   const requestVersion = ++crmSearchRequestVersion;
   const query = String(document.getElementById("crmSearch")?.value || "").trim();
-  if (query.length < 2) return;
+  if (query.length < 2 || window.crmStages?.ready) return;
   crmSearchTimer = window.setTimeout(async () => {
     try {
       const result = await api(`/api/conversations/search?query=${encodeURIComponent(query)}&limit=100`);
@@ -6017,13 +7595,12 @@ function renderCrm() {
   const threadWasNearBottom = thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 80;
 
   const conversations = getConversationRows();
-  if (!activeConversationId && conversations.length) activeConversationId = conversations[0].id;
-  if (activeConversationId && !conversations.some((item) => item.id === activeConversationId)) {
-    activeConversationId = conversations[0]?.id || "";
-  }
-
+  // Filtering changes the list, never the recipient of an open chat or its draft.
+  if (!activeConversationId && conversations.length && !window.crmStages?.filtered) activeConversationId = conversations[0].id;
+  const footer = window.crmStages?.render() || "";
   if (!conversations.length) {
-    list.innerHTML = `<div class="empty">Aquí aparecerán las conversaciones 1 a 1 nuevas que entreguen WhatsApp, Messenger e Instagram.</div>`;
+    const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
+    list.innerHTML = footer || `<div class="empty">${empty}</div>`;
   } else {
     list.innerHTML = conversations
       .map((conversation) => {
@@ -6032,20 +7609,25 @@ function renderCrm() {
         const due = conversationDueStatus(conversation);
         const unreadCount = Math.max(0, Number(conversation.unread || 0));
         return `
-          <button class="conversation-item ${conversation.id === activeConversationId ? "active" : ""} ${unreadCount ? "has-unread" : ""}" data-conversation-id="${escapeHtml(conversation.id)}" type="button" aria-current="${conversation.id === activeConversationId ? "true" : "false"}" ${attribution ? `title="${escapeHtml(attribution.ad || attribution.campaign || "Anuncio atribuido")}"` : ""}>
+          <div class="stage-row">
+          <button draggable="${Boolean(window.crmStages?.ready)}" class="conversation-item ${conversation.id === activeConversationId ? "active" : ""} ${unreadCount ? "has-unread" : ""}" data-conversation-id="${escapeHtml(conversation.id)}" type="button" aria-current="${conversation.id === activeConversationId ? "true" : "false"}" ${attribution ? `title="${escapeHtml(attribution.ad || attribution.campaign || "Anuncio atribuido")}"` : ""}>
             ${renderConversationAvatar(conversation)}
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
+              ${window.crmStages?.label(conversation) || ""}
               ${due || tags.length ? `<span class="tag-mini-row">${due ? `<span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span>` : ""}${tags.slice(0, 2).map(tag => `<span class="tag-mini" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`).join("")}</span>` : ""}
             </span>
-          </button>`;
+          </button>
+          ${window.crmStages?.button(conversation) || ""}
+          </div>`;
       })
-      .join("");
+      .join("") + footer;
   }
 
-  const active = conversations.find((conversation) => conversation.id === activeConversationId);
+  const active = getActiveConversation();
   if (!active) {
+    crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
     thread.innerHTML = `<div class="chat-welcome">${crmIcon("channel")}<h2>Tus conversaciones, en un solo lugar</h2><p>Selecciona un chat para ver los mensajes de WhatsApp, Messenger o Instagram.</p></div>`;
     crmContactInfoOpen = false;
@@ -6073,12 +7655,15 @@ function renderCrm() {
         ${renderConversationAvatar(active)}
         <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
       </button>
+      <div class="stage-current"></div>
       <div class="thread-header-actions">
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
       </div>`;
   }
+  const stage = header.querySelector(".stage-current");
+  if (stage) stage.innerHTML = window.crmStages?.button(active, true) || "";
   const contactContent = document.getElementById("crmContactContent");
   if (!contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
     contactContent.innerHTML = `
@@ -6156,8 +7741,8 @@ function renderCrm() {
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
       const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments, message.direction, message.deliveryError]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
-        ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${renderMessageAttachments(message.attachments, message)}
+        ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
         <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</time>${receipt}</div>
       </div>`;
@@ -6201,33 +7786,7 @@ function updateMessageThread(thread, html, conversationId) {
 }
 
 function updateReplyActions(conversation) {
-  const sendApiButton = document.getElementById("sendApiButton");
-  const openWhatsAppButton = document.getElementById("openWhatsAppDraft");
-  if (!sendApiButton || !openWhatsAppButton) return;
-
-  const isWhatsApp = conversation?.channel === "whatsapp";
-  const mediaStatus = document.getElementById("replyMediaStatus");
-  if (mediaStatus) mediaStatus.textContent = !conversation ? "Selecciona una conversación para enviar fotos o videos." : conversation?.channel === "instagram"
-    ? "Instagram: fotos hasta 8 MB; videos y audio hasta 25 MB."
-    : conversation?.channel === "messenger" ? "Messenger: fotos hasta 8 MB; videos y archivos hasta 25 MB."
-    : "WhatsApp: los videos grandes (hasta 100 MB) se preparan automáticamente. Fotos hasta 5 MB; audio hasta 16 MB; documentos hasta 100 MB.";
-  const canSendWhatsAppApi = Boolean(remoteConfig.whatsappSendApiConfigured);
-  openWhatsAppButton.disabled = !isWhatsApp;
-  openWhatsAppButton.textContent = isWhatsApp ? "Abrir WhatsApp" : "Solo WhatsApp";
-
-  if (isWhatsApp && !canSendWhatsAppApi) {
-    sendApiButton.disabled = true;
-    sendApiButton.textContent = "Envío no disponible";
-    sendApiButton.setAttribute("aria-label", "Envío no disponible");
-    sendApiButton.title = "Falta configurar WHATSAPP_SEND_ACCESS_TOKEN o WHATSAPP_COEX_ACCESS_TOKEN con permiso whatsapp_business_messaging.";
-    return;
-  }
-
-  const preparingVideo = conversation?.channel === "whatsapp" && replyVideoJob && !replyVideoJob.prepared;
-  sendApiButton.disabled = !conversation || Boolean(preparingVideo) || document.getElementById("replyForm").classList.contains("is-sending");
-  sendApiButton.textContent = "Enviar mensaje";
-  sendApiButton.setAttribute("aria-label", "Enviar mensaje");
-  sendApiButton.title = "";
+  chatComposer.select(conversation, Boolean(remoteConfig.whatsappSendApiConfigured));
 }
 
 function focusReplyComposer() {
@@ -6247,16 +7806,16 @@ function renderMessageAttachments(attachments = [], message = {}) {
           const label = getAttachmentLabel(attachment);
           const type = getAttachmentType(attachment);
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
-            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label);
+            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label, attachment);
           }
           if (attachment.url) {
-            return renderMediaPreview(attachment.url, type, label);
+            return renderMediaPreview(attachment.url, type, label, attachment);
           }
           if (attachment.id) {
             return `
               <div class="message-media-frame is-loading"
                 data-whatsapp-media-id="${escapeHtml(attachment.id)}"
-                data-media-type="${escapeHtml(type)}"
+                data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
               </div>
@@ -6299,9 +7858,9 @@ function normalizeMediaType(type) {
 
 function inferAttachmentTypeFromName(name, fallbackType = "document") {
   const value = String(name || "").trim().toLowerCase();
-  if (value.startsWith("image/") || /\.(jpe?g|png|gif|webp|heic|heif)([?#].*)?$/i.test(value)) return "image";
-  if (value.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp|3gpp)([?#].*)?$/i.test(value)) return "video";
-  if (value.startsWith("audio/") || /\.(mp3|ogg|oga|opus|wav|m4a|aac|amr)([?#].*)?$/i.test(value)) return "audio";
+  if (value.startsWith("image/") || /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|avif)([?#].*)?$/i.test(value)) return "image";
+  if (value.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp|3gpp|mkv|avi)([?#].*)?$/i.test(value)) return "video";
+  if (value.startsWith("audio/") || /\.(mp3|ogg|oga|opus|wav|m4a|aac|amr|flac|weba)([?#].*)?$/i.test(value)) return "audio";
   if (
     value.startsWith("application/") ||
     value.startsWith("text/") ||
@@ -6316,7 +7875,7 @@ function inferAttachmentTypeFromName(name, fallbackType = "document") {
 function getMediaFileType(file, fallbackType = "") {
   if (!file) return normalizeMediaType(fallbackType) || "document";
   return (
-    inferAttachmentTypeFromName(file.type, "") ||
+    (!/^application\/(octet-stream|ogg)(;|$)/i.test(file.type) && inferAttachmentTypeFromName(file.type, "")) ||
     inferAttachmentTypeFromName(file.name, "") ||
     normalizeMediaType(fallbackType) ||
     "document"
@@ -6336,6 +7895,8 @@ function getMediaTypeLabel(type) {
 }
 
 function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   const mb = bytes / 1024 / 1024;
   return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }
@@ -6412,35 +7973,9 @@ async function syncSocialInboxFromPanel() {
   }
 }
 
-function renderMediaPreview(url, type, label) {
+function renderMediaPreview(url, type, label, attachment) {
   if (!/^https?:\/\//i.test(url) && !url.startsWith("blob:") && !url.startsWith("/")) return `<span>Archivo sin dirección válida</span>`;
-  const safeUrl = escapeHtml(url);
-  const safeLabel = escapeHtml(label);
-  if (type === "image") {
-    return `
-      <a class="message-media-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" aria-label="Abrir ${safeLabel}">
-        <img class="message-media" src="${safeUrl}" alt="${safeLabel}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
-      </a>
-    `;
-  }
-  if (type === "video") {
-    return `
-      <div class="message-video-card">
-        <video class="message-media" src="${safeUrl}" controls playsinline preload="metadata" data-media-preview></video>
-        <a class="message-media-open" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">Abrir o descargar video</a>
-      </div>
-    `;
-  }
-  if (type === "audio") {
-    return `
-      <div class="message-audio-card">
-        <strong>${safeLabel}</strong>
-        <audio class="message-audio" src="${safeUrl}" controls preload="metadata"></audio>
-        <a class="message-audio-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">Abrir o descargar audio</a>
-      </div>
-    `;
-  }
-  return `<a class="message-file-link" href="${safeUrl}" target="_blank" rel="noreferrer noopener" download="${safeLabel}">${safeLabel}</a>`;
+  return threadMedia.preview(url, type, label, attachment);
 }
 
 async function hydrateMediaAttachments(root) {
@@ -6460,7 +7995,7 @@ async function hydrateMediaAttachments(root) {
         mediaObjectUrlCache.set(cacheKey, cached);
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
-        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label);
+        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label, { voice: frame.dataset.voice === "true" });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
@@ -6848,7 +8383,7 @@ function openWhatsAppDraft() {
     return;
   }
   const text = form.elements.text.value.trim();
-  const mediaFile = getReplyAttachment();
+  const mediaFile = chatComposer.hasFiles();
   if (!text && !mediaFile) {
     toast("Escribe un mensaje o selecciona un archivo");
     return;
@@ -6856,15 +8391,10 @@ function openWhatsAppDraft() {
   const phone = normalizePhone(conversation.phone);
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text || "")}`, "_blank", "noopener,noreferrer");
   if (mediaFile) {
-    toast("Se abrió WhatsApp. Adjunta el archivo manualmente en la ventana.");
+    toast("WhatsApp se abrió con el texto. Adjunta los archivos en esa ventana.");
     return;
   }
   toast("Se abrió WhatsApp con el texto listo");
-}
-
-function isWhatsAppPermissionError(error) {
-  const message = String(error?.message || "");
-  return message.includes("(#200)") || message.toLowerCase().includes("necessary permissions") || message.toLowerCase().includes("permiso");
 }
 
 function applyRemoteState(remoteState) {
@@ -7170,34 +8700,16 @@ document.getElementById("crmTagForm")?.addEventListener("submit", createCrmTag);
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
-document.querySelector("#replyForm input[name='mediaFile']")?.addEventListener("change", (event) => {
-  const form = document.getElementById("replyForm");
-  const file = event.currentTarget.files?.[0] || null;
-  if (!form) return;
-  replyAttachmentFile = file;
-  replyUploadCache = null;
-  setReplyFeedback();
-  if (file) form.elements.mediaType.value = getMediaFileType(file, form.elements.mediaType.value);
-  renderReplyFilePreview();
-  form.querySelector(".composer-attachments").open = false;
-});
-document.getElementById("replyForm").addEventListener("paste", event => {
-  const form = event.currentTarget;
-  if (!getActiveConversation() || form.classList.contains("is-sending")) return;
-  const clipboard = event.clipboardData;
-  const item = [...(clipboard?.items || [])].find(item => item.kind === "file" && item.type.startsWith("image/"));
-  const image = item?.getAsFile() || [...(clipboard?.files || [])].find(file => file.type.startsWith("image/"));
-  if (!image) return; // Preserve normal text paste and never fetch clipboard URLs.
-  event.preventDefault();
-  const mediaError = validateMediaUpload(image, "image", getActiveConversation().channel);
-  if (mediaError) { setReplyFeedback(mediaError, "error"); return; }
-  const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" })[image.type] || "png";
-  replyAttachmentFile = new File([image], `imagen-pegada-${Date.now()}.${extension}`, { type: image.type });
-  form.elements.mediaFile.value = "";
-  form.elements.mediaType.value = "image";
-  replyUploadCache = null;
-  setReplyFeedback("Imagen pegada. Revisa la vista previa y pulsa Enviar.");
-  renderReplyFilePreview();
+const chatComposer = createChatComposer({
+  api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
+  onAccepted(delta) {
+    applyRemoteState(delta);
+    if (getActiveView() === "crm") renderCrm();
+  },
+  onFinished() {
+    scheduleFreshSync(1200);
+    scheduleFreshSync(4500);
+  },
 });
 document.getElementById("statusFilter").addEventListener("change", renderPerformance);
 document.getElementById("syncAds").addEventListener("click", syncAdsFromMeta);
@@ -7373,22 +8885,12 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    chatComposer.leave();
+    threadMedia.leave();
     crmMobileThreadOpen = false; crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-crm-export]")) document.getElementById("exportJson").click();
   if (event.target.closest("[data-crm-logout]")) document.getElementById("logoutPanel").click();
-  const emoji = event.target.closest("[data-reply-emoji]");
-  if (emoji) {
-    const input = document.querySelector('#replyForm textarea');
-    input.setRangeText(emoji.dataset.replyEmoji, input.selectionStart, input.selectionEnd, "end");
-    document.querySelector('.composer-emojis').open = false;
-    input.focus({ preventScroll: true }); input.dispatchEvent(new Event("input"));
-  }
-  if (event.target.closest("[data-retry-reply-video]")) { resetReplyVideoJob(); renderReplyFilePreview(); }
-  if (event.target.closest("[data-remove-reply-file]")) {
-    replyAttachmentFile = null; replyUploadCache = null;
-    document.querySelector('#replyForm input[name="mediaFile"]').value = ""; setReplyFeedback(); renderReplyFilePreview();
-  }
   if (event.target.closest("[data-toggle-thread-search]")) {
     const bar = document.getElementById("threadSearchBar");
     bar.hidden = !bar.hidden; if (!bar.hidden) document.getElementById("threadSearch").focus();
@@ -7423,25 +8925,20 @@ crmMessageThread.addEventListener("scroll", () => {
   if (crmMessageThread.scrollTop + crmMessageThread.clientHeight >= crmMessageThread.scrollHeight - 80) crmMessageThread.dataset.followBottom = "true";
 }, { passive: true });
 
-document.querySelector('#replyForm textarea').addEventListener("input", event => {
-  event.target.style.height = "auto";
-  event.target.style.height = `${Math.min(event.target.scrollHeight, 120)}px`;
-});
-
 document.getElementById("syncSocialInbox")?.addEventListener("click", syncSocialInboxFromPanel);
 document.getElementById("messageThread").addEventListener("error", (event) => {
   const element = event.target;
   if (!element.matches?.("[data-media-preview]")) return;
-  const container = element.closest(".message-video-card, .message-media-link");
+  const container = element.closest(".message-video-card, .message-media-link, .message-audio-card");
   if (!container || container.querySelector(".media-error")) return;
   const note = document.createElement("span");
   note.className = "media-error";
-  note.textContent = "No se pudo cargar este archivo. Abre el enlace para ver el detalle del acceso.";
+  note.textContent = "No se pudo cargar este archivo. Intenta descargarlo.";
   container.append(note);
 }, true);
 document.getElementById("crmChannelFilter").addEventListener("change", async () => {
-  activeConversationId = "";
   renderCrm();
+  if (window.crmStages?.ready) return;
   const channel = document.getElementById("crmChannelFilter").value;
   try {
     const result = await api(`/api/conversations/search?channel=${encodeURIComponent(channel)}&limit=100`);
@@ -7449,16 +8946,9 @@ document.getElementById("crmChannelFilter").addEventListener("change", async () 
     renderCrm();
   } catch (error) { toast(error.message); }
 });
-document.getElementById("crmUnreadFilter").addEventListener("change", () => {
-  activeConversationId = "";
-  renderCrm();
-});
-document.getElementById("crmTagFilter").addEventListener("change", () => {
-  activeConversationId = "";
-  renderCrm();
-});
+document.getElementById("crmUnreadFilter").addEventListener("change", renderCrm);
+document.getElementById("crmTagFilter").addEventListener("change", renderCrm);
 document.getElementById("crmSearch").addEventListener("input", () => {
-  activeConversationId = "";
   renderCrm();
   scheduleConversationSearch();
 });
@@ -7495,110 +8985,6 @@ document.querySelectorAll("[data-range-preset]").forEach((button) => {
       toast(error.message);
     }
   });
-});
-
-document.getElementById("replyForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const conversation = (state.conversations || []).find((item) => item.id === activeConversationId);
-  const form = event.currentTarget;
-  if (form.classList.contains("is-sending")) return;
-  const sendApiButton = document.getElementById("sendApiButton");
-  const originalButtonText = sendApiButton?.textContent || "Enviar API Meta";
-  const text = form.elements.text.value.trim();
-  const originalMediaFile = getReplyAttachment();
-  const mediaFile = conversation?.channel === "whatsapp" && replyVideoJob?.file === originalMediaFile && replyVideoJob.prepared ? replyVideoJob.prepared : originalMediaFile;
-  const selectedMediaType = form.elements.mediaType.value;
-  const mediaType = mediaFile ? getMediaFileType(mediaFile, selectedMediaType) : normalizeMediaType(selectedMediaType);
-  if (!conversation || (!text && !mediaFile)) return;
-  if (mediaFile && conversation.channel === "whatsapp" && mediaType === "video" && mediaFile.size > MEDIA_UPLOAD_LIMITS.video && mediaFile.size <= 100 * 1024 * 1024) {
-    renderReplyFilePreview();
-    toast("El video se está preparando. Podrás enviarlo cuando termine.");
-    return;
-  }
-  const mediaError = validateMediaUpload(mediaFile, mediaType, conversation.channel);
-  if (mediaError) {
-    setReplyFeedback(mediaError, "error");
-    return;
-  }
-  if (conversation.channel === "whatsapp" && !remoteConfig.whatsappSendApiConfigured) {
-    setReplyFeedback("La conexión de WhatsApp no está lista para enviar. El archivo se conserva.", "error");
-    return;
-  }
-  try {
-    setReplyFeedback(mediaFile ? "Subiendo archivo…" : "Enviando mensaje…");
-    form.classList.add("is-sending");
-    if (sendApiButton) {
-      sendApiButton.disabled = true;
-      sendApiButton.textContent = mediaFile ? "Subiendo archivo..." : "Enviando...";
-    }
-    let uploadedMedia = replyUploadCache?.file === originalMediaFile && replyUploadCache.conversationId === conversation.id ? replyUploadCache.media : null;
-    if (mediaFile && !uploadedMedia) {
-      toast(`Subiendo ${mediaType === "document" ? "documento" : mediaType === "video" ? "video" : "archivo"}...`);
-      const uploadForm = new FormData();
-      uploadForm.append("file", mediaFile);
-      uploadForm.append("mediaType", mediaType);
-      uploadForm.append("channel", conversation.channel);
-      uploadForm.append("conversationId", conversation.id);
-      if (mediaFile.size > 2 * 1024 * 1024 && mediaFile.size <= 50 * 1024 * 1024) {
-        const { uploadInParts } = await import("./upload-tools.js?v=20261028-upload-1");
-        uploadedMedia = await uploadInParts(mediaFile, {
-          channel: conversation.channel, conversationId: conversation.id,
-          requestJson: (path, body) => api(path, { method: "POST", body: JSON.stringify(body) }),
-          requestForm: apiForm,
-          onProgress: status => { setReplyFeedback(status); if (sendApiButton) sendApiButton.textContent = status; },
-        });
-      } else uploadedMedia = await apiForm("/api/media/upload", uploadForm);
-      replyUploadCache = { file: originalMediaFile, conversationId: conversation.id, media: uploadedMedia };
-      if (sendApiButton) sendApiButton.textContent = "Enviando...";
-    }
-    setReplyFeedback("Enviando mensaje…");
-    const payload = {
-        channel: conversation.channel,
-        conversationId: conversation.id,
-        to: conversation.channel === "whatsapp" ? conversation.phone : conversation.contactId,
-        phone: conversation.phone,
-        contactId: conversation.contactId,
-        name: conversation.name,
-        customName: conversation.customName || "",
-        text,
-        mediaType: uploadedMedia?.type || mediaType,
-        mediaId: uploadedMedia?.mediaId || "",
-        mediaFilename: uploadedMedia?.filename || mediaFile?.name || "",
-        mediaMimeType: uploadedMedia?.mimeType || mediaFile?.type || "",
-        mediaStoragePath: uploadedMedia?.storagePath || "",
-      };
-    if (conversation.channel !== "whatsapp" && text && uploadedMedia) {
-      const textState = await api("/api/messages", { method: "POST", body: JSON.stringify({ ...payload, mediaType: "", mediaId: "", mediaFilename: "", mediaMimeType: "", mediaStoragePath: "" }) });
-      applyRemoteState(textState);
-      form.elements.text.value = "";
-      payload.text = "";
-      renderCrm();
-    }
-    const remoteState = await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
-    form.reset();
-    replyAttachmentFile = null; replyUploadCache = null;
-    renderReplyFilePreview();
-    setReplyFeedback("Mensaje aceptado por el canal.");
-    applyRemoteState(remoteState);
-    render();
-    scheduleFreshSync(1200);
-    scheduleFreshSync(4500);
-    toast(mediaFile ? "Mensaje con archivo enviado" : "Mensaje enviado");
-  } catch (error) {
-    console.error(error);
-    if (conversation.channel === "whatsapp" && isWhatsAppPermissionError(error)) {
-      setReplyFeedback("No se envió: Meta no autorizó el envío desde la cuenta de WhatsApp de Bormex. Tu mensaje y archivo se conservan para reintentar cuando se corrija la conexión.", "error");
-      return;
-    }
-    setReplyFeedback(`No se envió: ${error.message}. Tu mensaje y archivo se conservan.`, "error");
-  } finally {
-    form.classList.remove("is-sending");
-    if (sendApiButton) {
-      sendApiButton.disabled = false;
-      sendApiButton.textContent = originalButtonText;
-      updateReplyActions(conversation);
-    }
-  }
 });
 
 document.getElementById("rulesForm").addEventListener("submit", async (event) => {

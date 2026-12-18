@@ -5,4 +5,4 @@ https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v12.15/packages
 https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/build
 https://github.com/ffmpegwasm/ffmpeg.wasm/blob/main/LICENSE
 FFmpeg source and license: https://ffmpeg.org/legal.html
-These assets run only when preparing a video. No video content is sent to FFmpeg or a third-party conversion service.
+These assets run only when preparing media. No content is sent to FFmpeg or a third-party conversion service.

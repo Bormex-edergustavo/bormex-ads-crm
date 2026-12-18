@@ -13,7 +13,37 @@ Dashboard para registrar ventas de WhatsApp y atribuirlas a anuncios por numero 
 - La sincronizacion de Meta Ads corre cada 15 minutos con `pg_cron` en Supabase.
 - Las ventas, leads, mensajes, anuncios y gasto se guardan en tablas `bormex_*` dentro de Supabase.
 
-## Desarrollo local
+## Estatus y adjuntos en la bandeja
+
+La barra superior filtra clientes por estatus y canal. Arrastra un chat a una
+etapa o usa el selector de la lista o del encabezado. El botón **Editar** permite
+cambiar nombres, colores y orden, agregar estatus o retirarlos. Los cambios son
+compartidos por el equipo. Retirar un estatus deja sus chats en **Sin asignar**.
+Los chats existentes se conservan sin clasificar. Los que se crean después de
+habilitar la barra usan el estatus inicial con ID `new` mientras exista.
+
+Las migraciones `crm_inbox_stages` y `crm_stage_search_contacts` deben estar
+aplicadas antes de actualizar la función `bormex-crm`. La configuración y las
+asignaciones se guardan aparte del historial, las etiquetas y las ventas.
+`tests/sql/inbox-stages.sql` verifica el modelo inicial dentro de una transacción
+que se revierte. Para probar una instalación ya personalizada usa una base de
+prueba con las seis etapas iniciales.
+
+Usa **+**, pega o arrastra archivos al chat. La vista previa admite comentarios
+por archivo, quitar o agregar elementos y escuchar notas de voz. Al pulsar
+**Enviar**, los archivos se mandan en orden al mismo contacto. Los comentarios de
+audio salen en un mensaje aparte. Una respuesta incierta detiene la cola para
+revisar el historial. Los borradores se conservan por chat en la pestaña actual
+hasta que se recargue la página o se cierre la sesión.
+
+La conexión oficial de WhatsApp admite imágenes de hasta 5 MiB, audio y video
+de hasta 16 MiB y documentos compatibles de hasta 100 MiB. El navegador prepara
+copias si hace falta. Para video incompatible dentro del límite se solicita
+confirmación antes de convertir. Si WhatsApp no admite un documento de hasta
+50 MiB, el usuario puede elegir **Usar enlace de 7 días** antes de enviar.
+Quien reciba o copie el enlace puede descargar el archivo hasta su vencimiento.
+El archivo archivado en el CRM sigue siendo privado. No se crea el enlace al
+seleccionar un archivo ni durante su preparación.
 
 ## Bandeja con distribución de WhatsApp Web (28-oct-2026)
 

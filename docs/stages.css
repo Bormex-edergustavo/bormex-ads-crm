@@ -1,0 +1,144 @@
+/* Keep the composer anchored as the stage bar appears and on narrow screens. */
+#crmView.active { display: flex; flex-direction: column; gap: 0; }
+#crmView .crm-shell { flex: 1 1 0; min-width: 0; position: relative; }
+#stageBar {
+  display: flex; align-items: center; gap: 6px; padding: 7px 12px; min-width: 0;
+  background: #fff; border-bottom: 1px solid #e9edef; color: #36454d;
+}
+#stageBar button, #stageDialog button, #crmView [data-stage-move], #crmView [data-stage-more] {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: 24px; background: transparent; box-shadow: none;
+  min-height: 36px; padding: 0 10px; color: inherit; font-size: 13px; line-height: 1.2;
+  transition: background .13s;
+}
+#stageBar button:focus-visible, #stageDialog button:focus-visible, #crmView [data-stage-move]:focus-visible, #crmView [data-stage-more]:focus-visible {
+  outline: 2px solid #008069; outline-offset: -2px;
+}
+#stageBar svg, #stageDialog svg, #crmView [data-stage-move] svg {
+  width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+#stageBar button:hover, #stageDialog button:not(:disabled):hover { background: #f0f2f5; }
+#stageBar .stage-scroll { flex: 1; min-width: 0; position: relative; }
+#stageFilters {
+  display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
+  scroll-padding: 32px; overscroll-behavior-x: contain;
+}
+#stageFilters::-webkit-scrollbar { display: none; }
+#stageFilters button { flex: 0 0 auto; white-space: nowrap; }
+#stageFilters button span, #crmView [data-stage-move] span {
+  max-width: min(220px, 36vw); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+#stageFilters small {
+  font-size: 11px; font-weight: 500; color: #52626b; background: #f0f2f5;
+  border-radius: 12px; min-width: 19px; padding: 3px 5px; font-variant-numeric: tabular-nums;
+}
+#stageFilters button[aria-pressed="true"] { background: #dcf8e7; color: #006453; font-weight: 600; }
+#stageFilters button[aria-pressed="true"] small { color: #006453; background: #c6eed8; }
+#stageBar button[data-stage-scroll] {
+  position: absolute; top: 0; padding: 0; width: 28px; height: 100%; border-radius: 0;
+  background: #fff; color: #54656f; box-shadow: -5px 0 10px #ffffffec;
+}
+#stageBar button[data-stage-scroll="-1"] { left: 0; box-shadow: 5px 0 10px #ffffffec; }
+#stageBar button[data-stage-scroll="1"] { right: 0; }
+#stageBar button[data-stage-edit] { flex: 0 0 auto; color: #007363; font-weight: 500; }
+#stageBar button[data-stage-retry] { color: #973024; }
+#stageBar.is-dragging [data-stage-filter]:not([data-stage-filter="*"]) { background: #edfaf5; }
+#stageBar.is-dragging #stageFilters .is-over { outline: 2px dashed #008069; outline-offset: -2px; background: #d0f5dd; }
+#crmView .stage-dot {
+  display: inline-block; flex: none; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--stage-color); box-shadow: inset 0 0 0 1px #10253114;
+}
+#crmView .stage-row { position: relative; }
+#crmView .stage-row .conversation-avatar { pointer-events: none; }
+#crmView .stage-row [data-stage-move] {
+  position: absolute; top: 38px; left: 35px; min-height: 31px; padding: 0; width: 37px; gap: 0;
+  background: transparent; color: #566770;
+}
+#crmView .stage-row [data-stage-move]::before {
+  content: ""; position: absolute; inset: 5px 4px; border-radius: 18px;
+  background: white; box-shadow: 0 1px 4px #0b141a22, 0 0 0 1px #e9edef;
+}
+#crmView .stage-row [data-stage-move]:hover::before { box-shadow: 0 0 0 1px #008069; }
+#crmView .stage-row [data-stage-move] > * { position: relative; }
+#crmView .stage-row [data-stage-move] svg { width: 12px; height: 12px; stroke-width: 2.5; }
+#crmView .stage-label {
+  display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%;
+  font-size: 11px; color: #54656f; line-height: 1.2; border-radius: 8px;
+}
+#crmView .stage-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .stage-label .stage-dot { width: 7px; height: 7px; }
+#crmView .stage-current:empty { display: none; }
+#crmView .stage-current [data-stage-move] { background: #fff; min-height: 33px; color: #36454d; }
+#crmView .stage-current [data-stage-move] span { max-width: min(14vw, 180px); }
+#crmView .stage-current [data-stage-move] svg { width: 15px; height: 15px; }
+#crmView .stage-current [data-stage-move]:hover { box-shadow: 0 0 0 1px #a8beb4; }
+#crmView .stage-loading, #crmView [data-stage-more] {
+  display: block; margin: 14px auto; padding: 10px 16px; color: #006b58; font-size: 13px; text-align: center;
+}
+#crmView [data-stage-more] { background: #e3f7ec; }
+
+#stageDialog {
+  width: min(485px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 28px);
+  border: 0; border-radius: 18px; color: #111b21; background: white; padding: 0;
+  box-shadow: 0 12px 42px #0b141a38; overscroll-behavior: contain;
+}
+#stageDialog:has(.stage-choices) { width: min(380px, calc(100vw - 20px)); }
+#stageDialog::backdrop { background: #0b141a67; }
+#stageDialog fieldset { margin: 0; padding: 14px 18px; border: 0; min-width: 0; }
+#stageDialog header, #stageDialog footer, #stageDialog .stage-tools { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+#stageDialog h2 { color: #111b21; font-size: 19px; font-weight: 600; letter-spacing: -.2px; margin: 0; }
+#stageDialog p { margin: 0; font-size: 13px; line-height: 1.45; color: #54656f; overflow-wrap: anywhere; }
+#stageDialog .stage-subtitle { margin: 0 0 12px; }
+#stageDialog .stage-choices, #stageDialog .stage-fields { max-height: min(396px, 48dvh); overflow: auto; scrollbar-width: thin; }
+#stageDialog .stage-choices button {
+  display: flex; justify-content: flex-start; text-align: left; width: 100%; gap: 12px; min-height: 43px;
+  font-size: 14px; padding: 9px 12px; border-radius: 10px; overflow-wrap: anywhere;
+}
+#stageDialog .stage-choices [aria-pressed="true"] { background: #e3f7ec; color: #006b58; opacity: 1; cursor: default; }
+#stageDialog .stage-choices button svg { margin-left: auto; }
+#stageDialog [data-stage-index] { display: grid; grid-template-columns: 34px minmax(0,1fr) repeat(3, 34px); align-items: center; gap: 4px; padding: 4px 0; }
+#stageDialog [data-stage-index] button, #stageDialog header button { width: 34px; min-height: 34px; padding: 0; color: #54656f; }
+#stageDialog [data-stage-index] button:disabled { opacity: .26; }
+#stageDialog [data-stage-action="remove"]:hover { color: #b42334; background: #ffeef0; }
+#stageDialog input { width: 100%; min-width: 0; height: 39px; min-height: 0; background: #f5f6f6; border: 0; border-radius: 9px; box-shadow: none; }
+#stageDialog input[type="text"] { padding: 0 10px; font-size: 14px; color: #111b21; font-weight: 400; }
+#stageDialog input[type="color"] { cursor: pointer; background: none; padding: 6px; }
+#stageDialog input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px 0; }
+#stageDialog input[type="color"]::-webkit-color-swatch { border-radius: 50%; border: 1px solid #0b141a1a; }
+#stageDialog input[type="color"]::-moz-color-swatch { border-radius: 50%; border: 1px solid #0b141a1a; }
+#stageDialog .stage-tools { flex-wrap: wrap; gap: 0; margin: 6px 0; }
+#stageDialog .stage-tools button, #stageDialog footer button { color: #007363; font-weight: 500; }
+#stageDialog .stage-note { padding: 9px 12px; border-radius: 9px; background: #f5f6f6; font-size: 12px; }
+#stageDialog .stage-note.is-warning { color: #844709; background: #fff4dd; }
+#stageDialog footer { justify-content: flex-end; margin-top: 12px; border-top: 1px solid #e9edef; padding-top: 12px; }
+#stageDialog button[type="submit"] { background: #008069; color: #fff; padding-inline: 18px; }
+#stageDialog button[type="submit"]:hover { background: #006b58; }
+#stageDialog [role="alert"]:not(:empty) { color: #a52232; margin-top: 8px; }
+
+@media (max-width: 1360px) {
+  #stageBar { padding-inline: 6px; gap: 2px; }
+  #stageFilters button { padding-inline: 8px; gap: 4px; font-size: 12px; }
+}
+@media (max-width: 1220px) {
+  #stageBar [data-stage-edit] span { display: none; }
+}
+@media (max-width: 1020px) {
+  #crmView .stage-current [data-stage-move] span { display: none; }
+  #crmView .stage-current [data-stage-move] { gap: 1px; padding: 0 5px; }
+}
+@media (max-width: 760px) {
+  #stageBar { padding-block: 4px; }
+  #stageFilters button { font-size: 13px; }
+  #stageBar button[data-stage-edit] { width: 34px; }
+  #stageDialog fieldset { padding: 12px; }
+  #stageDialog [data-stage-index] { gap: 1px; }
+  #stageDialog input[type="text"] { font-size: 16px; }
+  #crmView .stage-current [data-stage-move] { background: none; }
+  #crmView .stage-current [data-stage-move] svg { width: 12px; }
+}
+@media (max-width: 375px) {
+  #crmView .thread-contact-button .conversation-avatar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stageBar button, #stageDialog button, #crmView [data-stage-move] { transition: none; }
+}

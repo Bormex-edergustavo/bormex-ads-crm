@@ -1,0 +1,183 @@
+// Keep the controls with their message node. CRM refreshes reconcile the thread by ID.
+const threadMedia = (() => {
+  const thread = document.getElementById("messageThread");
+  const gallery = document.getElementById("mediaGallery");
+  const viewport = gallery.querySelector(".gallery-viewport");
+  const caption = gallery.querySelector("strong");
+  const download = gallery.querySelector("[data-save-file]");
+  const zoom = gallery.querySelector("[data-zoom]");
+  let files = [], selected = 0;
+  const icon = path => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="21" height="21" aria-hidden="true">${path}</svg>`;
+  const saveIcon = icon('<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>');
+  const enlarge = icon('<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>');
+  const play = icon('<path fill="currentColor" d="M6 4v16l13-8z"/>');
+  const pause = icon('<path stroke-width="4" d="M8 5v14m8-14v14"/>');
+
+  function preview(url, type, label, attachment = {}) {
+    const src = escapeHtml(url), name = escapeHtml(label);
+    const link = `href="${src}" target="_blank" rel="noreferrer noopener" download="${name}" data-save-file`;
+    const save = `<a class="thread-save" ${link} title="Descargar" aria-label="Descargar ${name}">${saveIcon}</a>`;
+    if (type === "image") return `<a class="message-media-link" href="${src}" target="_blank" rel="noreferrer noopener" aria-label="Abrir ${name}">
+      <img class="message-media" src="${src}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
+    </a>`;
+    if (type === "video") return `<div class="message-video-card">
+      <video class="message-media" src="${src}" controls playsinline preload="metadata" aria-label="${name}" data-media-preview></video>
+      <div class="video-actions"><button type="button" data-expand-video aria-label="Ampliar video" title="Ampliar video">${enlarge}</button>${save}</div>
+    </div>`;
+    if (type === "audio") return `<div class="message-audio-card">
+      <audio class="message-audio" src="${src}" preload="metadata" hidden data-media-preview></audio>
+      <button type="button" data-play-audio aria-label="Reproducir audio">${play}</button>
+      <div class="voice-details">
+        <input type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Posición del audio" />
+        <div><time>0:00</time><span>${attachment.voice ? "Nota de voz" : name}</span></div>
+      </div>
+      <button type="button" data-rate aria-label="Cambiar velocidad de reproducción" title="Cambiar velocidad">1×</button>
+      ${save}
+    </div>`;
+    const ext = label.match(/\.([a-z0-9]{1,6})$/i)?.[1]?.toUpperCase() || "DOC";
+    const detail = [attachment.size && formatBytes(attachment.size), attachment.shareLink && "Enlace de 7 días"].filter(Boolean).join(" · ");
+    return `<a class="message-file-link" ${link} aria-label="Descargar ${name}">
+      <b class="file-extension" data-extension="${ext}">${ext}</b>
+      <div>${name}${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</div>${saveIcon}
+    </a>`;
+  }
+
+  function timeLabel(seconds) {
+    const n = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
+    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  }
+
+  function updateAudio({ target: audio }) {
+    if (!audio.matches(".message-audio")) return;
+    const card = audio.closest(".message-audio-card");
+    const button = card.querySelector("[data-play-audio]");
+    const playing = !audio.paused && !audio.ended;
+    if (playing !== button.classList.contains("playing")) {
+      button.classList.toggle("playing", playing);
+      button.setAttribute("aria-label", playing ? "Pausar audio" : "Reproducir audio");
+      button.innerHTML = playing ? pause : play;
+    }
+    const input = card.querySelector("input");
+    input.disabled = !Number.isFinite(audio.duration) || !audio.duration;
+    input.value = !input.disabled && !audio.ended ? Math.round(1000 * audio.currentTime / audio.duration) : 0;
+    const elapsed = timeLabel(audio.currentTime);
+    input.setAttribute("aria-valuetext", elapsed + " de " + timeLabel(audio.duration));
+    card.querySelector("time").textContent = playing || (audio.currentTime && !audio.ended) ? elapsed : timeLabel(audio.duration);
+  }
+
+  for (const event of ["timeupdate","durationchange","play","pause","ended"]) thread.addEventListener(event, updateAudio, true);
+  thread.addEventListener("input", ({ target }) => {
+    if (!target.matches(".message-audio-card input")) return;
+    const audio = target.closest(".message-audio-card").querySelector("audio");
+    if (Number.isFinite(audio.duration)) audio.currentTime = audio.duration * Number(target.value) / 1000;
+  });
+  thread.addEventListener("play", event => {
+    for (const other of thread.querySelectorAll("audio,video")) if (other !== event.target && !other.paused) other.pause();
+  }, true);
+
+  async function saveFile(anchor) {
+    if (anchor.getAttribute("aria-busy") === "true") return;
+    anchor.setAttribute("aria-busy", "true");
+    const url = anchor.href, filename = anchor.download;
+    try {
+      const response = await fetch(url, { referrerPolicy: "no-referrer" });
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      const extension = blob.type.split(";")[0].split("/")[1];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "") ? filename : filename + "." + extension;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch {
+      if (gallery.open) gallery.querySelector("[role=status]").textContent = "No se pudo descargar este archivo.";
+      else toast("No se pudo descargar el archivo. Comprueba la conexión y el acceso.");
+    } finally { anchor.removeAttribute("aria-busy"); }
+  }
+
+  function display(index) {
+    if (!files[index]) return;
+    selected = index;
+    const source = files[index];
+    const isVideo = source.tagName === "VIDEO";
+    const title = source.alt || source.getAttribute("aria-label") || (isVideo ? "Video" : "Foto");
+    caption.textContent = title;
+    gallery.querySelector("small").textContent = (index + 1) + " de " + files.length;
+    gallery.querySelector("[role=status]").textContent = "";
+    gallery.querySelector('[data-shift="-1"]').hidden = index === 0;
+    gallery.querySelector('[data-shift="1"]').hidden = index + 1 === files.length;
+    download.href = source.src;
+    download.download = title;
+    zoom.hidden = isVideo;
+    zoom.setAttribute("aria-pressed", "false");
+    viewport.classList.remove("zoomed");
+    viewport.querySelector("video")?.pause();
+    const media = source.cloneNode(false);
+    media.removeAttribute("loading");
+    media.removeAttribute("class");
+    media.removeAttribute("data-media-preview");
+    media.addEventListener("error", () => {
+      if (media.parentElement === viewport) gallery.querySelector("[role=status]").textContent = "No se pudo abrir el archivo.";
+    });
+    if (isVideo) {
+      source.pause();
+      media.currentTime = source.currentTime;
+    }
+    viewport.replaceChildren(media);
+    viewport.scrollTo(0, 0);
+  }
+
+  thread.addEventListener("click", event => {
+    const anchor = event.target.closest("[data-save-file]");
+    if (anchor) { event.preventDefault(); saveFile(anchor); return; }
+    const card = event.target.closest(".message-audio-card");
+    if (card) {
+      const audio = card.querySelector("audio");
+      if (event.target.closest("[data-play-audio]")) {
+        if (!audio.paused) audio.pause();
+        else audio.play().catch(() => toast("No se pudo reproducir el audio. Puedes intentar descargarlo."));
+      }
+      const rate = event.target.closest("[data-rate]");
+      if (rate) {
+        audio.playbackRate = audio.playbackRate >= 2 ? 1 : audio.playbackRate + .5;
+        rate.textContent = audio.playbackRate + "×";
+      }
+      return;
+    }
+    const source = event.target.closest(".message-media-link")?.querySelector("img")
+      || event.target.closest("[data-expand-video]")?.closest(".message-video-card").querySelector("video");
+    if (!source || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    files = [...thread.querySelectorAll("img[data-media-preview],video[data-media-preview]")];
+    gallery.showModal();
+    display(files.indexOf(source));
+  });
+  gallery.addEventListener("click", event => {
+    if (event.target.closest("[data-close-gallery]") || event.target === viewport) return gallery.close();
+    if (event.target.closest("[data-save-file]")) { event.preventDefault(); saveFile(download); return; }
+    const shift = event.target.closest("[data-shift]");
+    if (shift) return display(selected + Number(shift.dataset.shift));
+    if (event.target.closest("[data-zoom],.gallery-viewport img")) {
+      const larger = viewport.classList.toggle("zoomed");
+      zoom.setAttribute("aria-pressed", String(larger));
+      viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth)/2, (viewport.scrollHeight - viewport.clientHeight)/2);
+    }
+  });
+  gallery.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.target.tagName === "VIDEO" || viewport.classList.contains("zoomed")) return;
+    if (event.key === "ArrowLeft") display(selected - 1);
+    if (event.key === "ArrowRight") display(selected + 1);
+  });
+  gallery.addEventListener("close", () => {
+    viewport.querySelector("video")?.pause();
+    viewport.replaceChildren();
+    download.removeAttribute("href");
+    files = [];
+  });
+  function leave() {
+    if (gallery.open) gallery.close();
+    for (const item of thread.querySelectorAll("audio,video")) if (!item.paused) item.pause();
+  }
+  return { preview, leave };
+})();

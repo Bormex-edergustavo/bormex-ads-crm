@@ -575,6 +575,80 @@ await test('FAQ media: global pause, human pause and uncertain send stop remaini
   }
 });
 
+await test("The stage board and history stay behind CRM authentication", async()=>{
+  const h = harness();
+  for(const [path,verb] of [["/api/stages","GET"],["/api/stages","POST"],["/api/stages/chats","GET"]]){
+    assert.equal((await h.request(path,verb,undefined,false)).status,401);
+    assert(h.c.isPathAllowed(path,verb,"sales"));
+    assert(!h.c.isPathAllowed(path,verb,"guest"));
+  }
+  const stage = {id:"new",name:"  Revisión   de   pedido  ",color:"#123aBc"};
+  const params = h.c.stageChange({revision:3,stages:[stage]});
+  assert.equal(params.p_stages[0].name,"Revisión de pedido");
+  for(const stages of [[stage,{...stage,id:"dup",name:"Revision DE pedido"}],[{...stage,id:"__proto__"}],
+      [{...stage,name:"Todos"}],[{...stage,color:"red;display:none"}],new Array(31).fill(stage)]){
+    assert.equal((await h.request("/api/stages","POST",{revision:2,stages})).status,400);
+  }
+  const args = h.c.stageChange({revision:1,conversationId:"whatsapp_contact",stageId:"",previousStageId:"order"});
+  assert.equal(args.p_previous,"order");
+  assert.equal(args.p_target,"");
+  assert.equal(args.p_stages,null);
+  assert.equal(h.calls.length,0);
+});
+await test("Voice notes use Ogg Opus with voice:true, audio attachments remain regular audio", async()=>{
+  for(const voice of [true,false]){
+    const h=harness();
+    const media = await (await h.upload("whatsapp","audio/ogg; codecs=opus","voz.ogg")).json();
+    const r=await h.request("/api/messages","POST",{channel:"whatsapp",conversationId:"whatsapp_contact",to:"521234567890",
+      voice,mediaStoragePath:media.storagePath,mediaId:media.mediaId});
+    assert.equal(r.status,200,await r.clone().text());
+    const payload=JSON.parse(h.calls.find(x=>x.url.endsWith("/messages")).options.body);
+    assert.equal(payload.type,"audio");assert.equal(payload.audio.id,media.mediaId);
+    assert.equal(payload.audio.voice,voice?true:undefined);assert(!("caption" in payload.audio));
+    assert.equal(Boolean((await r.json()).messages[0].attachments[0].voice),voice);
+    assert.equal(h.c.extractMessageAttachments({audio:{id:"1",voice:true}})[0].voice,true);
+  }
+  const h=harness();
+  const payload={channel:"whatsapp",conversationId:"whatsapp_contact",to:"521234567890",mediaId:"1",mediaMimeType:"audio/mp4"};
+  for(const extra of [{voice:true},{text:"No perder este texto"},{mediaMimeType:"image/png",text:"x".repeat(1025)}]){
+    assert.equal((await h.request("/api/messages","POST",{...payload,...extra})).status,400);
+  }
+  assert.equal(h.calls.length,0);
+});
+await test("Sending an unlisted document by link requires two explicit choices and a matching chat", async()=>{
+  const h=harness();
+  const form=new FormData();
+  const base={conversationId:"whatsapp_contact",channel:"whatsapp"};
+  form.set("file",new File(["abc"],"prueba.emb",{type:"application/octet-stream"}));
+  form.set("conversationId",base.conversationId);form.set("channel",base.channel);form.set("shareLink","true");
+  const upload=await (await h.request("/api/media/upload","POST",form)).json();
+  assert(upload.storagePath);assert(!upload.mediaId);
+  assert(!h.calls.some(x=>x.url.includes("graph.facebook.com")||x.url.includes("/object/sign/")));
+  const message={...base,mediaStoragePath:upload.storagePath,to:"521234567890",text:"Mi pedido",shareLink:true};
+  for(const extra of [{shareLink:false},{to:"521100000000"},{conversationId:"whatsapp_other"},{mediaId:"another-id"}]){
+    assert.equal((await h.request("/api/messages","POST",{...message,...extra})).status,400);
+  }
+  assert(!h.calls.some(x=>x.url.includes("graph.facebook.com")||x.url.includes("/object/sign/")));
+  const sent=await h.request("/api/messages","POST",message);
+  assert.equal(sent.status,200,await sent.clone().text());
+  const meta=h.calls.filter(x=>x.url.includes("graph.facebook.com"));
+  assert.equal(meta.length,1);
+  const graph=JSON.parse(meta[0].options.body);assert.equal(graph.type,"text");assert.equal(graph.text.preview_url,false);
+  assert.match(graph.text.body,/Mi pedido\nprueba.emb.+7 días\nhttps:.+download=prueba.emb/);
+  assert.equal(JSON.parse(h.calls.find(x=>x.url.includes("/object/sign/")).options.body).expiresIn,604800);
+  const result=await sent.json();assert(!JSON.stringify(result).includes("token=temporary"));
+  assert.equal(result.messages[0].attachments[0].shareLink,true);
+});
+await test("An archive error after Meta acceptance preserves the receipt and prevents a retry",async()=>{
+  const h=harness();
+  const original=h.c.upsertItems;
+  h.c.upsertItems=async (collection,...args)=>{if(collection==="messages")throw Error("test write failure");return original(collection,...args);};
+  const r=await h.request("/api/messages","POST",{channel:"whatsapp",conversationId:"whatsapp_contact",to:"521234567890",text:"comprobar"});
+  assert.equal(r.status,200);
+  const result=await r.json();assert(result.messages[0].id);assert.match(result.historyError,/No lo reenvíes/);
+  assert.equal(h.calls.filter(c=>c.url.endsWith("/messages")).length,1);
+});
+
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');
 if(checks.some(c=>!c.pass))process.exitCode=1;
 

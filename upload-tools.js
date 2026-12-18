@@ -1,7 +1,7 @@
 // Small requests prevent a slow connection from timing out the whole video.
-export async function uploadInParts(file, { channel, conversationId, requestJson, requestForm, onProgress = () => {} }) {
+export async function uploadInParts(file, { channel, conversationId, shareLink = false, requestJson, requestForm, onProgress = () => {} }) {
   const session = await requestJson('/api/media/upload/session', {
-    channel, conversationId, filename: file.name, mimeType: file.type, size: file.size,
+    channel, conversationId, ...(shareLink ? {shareLink: true} : {}), filename: file.name, mimeType: file.type, size: file.size,
   });
   const retry = async action => {
     for (let attempt = 0; ; attempt += 1) {

@@ -2055,13 +2055,7 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .reply-box.is-sending #sendApiButton::after { width: 18px; height: 18px; border: 2px solid #ffffff70; border-top-color: white; border-radius: 50%; background: transparent; mask: none; animation: crm-spin .8s linear infinite; }
 @keyframes crm-spin { to { transform: rotate(360deg); } }
 #crmView .reply-box .chat-popover-content { top: auto; bottom: calc(100% + 14px); right: auto; left: 0; width: 270px; }
-#crmView .composer-attachments label { display: grid; gap: 8px; margin: 8px 16px; font-size: 13px; color: #54656f; }
-#crmView .composer-attachments select { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid #e9edef; border-radius: 8px; background: #f5f6f6; box-shadow: none; font-size: 14px; }
-#crmView .attachment-picker { position: relative; border-radius: 8px; padding: 12px; background: #e7fce3; color: #008069 !important; font-weight: 500; cursor: pointer; overflow: hidden; }
-#crmView .attachment-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 #crmView .reply-media-status { padding: 8px 16px; margin: 0; line-height: 1.5; color: #667781; font-size: 12px; }
-#crmView .reply-file-preview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; padding: 6px 12px; border: 1px solid #d7e3da; border-radius: 10px; color: #111b21; background: #e5f5df; font-size: 13px; overflow-wrap: anywhere; }
-#crmView .reply-file-preview small { margin-left: 8px; color: #667781; font-size: 11px; }
 #crmView .reply-box .emoji-picker { display: grid; grid-template-columns: repeat(4, 1fr); width: 230px; padding: 10px; }
 #crmView .emoji-picker > button { padding: 9px; border-radius: 7px; text-align: center; font-size: 24px; line-height: 1; }
 #crmView .crm-contact-panel { display: block; min-width: 0; height: 100%; overflow: auto; background: #f0f2f5; border-left: 1px solid #d9dfe3; scrollbar-width: thin; }
@@ -2132,13 +2126,7 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .thread-contact-button .conversation-avatar > svg { width: 25px; height: 25px; }
 #crmView .contact-profile .conversation-avatar > svg { width: 58px; height: 58px; }
 
-#crmView .reply-file-details { min-width: 0; display: grid; gap: 5px; }
-#crmView .video-preparation-status { font-size: 12px; color: #008069; line-height: 1.4; }
-#crmView .video-preparation-status.is-error { color: #b45309; }
-#crmView .prepared-video-download { width: fit-content; font-size: 12px; color: #008069; text-decoration: underline; }
-#crmView .is-preparing-video #sendApiButton::after { width: 18px; height: 18px; border: 2px solid #ffffff70; border-top-color: white; border-radius: 50%; background: transparent; mask: none; animation: crm-spin .8s linear infinite; }
 
-#crmView .reply-image-preview { max-width: 180px; max-height: 140px; width: auto; height: auto; object-fit: contain; border-radius: 8px; flex-shrink: 0; background: white; }
 #crmView .reply-feedback { font-size: 13px; color: #54656f; padding: 8px 12px; background: #fff; border-radius: 8px; overflow-wrap: anywhere; }
 #crmView .reply-feedback.is-error { color: #8b1d28; background: #fff0f1; border: 1px solid #ecc5cb; }
 
@@ -2448,4 +2436,135 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 @media (max-width: 1080px) {
   body[data-role="guest"] .sidebar { min-width: 0; }
   body[data-role="guest"] .nav-item, body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: auto; }
+}
+
+/* Composer and local attachment review, over the conversation only. */
+#crmView .crm-thread-panel { position: relative; grid-template-columns: minmax(0, 1fr); }
+#crmView .crm-thread-panel.is-dropping::after { content: "Suelta aquí para adjuntar"; display: grid; place-items: center; position: absolute; inset: 8px; border-radius: 18px; border: 2px dashed #008069; color: #00634e; background: #edfff8ef; font-size: 18px; font-weight: 600; pointer-events: none; z-index: 9; }
+#crmView .composer-attachments .chat-popover-content { width: min(265px, calc(100vw - 80px)); padding: 7px; border-radius: 16px; }
+#crmView .composer-attachments .chat-popover-content > button { display: flex; align-items: center; gap: 13px; padding: 11px 13px; border-radius: 9px; }
+#crmView .composer-attachments button svg { width: 21px; height: 21px; color: #008069; }
+#crmView .composer-attachments [data-pick="mediaFile"] svg { color: #6858c8; }
+#crmView .composer-attachments [data-pick="galleryFile"] svg { color: #216ad5; }
+#crmView .composer-attachments [data-camera] svg { color: #dd3875; }
+#crmView .composer-attachments [data-pick="audioFile"] svg { color: #e47119; }
+#crmView .composer-attachments[open] summary { background: #e9edef; transform: rotate(45deg); }
+#crmView .composer-attachments .reply-media-status { border-top: 1px solid #e9edef; margin-top: 5px; padding: 10px 13px 0; }
+#crmView .composer-pill #recordVoice { width: 38px; background: #008069; color: white; }
+#crmView .composer-pill #recordVoice:hover { background: #006b58; }
+#crmView #sendApiButton { position: relative; }
+#crmView #sendApiButton:disabled { opacity: .52; cursor: default; }
+#crmView #sendApiButton:not([data-count=""])::before { content: attr(data-count); position: absolute; font-size: 10px; font-weight: 600; min-width: 19px; padding: 3px; border-radius: 14px; color: #fff; background: #006b58; border: 2px solid #fff; top: -9px; right: -6px; }
+#crmView .reply-box { min-height: 0; min-width: 0; }
+#crmView .reply-box.has-selection { grid-area: thread-search-start / 1 / thread-reply-end / -1; display: flex; align-items: stretch; flex-direction: column; gap: 0; overflow: hidden; padding-top: 0; }
+#crmView .reply-box.has-selection .composer-pill { flex-shrink: 0; width: min(100%, 720px); align-self: center; }
+#crmView .reply-file-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; color: #111b21; }
+#crmView .reply-preview-top { display: flex; gap: 4px; align-items: center; padding-block: 10px; }
+#crmView .reply-title { flex: 1; min-width: 0; margin-inline: 5px; display: grid; gap: 3px; }
+#crmView .reply-title strong { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .reply-title small { font-size: 12px; color: #54656f; }
+#crmView .reply-stage { position: relative; flex: 1; min-height: 0; display: flex; }
+#crmView .reply-stage .chat-icon-button { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; background: #fffffff0; box-shadow: 0 1px 4px #0b141a26; }
+#crmView .reply-stage [data-step="-1"] { left: 3px; }
+#crmView .reply-stage [data-step="1"] { right: 3px; }
+#crmView #replyPreviewBody { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; font-size: 13px; color: #54656f; }
+#crmView #replyPreviewBody :is(img, video) { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+#crmView #replyPreviewBody audio { width: min(420px, calc(100% - 82px)); box-shadow: 0 1px 4px #0b141a20; background: white; border-radius: 30px; }
+#crmView .reply-document { display: grid; place-items: center; height: min(100%, 140px); aspect-ratio: 4 / 5; font-size: 17px; font-weight: 600; letter-spacing: .04em; color: #008069; background: linear-gradient(45deg, #d9ede7 50%, #f0f2f5 51%) right top / 25px 25px no-repeat, white; border-radius: 6px; box-shadow: 0 2px 6px #0b141a14; }
+#crmView .reply-gallery { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 10px 0 12px; }
+#crmView #replyThumbnails { position: relative; min-width: 0; overflow-x: auto; display: flex; gap: 7px; scrollbar-width: thin; padding-block: 2px; }
+#crmView .reply-gallery button { position: relative; flex: 0 0 52px; height: 52px; min-height: 0; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 10px; background: #fff; color: #54656f; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+#crmView .reply-gallery button[aria-pressed="true"] { border-color: #00a884; color: #008069; }
+#crmView .reply-gallery img { width: 48px; height: 48px; object-fit: cover; border-radius: 7px; }
+#crmView .reply-gallery button.pending::after, #crmView .reply-gallery button.invalid::after { content: ""; position: absolute; right: 3px; top: 3px; width: 10px; height: 10px; border: 1px solid white; border-radius: 50%; background: #e6a034; }
+#crmView .reply-gallery button.invalid::after { background: #dc3545; }
+#crmView .reply-gallery button:focus-visible { outline: 2px solid #008069; outline-offset: -3px; }
+#crmView .reply-preparation { margin-top: 6px; font-size: 12px; line-height: 1.45; text-align: center; color: #54656f; max-height: 25%; overflow: auto; }
+#crmView .reply-preparation.is-error { color: #8b1d28; }
+#crmView :is(.reply-preparation, .reply-feedback) button { color: #006b58; font-size: 13px; font-weight: 600; border: 0; background: #fff; padding: 6px 10px; margin-left: 6px; border-radius: 8px; }
+#crmView .reply-feedback { margin: 0 auto 6px; width: fit-content; max-height: 20dvh; overflow: auto; flex-shrink: 0; text-align: center; line-height: 1.45; }
+#crmView .reply-recording { display: flex; gap: 8px; justify-content: flex-end; align-items: center; min-height: 50px; font-size: 13px; color: #54656f; }
+#crmView .reply-recording.live #recordingTime::before { content: ""; display: inline-block; width: 10px; height: 10px; background: #df3141; border-radius: 50%; margin-right: 6px; }
+#crmView #recordingTime { font-variant-numeric: tabular-nums; }
+#crmView .reply-recording .recording-label { margin-right: auto; }
+#crmView .reply-recording [data-pause-voice] { color: #d53143; }
+#crmView :is([data-finish-voice],[data-take-photo]) { display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; background: #008069; color: #fff; border: none; border-radius: 24px; font-size: 14px; }
+#crmView :is([data-finish-voice],[data-take-photo]) svg { width: 18px; height: 18px; }
+#crmView #replyCamera { position: fixed; inset: 0; max-width: min(600px,95vw); padding: 12px; background: #fff; border: none; border-radius: 14px; }
+#crmView #replyCamera::backdrop { background: #0b141ac9; }
+#crmView #replyCamera video { width: 100%; max-height: 65dvh; object-fit: contain; border-radius: 8px; background: #111b21; }
+#crmView #replyCamera div { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+@media (max-width: 700px) {
+  #crmView .composer-pill textarea { font-size: 16px; }
+  #crmView .reply-gallery { margin: 5px 0 8px; }
+  #crmView .reply-preview-top { padding-block: 6px; }
+  #crmView .reply-recording { gap: 4px; }
+}
+@media (max-height: 540px) {
+  #crmView .reply-preview-top { padding-block: 2px; }
+  #crmView .reply-gallery { margin-block: 2px; }
+  #crmView .reply-gallery button { flex-basis: 42px; height: 38px; font-size: 10px; }
+  #crmView .reply-gallery img { width: 38px; height: 34px; }
+  #crmView .composer-pill textarea { max-height: 58px; }
+}
+
+/* Media in the message thread */
+#crmView .message-bubble:has(.attachment-list) { padding: 4px; }
+#crmView .message-bubble:has(.attachment-list) > p { padding: 1px 5px 3px; }
+#crmView .message-bubble:has(.attachment-list) .message-meta { padding: 0 4px; }
+#crmView .attachment-list { margin-bottom: 3px; }
+#crmView .attachment-list :is(button, .thread-save) { border: none; color: #51646a; width: 32px; height: 32px; display: inline-grid; place-items: center; background: transparent; padding: 0; border-radius: 50%; cursor: pointer; }
+#crmView .attachment-list :is(button, .thread-save):hover { background: #0001; }
+#crmView .message-media-link { cursor: zoom-in; }
+#crmView .message-media-frame.is-ready { display: block; min-width: 0; min-height: 0; border: none; background: transparent; }
+#crmView .message-media-frame.is-ready:has(.message-media) { width: min(330px, 66vw); }
+#crmView .message-media-frame.is-ready:has(.message-audio) { overflow: visible; }
+#crmView .message-bubble:has(.message-media) { width: fit-content; }
+#crmView .message-media { width: min(330px, 66vw); max-width: 100%; border-radius: 6px; }
+#crmView .message-video-card { position: relative; max-width: 100%; }
+#crmView .video-actions { position: absolute; right: 6px; top: 6px; display: flex; gap: 4px; }
+#crmView .video-actions :is(button,.thread-save) { color: #fff; background: #0b141a9e; }
+#crmView .video-actions :is(button,.thread-save):hover { background: #0b141a; }
+#crmView .message-file-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; width: min(300px, 65vw); max-width: 100%; text-decoration: none; background: #0b141a09; border: none; border-radius: 6px; font-weight: 500; }
+#crmView .message-file-link:hover { background: #0b141a13; }
+#crmView .message-file-link span { margin-top: 3px; }
+#crmView .file-extension { color: white; background: #63778f; min-width: 34px; padding: 16px 4px 6px; border-radius: 4px; text-align: center; font-size: 10px; font-weight: 600; clip-path: polygon(0 0, 72% 0, 100% 25%, 100% 100%, 0 100%); }
+#crmView .file-extension[data-extension=PDF] { background: #d34a50; }
+#crmView .file-extension[data-extension^=XL] { background: #108268; }
+#crmView .file-extension[data-extension^=DOC] { background: #3377bf; }
+#crmView .message-audio-card { width: min(320px, 68vw); max-width: 100%; grid-template-columns: auto minmax(45px, 1fr) auto auto; align-items: center; gap: 4px; border: none; padding: 8px 4px 2px; }
+#crmView .message-audio-card [data-play-audio] { color: #fff; background: #008069; width: 36px; height: 36px; }
+#crmView .message-audio-card [data-play-audio]:hover { background: #00624e; }
+#crmView .message-audio-card [data-rate] { background: #425a60; color: white; width: 39px; height: 22px; border-radius: 14px; font-size: 12px; font-weight: 600; }
+#crmView .message-audio-card [data-rate]:hover { background: #1e3b3f; }
+#crmView .voice-details { min-width: 0; padding: 0 4px; }
+#crmView .voice-details input { display: block; appearance: auto; width: 100%; min-width: 0; padding: 0; height: 26px; min-height: 0; border: 0; background: none; accent-color: #008069; cursor: pointer; margin: 0; box-shadow: none; }
+#crmView .voice-details div { font-weight: 400; display: flex; justify-content: space-between; color: #536770; font-size: 11px; line-height: 1.2; gap: 6px; }
+#crmView .voice-details span { opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#crmView .attachment-list .media-error { grid-column: 1/-1; color: #8c3030; padding: 6px; }
+#crmView .attachment-list [aria-busy=true] { cursor: wait; opacity: .5; }
+#mediaGallery { position: fixed; margin: 0; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; padding: 0; color: white; background: #0b141af7; }
+#mediaGallery::backdrop { background: #0b141a; }
+#mediaGallery[open] { display: grid; grid-template-rows: auto minmax(0,1fr); grid-template-columns: minmax(0,1fr); }
+#mediaGallery [hidden] { display: none; }
+#mediaGallery header { display: flex; justify-content: flex-end; align-items: center; padding: 10px 16px; gap: 6px; }
+#mediaGallery header div { flex: 1; min-width: 0; }
+#mediaGallery strong, #mediaGallery small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#mediaGallery small { color: #a4b8bd; font-size: 12px; margin-top: 3px; }
+#mediaGallery :is(button, a) { cursor: pointer; display: grid; width: 40px; height: 40px; border-radius: 50%; border: none; place-items: center; background: #ffffff12; color: white; padding: 0; }
+#mediaGallery :is(button,a):hover, #mediaGallery [aria-pressed=true] { background: #ffffff35; }
+#mediaGallery [data-shift] { position: absolute; top: 50%; background: #223036b0; }
+#mediaGallery [data-shift="-1"] { left: 10px; }
+#mediaGallery [data-shift="1"] { right: 10px; }
+#mediaGallery [role=status] { position: absolute; bottom: 12%; text-align: center; width: 100%; pointer-events: none; }
+#mediaGallery .gallery-viewport { min-height: 0; overflow: auto; display: flex; }
+#mediaGallery :is(img, video) { margin: auto; max-height: 100%; max-width: 100%; object-fit: contain; }
+#mediaGallery img { cursor: zoom-in; }
+#mediaGallery .zoomed img { cursor: zoom-out; width: 200%; max-width: none; max-height: none; flex: none; }
+
+@media (max-width: 370px) {
+  #crmView .reply-box .emoji-picker { width: calc(100vw - 110px); }
+  #crmView .emoji-picker > button { padding: 6px; font-size: 21px; }
+  #crmView .composer-pill textarea::placeholder { font-size: 13px; }
+  #crmView .reply-title small { font-size: 11px; }
 }

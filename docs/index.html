@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261208-eliminar-1" />
+    <link rel="stylesheet" href="styles.css?v=20261218-1" />
+    <link rel="stylesheet" href="stages.css?v=20261218-1" />
   </head>
   <body>
     <div class="app-shell" id="appShell">
@@ -164,7 +165,18 @@
         </section>
 
         <section class="view" id="crmView" aria-label="Bandeja de conversaciones">
+          <div id="stageBar" aria-label="Estatus de clientes" role="group" hidden>
+            <div class="stage-scroll">
+              <div id="stageFilters" aria-label="Filtrar chats por estatus" role="group"></div>
+              <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+              <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+            </div>
+            <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
+            </button>
+          </div>
           <section class="crm-shell">
+            <dialog id="stageDialog" aria-labelledby="stageTitle"></dialog>
             <div class="crm-list-panel">
               <header class="inbox-heading">
                 <h2>Chats</h2>
@@ -212,28 +224,67 @@
               </div>
               <div class="message-thread" id="messageThread" aria-label="Mensajes"></div>
               <form class="reply-box" id="replyForm">
+                <section id="replyFilePreview" class="reply-file-preview" hidden aria-label="Vista previa de archivos">
+                  <header class="reply-preview-top">
+                    <button type="button" class="chat-icon-button" data-cancel-selection aria-label="Cancelar selección" title="Cancelar selección"><i data-lucide="x"></i></button>
+                    <div class="reply-title"><strong id="replyFilename"></strong><small id="replyFileInfo"></small></div>
+                    <a class="chat-icon-button" id="replyDownload" title="Guardar copia" aria-label="Guardar copia" download><i data-lucide="download"></i></a>
+                    <button type="button" class="chat-icon-button" data-remove-reply-file aria-label="Quitar archivo" title="Quitar archivo"><i data-lucide="trash-2"></i></button>
+                  </header>
+                  <div class="reply-stage">
+                    <button type="button" class="chat-icon-button" data-step="-1" aria-label="Archivo anterior"><i data-lucide="chevron-left"></i></button>
+                    <div id="replyPreviewBody"></div>
+                    <button type="button" class="chat-icon-button" data-step="1" aria-label="Archivo siguiente"><i data-lucide="chevron-right"></i></button>
+                  </div>
+                  <div class="reply-preparation" id="replyPreparation" role="status" hidden></div>
+                  <div class="reply-gallery">
+                    <div id="replyThumbnails" role="group" aria-label="Archivos a enviar"></div>
+                    <button type="button" data-pick="mediaFile" title="Añadir archivos" aria-label="Añadir archivos"><i data-lucide="plus"></i></button>
+                  </div>
+                </section>
                 <div class="reply-feedback" id="replyFeedback" role="status" aria-live="polite" hidden></div>
-                <div class="reply-file-preview" id="replyFilePreview" hidden></div>
+                <div class="reply-recording" id="replyRecording" hidden>
+                  <button class="chat-icon-button" type="button" data-discard-voice aria-label="Descartar nota de voz" title="Descartar nota de voz"><i data-lucide="trash-2"></i></button>
+                  <span id="recordingTime"></span>
+                  <span class="recording-label" id="recordingLabel" role="status"></span>
+                  <button class="chat-icon-button" type="button" data-pause-voice aria-label="Pausar grabación" title="Pausar grabación"><span><i data-lucide="pause"></i></span><span hidden><i data-lucide="play"></i></span></button>
+                  <button type="button" data-finish-voice aria-label="Detener y escuchar" title="Detener y escuchar"><i data-lucide="square"></i> Listo</button>
+                </div>
                 <div class="composer-pill">
                   <details class="chat-popover composer-attachments">
                     <summary class="chat-icon-button" aria-label="Adjuntar archivo" title="Adjuntar archivo"><i data-lucide="plus"></i></summary>
                     <div class="chat-popover-content">
-                      <label>Tipo de adjunto<select name="mediaType" aria-label="Tipo de adjunto"><option value="image">Foto</option><option value="video">Video</option><option value="document">Documento</option><option value="audio">Audio</option></select></label>
-                      <label class="attachment-picker">Seleccionar archivo<input name="mediaFile" type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.mp3,.ogg,.oga,.opus,.wav,.m4a,.aac,.amr,.mp4,.mov,.webm,.m4v,.3gp" /></label>
-                      <p id="replyMediaStatus" class="reply-media-status" role="status"></p>
-                      <button id="openWhatsAppDraft" type="button">Abrir WhatsApp</button>
+                      <button type="button" data-pick="mediaFile"><i data-lucide="file-text"></i>Documento</button>
+                      <button type="button" data-pick="galleryFile"><i data-lucide="image"></i>Fotos y videos</button>
+                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara</button>
+                      <button type="button" data-pick="audioFile"><i data-lucide="headphones"></i>Audio</button>
+                      <button type="button" data-record-voice><i data-lucide="mic"></i>Nota de voz</button>
+                      <p id="replyMediaStatus" class="reply-media-status"></p>
+                      <button id="openWhatsAppDraft" type="button"><i data-lucide="external-link"></i>Abrir WhatsApp</button>
                     </div>
                   </details>
+                  <input name="mediaFile" type="file" multiple hidden />
+                  <input name="galleryFile" type="file" accept="image/*,video/*,.heic,.heif,.mov,.m4v" multiple hidden />
+                  <input name="audioFile" type="file" accept="audio/*,.oga,.opus,.amr,.m4a" multiple hidden />
+                  <input name="cameraFile" type="file" accept="image/*" capture="environment" hidden />
                   <details class="chat-popover composer-emojis">
                     <summary class="chat-icon-button" aria-label="Emojis" title="Emojis"><i data-lucide="smile"></i></summary>
                     <div class="chat-popover-content emoji-picker" aria-label="Seleccionar emoji">
                       <button type="button" data-reply-emoji="😀">😀</button><button type="button" data-reply-emoji="😊">😊</button><button type="button" data-reply-emoji="👍">👍</button><button type="button" data-reply-emoji="🙏">🙏</button><button type="button" data-reply-emoji="❤️">❤️</button><button type="button" data-reply-emoji="🙌">🙌</button><button type="button" data-reply-emoji="✅">✅</button><button type="button" data-reply-emoji="🎉">🎉</button><button type="button" data-reply-emoji="👋">👋</button><button type="button" data-reply-emoji="🤝">🤝</button><button type="button" data-reply-emoji="✨">✨</button><button type="button" data-reply-emoji="📦">📦</button>
                     </div>
                   </details>
-                  <textarea name="text" rows="1" aria-label="Escribe un mensaje" placeholder="Escribe un mensaje o pega una imagen"></textarea>
+                  <textarea name="text" rows="1" aria-label="Escribe un mensaje" placeholder="Escribe un mensaje"></textarea>
+                  <button id="recordVoice" data-record-voice class="chat-icon-button" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><i data-lucide="mic"></i></button>
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
               </form>
+              <dialog id="replyCamera" aria-label="Tomar foto">
+                <video autoplay muted playsinline></video>
+                <div>
+                  <button type="button" class="chat-icon-button" data-close-camera title="Cerrar cámara" aria-label="Cerrar cámara"><i data-lucide="x"></i></button>
+                  <button type="button" data-take-photo><i data-lucide="camera"></i> Tomar foto</button>
+                </div>
+              </dialog>
             </div>
             <aside class="crm-contact-panel" id="crmContactPanel" aria-label="Información del contacto" hidden>
               <header class="contact-panel-heading"><button class="chat-icon-button" data-close-contact-info type="button" aria-label="Cerrar información del contacto" title="Cerrar"><i data-lucide="x"></i></button><h2>Información del contacto</h2></header>
@@ -581,9 +632,24 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog id="mediaGallery" aria-label="Visor de fotos y videos">
+      <header>
+        <div><strong></strong><small></small></div>
+        <button type="button" data-zoom aria-label="Ampliar o reducir foto" title="Ampliar o reducir"><i data-lucide="zoom-in"></i></button>
+        <a data-save-file download title="Descargar" aria-label="Descargar"><i data-lucide="download"></i></a>
+        <button type="button" data-close-gallery autofocus aria-label="Cerrar visor" title="Cerrar"><i data-lucide="x"></i></button>
+      </header>
+      <div class="gallery-viewport"></div>
+      <button type="button" data-shift="-1" aria-label="Anterior"><i data-lucide="chevron-left"></i></button>
+      <button type="button" data-shift="1" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
+      <div role="status"></div>
+    </dialog>
+    <script src="thread-media.js?v=20261218-1"></script>
+    <script src="composer.js?v=20261218-1"></script>
+    <script src="stages.js?v=20261218-1"></script>
     <script src="payment-reviews.js?v=20261208-eliminar-1"></script>
-    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-    <script src="app.js?v=20261205-usuario-1"></script>
+    <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
+    <script src="app.js?v=20261218-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

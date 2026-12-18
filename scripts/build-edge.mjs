@@ -5,17 +5,17 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fnDir = join(root, "supabase", "functions", "bormex-crm");
 
-const [html, css, js] = await Promise.all([
-  readFile(join(root, "index.html"), "utf8"),
-  readFile(join(root, "styles.css"), "utf8"),
-  readFile(join(root, "app.js"), "utf8"),
-]);
-
-const reviews = await readFile(join(root, "payment-reviews.js"), "utf8");
-const bundled = html
-  .replace(/<script src="payment-reviews\.js[^"]*"><\/script>/, () => `<script>\n${reviews}\n</script>`)
-  .replace(/<link rel="stylesheet" href="styles\.css(?:\?[^"]*)?"\s*\/?>/, `<style>\n${css}\n</style>`)
-  .replace(/<script src="app\.js(?:\?[^"]*)?"><\/script>/, `<script>\n${js}\n</script>`);
+const embedded = ["styles.css", "stages.css", "stages.js", "thread-media.js", "composer.js", "payment-reviews.js", "app.js"];
+let bundled = await readFile(join(root, "index.html"), "utf8");
+for (const file of embedded) {
+  const contents = await readFile(join(root, file), "utf8");
+  const match = file.replace(".", "\\.");
+  const css = file.endsWith(".css");
+  const pattern = css ? new RegExp(`<link rel="stylesheet" href="${match}[^"]*"\\s*\\/?>`)
+    : new RegExp(`<script src="${match}[^"]*"></script>`);
+  if (!pattern.test(bundled)) throw new Error(`Missing ${file} in index.html`);
+  bundled = bundled.replace(pattern, () => css ? `<style>\n${contents}\n</style>` : `<script>\n${contents}\n</script>`);
+}
 
 await mkdir(fnDir, { recursive: true });
 await writeFile(join(fnDir, "index.static.html"), bundled);

@@ -573,6 +573,22 @@ Deno.serve(async (req) => {
       return json(await syncMetaAdsRange(await readJson(req)));
     }
 
+    if (pathname === "/api/stages" && req.method === "GET") return json(await stageRpc("bormex_stage_board"));
+    if (pathname === "/api/stages" && req.method === "POST") {
+      return json(await stageRpc("bormex_change_stage", stageChange(await readJson(req))));
+    }
+    if (pathname === "/api/stages/chats" && req.method === "GET") {
+      const q = url.searchParams;
+      const channel = q.get("channel") || "all";
+      if (!["whatsapp", "messenger", "instagram", "all"].includes(channel)) throw new HttpError(400, "Canal desconocido.");
+      return json(await stageRpc("bormex_stage_chats", {
+        p_stage: q.has("stageId") ? stageId(q.get("stageId"), true) : null,
+        p_channel: channel, p_search: normalizeSearchValue(q.get("q")).slice(0, 200),
+        p_offset: clampInteger(q.get("offset"), 0, 10000000, 0),
+        p_limit: clampInteger(q.get("limit"), 1, 200, 200),
+      }));
+    }
+
     if (pathname === "/api/conversations/search" && req.method === "GET") {
       const query = String(url.searchParams.get("query") || "").trim();
       const limit = clampInteger(url.searchParams.get("limit"), 1, CONVERSATION_SEARCH_LIMIT, CONVERSATION_SEARCH_LIMIT);
@@ -615,9 +631,20 @@ Deno.serve(async (req) => {
     if (pathname === "/api/messages" && req.method === "POST") {
       const body = await readJson(req);
       const message = await sendCrmMessage(body);
-      await upsertItems("conversations", [message.conversation]);
-      await upsertItems("messages", [message.record]);
-      message.record = await readItemById("messages", String(message.record.id)) || message.record;
+      // Once the provider accepts the message, never tell the sender to resend
+      // because of a later write/read error in the CRM. Keep the provider ID.
+      const writes = await Promise.allSettled([
+        upsertItems("conversations", [message.conversation]),
+        upsertItems("messages", [message.record]),
+      ]);
+      if (writes.some(result => result.status === "rejected")) {
+        console.error("crm_accepted_history_incomplete", writes.map(result => result.status));
+        return json({ ...messageDeltaState(message, accessRole),
+          historyError: "El canal aceptó el mensaje, pero no se guardó todo el historial. No lo reenvíes." });
+      }
+      try {
+        message.record = await readItemById("messages", String(message.record.id)) || message.record;
+      } catch { console.error("crm_accepted_status_refresh_failed"); }
       return json(messageDeltaState(message, accessRole));
     }
 
@@ -841,16 +868,19 @@ Deno.serve(async (req) => {
   } catch (error) {
     console.error(error);
     const status = error instanceof HttpError ? error.status : 500;
-    return json({ error: error instanceof Error ? error.message : "Error interno" }, status);
+    return json({ error: error instanceof Error ? error.message : "Error interno",
+      ...(error instanceof HttpError && error.uncertain !== undefined ? { uncertain: error.uncertain } : {}) }, status);
   }
 });
 
 class HttpError extends Error {
   status: number;
 
-  constructor(status: number, message: string) {
+  uncertain?: boolean;
+  constructor(status: number, message: string, uncertain?: boolean) {
     super(message);
     this.status = status;
+    this.uncertain = uncertain;
   }
 }
 
@@ -956,6 +986,8 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (role !== "sales") return false;
   if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/privacy.html"].includes(pathname)) return true;
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
+  if (pathname === "/api/stages" && ["GET", "POST"].includes(method)) return true;
+  if (pathname === "/api/stages/chats" && method === "GET") return true;
   if (method === "GET" && pathname === "/api/conversations/search") return true;
   if (method === "GET" && /^\/api\/conversations\/[^/]+\/messages$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
@@ -1192,6 +1224,50 @@ async function readConversationMessages(
     hasMore: rows.length > requested,
     nextBefore: oldest?.at || "",
   };
+}
+
+async function stageRpc(name: string, params: Record<string, unknown> = {}) {
+  const response = await supabaseFetch("/rest/v1/rpc/" + name, { method: "POST", body: JSON.stringify(params) });
+  if (!response.ok) throw new HttpError(503, "No se pudo consultar el estado de los chats. Vuelve a intentarlo.");
+  const data = await response.json();
+  if (data?.conflict) throw new HttpError(409, "Otro equipo modificó los estatus de la bandeja. Revisa los cambios y vuelve a intentarlo.");
+  if (data?.missing) throw new HttpError(404, "No se encontró la conversación.");
+  if (data?.invalid) throw new HttpError(400, "Revisa los nombres y colores de los estatus.");
+  return data;
+}
+
+function stageId(value: unknown, allowEmpty = false) {
+  if (allowEmpty && value === "") return "";
+  if (typeof value !== "string" || !/^[a-z0-9_-]{1,50}$/.test(value)
+      || ["all", "unassigned", "__proto__", "constructor", "prototype"].includes(value)) {
+    throw new HttpError(400, "El identificador del estatus no es válido.");
+  }
+  return value;
+}
+
+function stageChange(input: any) {
+  if (!Number.isSafeInteger(input?.revision) || input.revision < 1) throw new HttpError(400, "Actualiza la bandeja antes de guardar.");
+  const args = { p_revision: input.revision, p_conversation: null, p_previous: null, p_target: null, p_stages: null };
+  if ("stages" in input) {
+    if (!Array.isArray(input.stages) || input.stages.length > 30 || "conversationId" in input)
+      throw new HttpError(400, "Puedes guardar hasta 30 estatus.");
+    const ids = new Set(), names = new Set(["todos", "sin asignar"]);
+    const stages = input.stages.map((s: any) => {
+      const id = stageId(s?.id);
+      const name = typeof s.name === "string" ? s.name.trim().replace(/\s+/g," ") : "";
+      if (!name || [...name].length > 40 || /[\x00-\x1f]/.test(name) || !/^#[a-f0-9]{6}$/i.test(String(s.color)) || typeof s.color !== "string")
+        throw new HttpError(400, "Usa un nombre de hasta 40 caracteres y elige un color.");
+      const key = normalizeSearchValue(name);
+      if (ids.has(id) || names.has(key)) throw new HttpError(400, "Cada estatus necesita un nombre diferente.");
+      ids.add(id); names.add(key);
+      return { id, name, color: s.color };
+    });
+    return { ...args, p_stages: stages };
+  }
+  if (typeof input.conversationId !== "string" || !input.conversationId.trim() || input.conversationId.length > 250)
+    throw new HttpError(400, "Selecciona un chat para moverlo.");
+  return { ...args, p_conversation: input.conversationId,
+    p_previous: stageId(input.previousStageId, true), p_target: stageId(input.stageId, true) };
 }
 
 async function searchConversations(query: string, limit: number, channel = "all") {
@@ -1785,22 +1861,56 @@ async function sendCrmMessage(body: any) {
   const to = normalizeChannelRecipient(channel, body.to || body.phone || body.contactId || "");
   const textBody = String(body.text || "").trim();
   const media = normalizeOutgoingMedia(body);
+  const shareLink = body.shareLink === true;
+  if (shareLink && (!media.storagePath || channel !== "whatsapp" || media.id || media.url || body.voice)) {
+    throw new HttpError(400, "Selecciona el documento que quieres compartir.");
+  }
   if (media.storagePath) {
     const stored = await readCrmUpload(media.storagePath);
+    if (shareLink !== Boolean(stored.shareLink) || stored.purpose === "ads_faq") {
+      throw new HttpError(400, "Vuelve a seleccionar el archivo desde este chat.");
+    }
     if (stored.channel !== channel || stored.conversationId !== conversationId) throw new HttpError(400, "El archivo pertenece a otra conversación");
     const crossAppUpload = channel === "whatsapp" && (
       stored.whatsappTransport !== (dualhookRuntimeEnabled() ? "dualhook" : "meta") ||
       stored.whatsappCredentialSource !== (Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send")
     );
     if (crossAppUpload) media.id = "";
-    Object.assign(media, stored, { url: channel === "whatsapp" && media.id ? "" : await signedCrmMediaUrl(media.storagePath) });
+    Object.assign(media, stored, { url: shareLink || (channel === "whatsapp" && media.id) ? "" : await signedCrmMediaUrl(media.storagePath) });
   }
-  if (!channel || !conversationId || !to || (!textBody && !media.url && !media.id)) throw new Error("Faltan datos para enviar el mensaje");
+  if (!channel || !conversationId || !to || (!textBody && !media.url && !media.id && !shareLink)) {
+    throw new HttpError(400, "Faltan datos para enviar el mensaje.");
+  }
+  let linkText = "";
+  if (shareLink) {
+    const chat = await readItemById("conversations", conversationId);
+    if (chat?.channel !== channel || normalizePhone(chat.phone || chat.contactId) !== to) {
+      throw new HttpError(400, "El destinatario no corresponde al archivo de este chat.");
+    }
+    // The private archive never contains the bearer URL. Only the recipient gets it.
+    const link = new URL(await signedCrmMediaUrl(media.storagePath, 7 * 24 * 3600));
+    const filename = String(media.filename || "archivo").replace(/[\x00-\x1f\x7f/\\]/g, "_").slice(-180);
+    link.searchParams.set("download", filename);
+    linkText = [textBody, filename + " · Descarga disponible durante 7 días", link.href].filter(Boolean).join("\n");
+    if (linkText.length > 4096) throw new HttpError(400, "Acorta el comentario para incluir el enlace.");
+  }
 
+  if (body.voice === true) {
+    if (channel !== "whatsapp" || media.type !== "audio" || !/^audio\/ogg(?:;|$)/i.test(media.mimeType) || (!media.id && !media.url)) {
+      throw new HttpError(400, "Para enviar una nota de voz se necesita un audio Ogg Opus.");
+    }
+    media.voice = true;
+  }
+  if (channel === "whatsapp" && media.type === "audio" && textBody) {
+    throw new HttpError(400, "Envía el comentario por separado del audio.");
+  }
+  if (channel === "whatsapp" && media.type && [...textBody].length > 1024) {
+    throw new HttpError(400, "El comentario del archivo admite hasta 1024 caracteres.");
+  }
   let providerMessageId: string = crypto.randomUUID();
   if (channel === "whatsapp") {
     await pauseAdsFaq(conversationId);
-    providerMessageId = await sendWhatsAppMessage(to, textBody, media);
+    providerMessageId = shareLink ? await sendWhatsAppText(to, linkText) : await sendWhatsAppMessage(to, textBody, media);
   }
   else if (channel === "messenger") providerMessageId = await sendMessengerMessage(to, textBody, media);
   else if (channel === "instagram") providerMessageId = await sendInstagramMessage(to, textBody, media);
@@ -1830,7 +1940,7 @@ async function sendCrmMessage(body: any) {
       text: textBody,
       at: now,
       status: "sent",
-      attachments: media.url || media.id ? [{ ...media, url: media.storagePath ? "" : media.url }] : [],
+      attachments: media.url || media.id || shareLink ? [{ ...media, url: media.storagePath ? "" : media.url }] : [],
     },
   };
 }
@@ -1863,6 +1973,7 @@ function normalizeOutgoingMedia(body: any) {
     id,
     filename,
     mimeType,
+    ...(body.voice === true ? { voice: true } : {}),
     storagePath: String(body.mediaStoragePath || body.media?.storagePath || ""),
   };
 }
@@ -1892,7 +2003,7 @@ async function sendWhatsAppText(to: string, textBody: string) {
   return await sendWhatsAppMessage(to, textBody, { type: "", url: "", filename: "" });
 }
 
-async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string }) {
+async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }) {
   const token = whatsappSendAccessToken();
   const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phoneNumberId) {
@@ -1917,14 +2028,14 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
       type: String(payload.error?.type || ""), traceId: String(payload.error?.fbtrace_id || ""),
     }));
     const denied = [10, 200].includes(Number(payload.error?.code)) || (Number(payload.error?.code) === 100 && Number(payload.error?.error_subcode) === 33) || /necessary permissions/i.test(String(payload.error?.message || ""));
-    throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }));
+    throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }), response.status >= 500 || response.status === 408);
   }
   const messageId = payload.messages?.[0]?.id;
-  if (!messageId) throw new HttpError(502, "Meta no confirmó el envío. El mensaje no se marcó como enviado.");
+  if (!messageId) throw new HttpError(502, "Meta no confirmó el envío. El mensaje no se marcó como enviado.", true);
   return messageId;
 }
 
-function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string }) {
+function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }) {
   return media.url || media.id
     ? {
         messaging_product: "whatsapp",
@@ -1933,6 +2044,7 @@ function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: s
         type: media.type,
         [media.type]: {
           ...(media.url ? { link: media.url } : { id: media.id }),
+          ...(media.voice && media.type === "audio" ? { voice: true } : {}),
           ...(media.filename && media.type === "document" ? { filename: media.filename } : {}),
           ...(textBody && ["image", "video", "document"].includes(media.type) ? { caption: textBody } : {}),
         },
@@ -4248,6 +4360,7 @@ function extractMessageAttachments(message: any) {
       type,
       id: message[type]?.id || "",
       mimeType: message[type]?.mime_type || "",
+      ...(type === "audio" && message[type]?.voice ? { voice: true } : {}),
       filename: message[type]?.filename || "",
       caption: message[type]?.caption || "",
     }));
@@ -4897,10 +5010,10 @@ async function readCrmUpload(path: string) {
   return rows[0].value;
 }
 
-async function signedCrmMediaUrl(path: string) {
+async function signedCrmMediaUrl(path: string, expiresIn = 3600) {
   if (!validCrmStoragePath(path)) throw new HttpError(400, "Archivo no válido");
   const response = await crmStorageFetch(`/object/sign/${CRM_MEDIA_BUCKET}/${path}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expiresIn }),
   });
   const payload = await response.json();
   if (!response.ok || !payload.signedURL) throw new HttpError(502, "No se pudo preparar el archivo");
@@ -4953,6 +5066,7 @@ async function startCrmUpload(body: any, faqQuestionId = "") {
   await ensureCrmMediaBucket();
   const uploadId = crypto.randomUUID();
   const session = { uploadId, channel, conversationId, filename, mimeType, size, chunkSize: CRM_UPLOAD_CHUNK_SIZE,
+    ...(!faqQuestionId && body.shareLink === true ? { shareLink: true } : {}),
     ...(faqQuestionId ? { faqQuestionId } : {}), parts: Math.ceil(size / CRM_UPLOAD_CHUNK_SIZE), expiresAt: Date.now() + 2 * 60 * 60 * 1000 };
   await setSetting(crmSessionKey(uploadId), session);
   return { uploadId, chunkSize: session.chunkSize, parts: session.parts };
@@ -4992,6 +5106,7 @@ async function finishCrmUpload(body: any, faqOnly = false) {
   }
   const form = new FormData();
   form.set("file", new File(parts, session.filename, { type: session.mimeType }));
+  if (session.shareLink) form.set("shareLink", "true");
   form.set("channel", session.channel); form.set("conversationId", session.conversationId);
   const result = await uploadCrmMedia(form,session.faqQuestionId || "");
   await setSetting(crmSessionKey(session.uploadId), { ...session, result });
@@ -5016,6 +5131,10 @@ async function uploadCrmMedia(form: FormData, faqQuestionId = "") {
   if (!(file instanceof File) || !file.size) throw new HttpError(400, "Selecciona un archivo válido");
   if (faqQuestionId) validateAdsFaqMediaKind(file.type);
   const type = inferMediaType(file.type) || inferMediaType(file.name) || "document";
+  const shareLink = form.get("shareLink") === "true";
+  if (shareLink && (faqQuestionId || type !== "document" || channel !== "whatsapp" || file.size > 50 * 1024 * 1024)) {
+    throw new HttpError(400, "Los enlaces de descarga son para documentos de WhatsApp de hasta 50 MB.");
+  }
   if (channel === "instagram" && type === "document") throw new HttpError(400, "Instagram permite fotos, videos y audio en este formulario");
   const limit = channel === "whatsapp" ? mediaUploadLimit(type) : (type === "image" ? 8 : 25) * 1024 * 1024;
   if (file.size > limit) throw new HttpError(400, `El límite para este archivo es ${formatMegabytes(limit)}`);
@@ -5024,14 +5143,15 @@ async function uploadCrmMedia(form: FormData, faqQuestionId = "") {
   if (channel !== "whatsapp") await socialTarget(channel);
   await ensureCrmMediaBucket();
   const filename = (file.name || `archivo.${extensionForMedia(file.type, type)}`).replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-120) || "archivo";
-  const storagePath = `uploads/${crypto.randomUUID()}/${filename}`;
+  const storagePath = `uploads/${crypto.randomUUID()}/${shareLink ? "file-" : ""}${filename}`;
+  const mimeType = shareLink ? "application/octet-stream" : file.type || "application/octet-stream";
   const response = await crmStorageFetch(`/object/${CRM_MEDIA_BUCKET}/${storagePath}`, {
-    method: "POST", headers: { "content-type": file.type || "application/octet-stream", "x-upsert": "false" }, body: file,
+    method: "POST", headers: { "content-type": mimeType, "x-upsert": "false" }, body: file,
   });
   if (!response.ok) throw new HttpError(502, "No se pudo guardar el archivo. Intenta de nuevo.");
-  const metadata = { channel, conversationId, ...(faqQuestionId ? { purpose:"ads_faq",questionId:faqQuestionId } : {}), type, filename: file.name || filename, mimeType: file.type, storagePath, size: file.size, at: new Date().toISOString(), ...(channel === "whatsapp" ? { whatsappTransport: dualhookRuntimeEnabled() ? "dualhook" : "meta", whatsappCredentialSource: Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send" } : {}) };
+  const metadata = { channel, conversationId, ...(faqQuestionId ? { purpose:"ads_faq",questionId:faqQuestionId } : {}), type, filename: file.name || filename, mimeType, ...(shareLink ? { shareLink: true } : {}), storagePath, size: file.size, at: new Date().toISOString(), ...(channel === "whatsapp" ? { whatsappTransport: dualhookRuntimeEnabled() ? "dualhook" : "meta", whatsappCredentialSource: Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send" } : {}) };
   await setSetting(`crmUpload:${storagePath}`, metadata);
-  if (faqQuestionId) return { ok:true,...metadata };
+  if (faqQuestionId || shareLink) return { ok:true,...metadata };
   if (channel === "whatsapp") {
     const upload = await uploadWhatsAppMedia(form);
     return { ...upload, storagePath };
@@ -5076,6 +5196,6 @@ async function downloadMessageAttachment(messageId: string, index: number, req: 
     const value = response.headers.get(header); if (value) output.set(header, value);
   }
   const filename = String(attachment.filename || "archivo").replace(/[^a-zA-Z0-9_.-]/g, "_");
-  output.set("content-disposition", `inline; filename="${filename}"`);
+  output.set("content-disposition", `${attachment.shareLink ? "attachment" : "inline"}; filename="${filename}"`);
   return cors(new Response(response.body, { status: response.status, headers: output }));
 }

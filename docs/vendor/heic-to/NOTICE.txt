@@ -1,0 +1,10 @@
+heic-to 1.6.7 by Hopper Gee, LGPL-3.0-or-later. See LICENSE.txt and COPYING.GPLv3.txt.
+This unmodified ES module is loaded locally for HEIC/HEIF images only when the
+browser has no native decoder. Replace heic-to.min.js with an equivalent module
+exposing heicTo() to use a modified version.
+Sources, build instructions and original distribution (dist/csp/heic-to.min.js):
+https://registry.npmjs.org/heic-to/-/heic-to-1.6.7.tgz
+https://github.com/hoppergee/heic-to
+https://github.com/strukturag/libheif/tree/v1.23.7
+Tarball integrity: sha512-GCPYNl86u6eZ7mr2aa+uQB+PrQOVKSBYfH8esovr8kh2c6EYQSDYIJ6uhXSmM2hPC8PdBVJ/Trn0jnfM9H9gvg==
+Module SHA256: e0a515585872c319c601c33551925c9d5fee31746caf0311291ed7e6364c592c
