@@ -22,6 +22,7 @@ const mime = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
 };
 
@@ -379,7 +380,8 @@ function getAccessRole(req) {
 function isPathAllowed(pathname, method, role) {
   if (role === "ads") return true;
   if (role !== "sales") return false;
-  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/payment-reviews.js", "/privacy.html"].includes(pathname)) return true;
+  if (method === "GET" && /^\/vendor\/pdfjs-6\.5\.438\/pdf(?:\.worker)?\.min\.mjs$/.test(pathname)) return true;
+  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/payment-reviews.js", "/review-chat-picker.js", "/review-chat-picker.css", "/privacy.html"].includes(pathname)) return true;
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/sales") return true;
   if (method === "DELETE" && pathname.startsWith("/api/sales/")) return true;

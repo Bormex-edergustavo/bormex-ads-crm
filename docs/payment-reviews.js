@@ -9,7 +9,7 @@ const paymentReviews = (() => {
       const message = document.getElementById("reviewMessage");
       if (message) message.textContent = "Actualiza la página para abrir Confirmaciones.";
     }
-    return {open() {},lock() {}};
+    return {open() {},lock() {},leave() {},fromChat() { location.reload(); }};
   }
   const publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuYWplbGJ5emtyaWZ1a2Znbnh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MTQ1ODQsImV4cCI6MjA5MDk5MDU4NH0.uVdTA_AUvI_9B6l3YLcBn0CLNxSb0heCyoUK5VRRzI4";
   const endpoint = "https://tnajelbyzkrifukfgnxv.supabase.co/functions/v1/bormex-confirmaciones";
@@ -44,10 +44,13 @@ const paymentReviews = (() => {
   const $ = id => document.getElementById(id);
   const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
   const message = text => { $("reviewMessage").textContent = text; };
+  const uploadStatus = text => { $("reviewUploadStatus").textContent = text; };
+  const choice = $("reviewKindDialog");
+  let origin = null, pendingChat = null, startSelection = false, adLookup = null;
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
-  let previewVersion = 0;
+  let previewVersion = 0, pdfTask;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
@@ -72,6 +75,10 @@ const paymentReviews = (() => {
   }
   function closePreview() {
     previewVersion++;
+    pdfTask?.destroy().catch(()=>{});
+    pdfTask = null;
+    $("reviewPages").hidden = true;
+    $("reviewPrevPage").onclick = $("reviewNextPage").onclick = null;
     $("reviewDialog").close();
     $("reviewPreview").replaceChildren();
     $("reviewZoom").hidden = true;
@@ -86,6 +93,8 @@ const paymentReviews = (() => {
   }
   function lock() {
     epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
+    leave();
+    clearOrigin();
     sessionStorage.removeItem("bormex-review-key");
     sessionStorage.removeItem("bormex-review-receipt-sale");
     sessionStorage.removeItem("bormex-review-receipt-supplement");
@@ -106,15 +115,28 @@ const paymentReviews = (() => {
     if (!key) return;
     const session = epoch;
     try {
-      const result = await (await request("/session")).json();
+      const result = await (await request("/session", {}, key)).json();
       if (session !== epoch) return;
       role = result.role;
       if (teamLogin && role === "reviewer") rememberTeam();
       sessionStorage.setItem("bormex-review-key",key);
       gate.hidden = true; workspace.hidden = false; $("reviewUnlock").reset();
-      await list();
-      if (location.hash.startsWith("#confirmaciones-")) focusSteps();
-    } catch (e) { message(e.message); }
+      const loading = list();
+      if (startSelection && origin && document.body.dataset.view === "reviews") {
+        startSelection = false;
+        if (!selectedNote) pickChatFiles("note");
+        else if (!proofs.files().length) pickChatFiles("proof");
+      }
+      await loading;
+      if (!origin && location.hash.startsWith("#confirmaciones-")) focusSteps();
+    } catch (e) {
+      if (session !== epoch) return;
+      if (e.status === 401) {
+        if (role) lock();
+        else { key = ""; sessionStorage.removeItem("bormex-review-key"); }
+      }
+      message(e.message);
+    }
   }
   $("reviewUnlock").onsubmit = async e => {
     e.preventDefault();
@@ -149,6 +171,108 @@ const paymentReviews = (() => {
     } finally { submit.disabled = false; }
   };
   $("reviewLock").onclick = lock;
+
+  // Keep the CRM chat separate from the review credentials. The picker only
+  // opens after the usual review sign-in, never from a public upload link.
+  const hasDraft = () => Boolean(selectedNote || proofs.files().length);
+  const chatButtons = [...form.querySelectorAll("[data-review-chat]")];
+  function showOrigin() {
+    $("reviewOrigin").hidden = !origin;
+    $("reviewOriginName").textContent = origin?.name || "";
+    $("reviewOriginDetail").textContent = origin ? labels[kind][1] : "";
+    chatButtons.forEach(button => { button.hidden = !origin; });
+    $("reviewPasteHelp").textContent = origin
+      ? "Elige los archivos enviados o recibidos en este chat. También puedes adjuntarlos desde tu dispositivo o pegar imágenes."
+      : "Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).";
+  }
+  function clearOrigin() {
+    origin = adLookup = null;
+    startSelection = false;
+    showOrigin();
+  }
+  function leave() {
+    pendingChat = null;
+    startSelection = false;
+    if (choice.open) choice.close();
+    window.reviewChatPicker?.close();
+    if (origin && !hasDraft() && !uploading) clearOrigin();
+  }
+  function fromChat(chat) {
+    if (!chat.valid()) return;
+    if (uploading || appending) { message("Espera a que termine la carga actual."); return; }
+    pendingChat = chat;
+    $("reviewConflict").hidden = true;
+    $("reviewKindContact").textContent = chat.name;
+    choice.showModal();
+  }
+  function cancelChoice() {
+    const chat = pendingChat;
+    pendingChat = null;
+    choice.close();
+    chat?.back();
+  }
+  choice.addEventListener("cancel", e => { e.preventDefault(); cancelChoice(); });
+  choice.querySelector("[data-review-cancel]").onclick = cancelChoice;
+  $("reviewOrigin").querySelector("[data-review-back]").onclick = () => origin?.back();
+  function selectKind(nextKind) {
+    kind = nextKind;
+    document.body.dataset.reviewKind = kind;
+    scope = "active";
+    resetFilters();
+    adLookup = origin && kind === "sale" ? origin.attribution() : null;
+    showOrigin();
+  }
+  function beginReview(nextKind, replace = false) {
+    if (!pendingChat?.valid() || uploading) return cancelChoice();
+    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind)) {
+      if (!replace) {
+        $("reviewConflict").hidden = false;
+        $("reviewConflictText").textContent = "Hay un borrador de " + labels[kind][0] +
+          (origin ? " de " + origin.name : "") + ". ¿Qué quieres hacer con él?";
+        $("reviewReplace").onclick = () => beginReview(nextKind,true);
+        $("reviewKeep").focus();
+        return;
+      }
+      form.reset();
+    }
+    origin = pendingChat.chatId ? pendingChat : null;
+    pendingChat = null;
+    choice.close();
+    selectKind(nextKind);
+    startSelection = !!origin;
+    message("");
+    $("reviewsView").scrollIntoView({block:"start"});
+    if (!key) gate.querySelector("input").focus({preventScroll:true});
+    open();
+  }
+  $("reviewKeep").onclick = () => {
+    pendingChat = null;
+    choice.close();
+    open();
+  };
+  for (const option of choice.querySelectorAll("[data-review-kind]")) {
+    option.onclick = () => beginReview(option.dataset.reviewKind);
+  }
+  function pickChatFiles(slot) {
+    const chat = origin, access = epoch, category = kind;
+    const valid = () => !!chat && origin === chat && access === epoch && kind === category && !!role &&
+      !workspace.hidden && !uploading && document.body.dataset.view === "reviews" && chat.valid();
+    if (!valid()) return uploadStatus("Vuelve a abrir el chat para seleccionar sus archivos.");
+    window.reviewChatPicker.open({
+      chatId:chat.chatId, name:chat.name, slot, valid,
+      onChoose(files) {
+        if (!valid() || !files.length) return;
+        if (slot === "note") {
+          if (!setNote(files[0])) return;
+          if (!proofs.files().length) pickChatFiles("proof");
+        } else {
+          proofs.add(files);
+          form.querySelector("[data-review-chat=proof]").scrollIntoView({block:"nearest"});
+        }
+      },
+    });
+  }
+  chatButtons.forEach(button => { button.onclick = () => pickChatFiles(button.dataset.reviewChat); });
   $("reviewCopyTeamLink").onclick = async () => {
     const token = localStorage.getItem(teamStorage);
     if (role !== "reviewer" || !token) return;
@@ -205,11 +329,9 @@ const paymentReviews = (() => {
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
     if (b.dataset.kind && kind !== b.dataset.kind) {
-      kind = b.dataset.kind;
-      document.body.dataset.reviewKind = kind;
-      scope = "active";
-      resetFilters();
-      form.reset(); requestId = "";
+      if (hasDraft() && !window.confirm("Hay archivos sin enviar. ¿Descartar el borrador de "+labels[kind][0]+" y cambiar de tipo?")) return;
+      form.reset();
+      selectKind(b.dataset.kind);
     }
     if (b.dataset.scope) { scope = b.dataset.scope; resetFilters(); }
     message(""); list();
@@ -328,11 +450,12 @@ const paymentReviews = (() => {
     const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - stage.offsetLeft) / Math.max(oldWidth, 1);
     const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - stage.offsetTop) / Math.max(oldHeight, 1);
     let width = viewport.clientWidth, height = viewport.clientHeight;
-    if (media.tagName === "IMG") {
-      if (!media.naturalWidth) return;
-      const fit = Math.min(width / media.naturalWidth, height / media.naturalHeight, 1);
-      width = media.naturalWidth * fit;
-      height = media.naturalHeight * fit;
+    if (media.tagName === "IMG" || media.tagName === "CANVAS") {
+      const w = media.naturalWidth ?? media.width, h = media.naturalHeight ?? media.height;
+      if (!w || !h) return;
+      const fit = Math.min(width / w, height / h, 1);
+      width = w * fit;
+      height = h * fit;
     }
     zoomIndex = index;
     const factor = zoomLevels[index];
@@ -354,10 +477,66 @@ const paymentReviews = (() => {
   $("reviewZoomIn").onclick = () => sizePreview(Math.min(zoomLevels.length-1, zoomIndex+1));
   $("reviewZoomFit").onclick = () => sizePreview(0);
   new ResizeObserver(() => { if ($("reviewDialog").open) sizePreview(); }).observe($("reviewPreview"));
-  async function preview(path,name,label) {
+
+  // WebKit can report an enabled PDF viewer and still leave blob frames blank.
+  // Render only the visible page, using local code and bytes, with a bounded
+  // canvas even for a full-resolution scan. Closing invalidates all pending work.
+  async function renderPdf(blob, stage, generation) {
+    const active = () => previewVersion === generation && stage.isConnected;
+    const prev = $("reviewPrevPage"), next = $("reviewNextPage");
+    const failed = () => {
+      if (!active()) return;
+      $("reviewZoom").hidden = true;
+      $("reviewPreview").textContent = "Usa «Abrir PDF completo» o descarga el archivo para verlo.";
+    };
+    try {
+      stage.textContent = "Preparando PDF…";
+      const [lib, bytes] = await Promise.all([
+        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
+      ]);
+      if (!active()) return;
+      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs", document.baseURI).href;
+      pdfTask = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
+      const doc = await pdfTask.promise;
+      if (!active()) return;
+      async function draw(number) {
+        prev.disabled = next.disabled = true;
+        const page = await doc.getPage(number);
+        if (!active()) return;
+        const base = page.getViewport({scale:1});
+        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
+        await page.render({canvas,viewport}).promise;
+        if (!active()) return;
+        page.cleanup();
+        stage.replaceChildren(canvas);
+        $("reviewPages").hidden = doc.numPages === 1;
+        $("reviewPageNumber").textContent = number+" / "+doc.numPages;
+        prev.disabled = number <= 1;
+        next.disabled = number >= doc.numPages;
+        prev.onclick = () => draw(number-1).catch(failed);
+        next.onclick = () => draw(number+1).catch(failed);
+        sizePreview(0);
+      }
+      await draw(1);
+    } catch { failed(); }
+  }
+
+  async function preview(path,name,label,localFile) {
     const selection = ++previewVersion;
     let blob;
-    try { blob = await readFile(path); }
+    try {
+      if (localFile) {
+        // Only the PDF viewer receives a frame. Other local documents stay
+        // download-only, even if their supplied MIME type is renderable HTML.
+        const pdf = (await localFile.slice(0,5).text()) === "%PDF-";
+        const image = /^image\/(?:jpeg|png|gif|webp|avif|heic|heif|bmp|tiff)$/i.test(localFile.type);
+        blob = localFile.slice(0,localFile.size,pdf ? "application/pdf" : image ? localFile.type : "application/octet-stream");
+      } else blob = await readFile(path);
+    }
     catch (error) {
       if (selection === previewVersion) throw error;
       return;
@@ -374,10 +553,14 @@ const paymentReviews = (() => {
       area.append(stage);
       $("reviewZoom").hidden = false;
       if (pdf) {
-        const frame = document.createElement("iframe");
-        frame.title = name;
-        frame.src = previewUrl+"#view=FitH&toolbar=1";
-        stage.append(frame);
+        if (!navigator.pdfViewerEnabled || navigator.vendor === "Apple Computer, Inc.") {
+          renderPdf(blob,stage,previewVersion);
+        } else {
+          const frame = document.createElement("iframe");
+          frame.title = name;
+          frame.src = previewUrl+"#view=FitH&toolbar=1";
+          stage.append(frame);
+        }
         $("reviewOpenPdf").href = previewUrl;
         $("reviewOpenPdf").hidden = false;
       } else {
@@ -659,18 +842,52 @@ const paymentReviews = (() => {
   };
   const fileLimit = 16 * 1024 * 1024;
   const noteInput = $("noteFile"), noteSlot = noteInput.closest(".review-attachment");
+  let selectedNote = null;
+  function inspectButton(control, file, label, text) {
+    control.dataset.reviewInspect = "";
+    control.setAttribute("aria-label","Revisar "+label.toLowerCase()+" · "+file.name);
+    control.title = "Revisar " + file.name;
+    control.querySelector("span").textContent = text;
+    control.onclick = () => preview(null,file.name,label,file).catch(()=>uploadStatus("No se pudo abrir el archivo."));
+  }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
   const addMessage = text => { $("reviewAddStatus").textContent = text; };
   let appendRow = null, appendBatch = "", appending = false;
 
   function resetDraft() { requestId = ""; uploadBatch = ""; }
-  function setNotePreview(file) {
+  function setNote(file, native = false) {
+    if (file && (!file.size || file.size > fileLimit)) {
+      uploadStatus("La nota está vacía o supera los 16 MB.");
+      if (native) setNote(selectedNote);
+      return false;
+    }
+    resetDraft();
+    selectedNote = file || null;
+    noteInput.required = !file;
+    if (!native) {
+      noteInput.value = "";
+      if (file && typeof DataTransfer === "function") {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        noteInput.files = transfer.files;
+      }
+    }
+    $("reviewNoteSelection").hidden = !file;
+    const inspect = $("reviewNoteSelection").querySelector("button");
+    if (file) inspectButton(inspect,file,"Nota",file.name);
+    else {
+      inspect.onclick = null;
+      inspect.removeAttribute("aria-label");
+      inspect.title = inspect.querySelector("span").textContent = "";
+    }
     const image = noteSlot.querySelector("img");
     if (image.src) URL.revokeObjectURL(image.src);
     image.removeAttribute("src");
     image.hidden = !file?.type.startsWith("image/");
     if (!image.hidden) image.src = URL.createObjectURL(file);
+    return true;
   }
+  $("reviewClearNote").onclick = () => { setNote(null); uploadStatus(""); };
   function proofPicker(input,onChange,feedback) {
     const list = input.closest(".review-attachment").querySelector("ol");
     let selected = [];
@@ -687,36 +904,48 @@ const paymentReviews = (() => {
       input.required = selected.length === 0;
       selected.forEach((file,index)=>{
         const li = document.createElement("li");
+        const inspect = document.createElement("button");
+        inspect.type = "button";
         if (file.type.startsWith("image/")) {
           const img = new Image();
-          img.alt = ""; img.src = URL.createObjectURL(file); li.append(img);
+          img.alt = ""; img.src = URL.createObjectURL(file); inspect.append(img);
         }
-        const label = document.createElement("span");
-        label.textContent = (index+1)+". "+file.name;
+        inspect.append(document.createElement("span"));
+        inspectButton(inspect,file,"Comprobante "+(index+1),(index+1)+". "+file.name);
         const remove = button("Quitar",()=>{
           selected.splice(index,1); render(); onChange(); feedback("");
         });
         remove.setAttribute("aria-label","Quitar comprobante "+(index+1));
-        li.append(label,remove); list.append(li);
+        li.append(inspect,remove); list.append(li);
       });
     }
     function add(files) {
       if (!files.length) return;
       const invalid = files.find(file=>!file.size || file.size > fileLimit);
       if (invalid) { render(); feedback("«"+invalid.name+"» está vacío o supera los 16 MB."); return; }
-      selected.push(...files); render(); onChange();
-      feedback(selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.");
+      const key = file => window.reviewChatPicker?.sourceKey(file);
+      const used = new Set(selected.map(key).filter(Boolean));
+      const additions = files.filter(file => {
+        const id = key(file);
+        if (!id) return true;
+        if (used.has(id)) return false;
+        used.add(id);
+        return true;
+      });
+      if (additions.length) { selected.push(...additions); render(); onChange(); }
+      feedback((selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.") +
+        (files.length !== additions.length ? " Se omitieron los comprobantes repetidos del chat." : ""));
     }
     input.addEventListener("change",()=>add(Array.from(input.files)));
     return {add, files:()=>selected.slice(), reset:()=>{selected=[];render();}};
   }
-  const proofs = proofPicker($("proofFile"),resetDraft,message);
+  const proofs = proofPicker($("proofFile"),resetDraft,uploadStatus);
   const laterProofs = proofPicker($("reviewAddFiles"),()=>{appendBatch="";},addMessage);
-  form.addEventListener("reset",()=>{ setNotePreview(null); proofs.reset(); resetDraft(); });
-  noteInput.addEventListener("change",()=>{ resetDraft(); setNotePreview(noteInput.files[0]); });
+  form.addEventListener("reset",()=>{ setNote(null); proofs.reset(); uploadStatus(""); });
+  noteInput.addEventListener("change",()=>{ uploadStatus(""); setNote(noteInput.files[0],true); });
   document.addEventListener("paste", event => {
     if (uploading || appending || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
-        $("reviewDialog").open || deleteDialog.open || $("authGate")) return;
+        choice.open || $("reviewChatPicker")?.open || $("reviewDialog").open || deleteDialog.open || $("authGate")) return;
     const clipboard = event.clipboardData;
     let images = Array.from(clipboard?.files || []).filter(file=>file.type.startsWith("image/"));
     if (!images.length) images = Array.from(clipboard?.items || []).filter(item=>item.kind==="file" && item.type.startsWith("image/")).map(item=>item.getAsFile()).filter(Boolean);
@@ -724,12 +953,9 @@ const paymentReviews = (() => {
     event.preventDefault();
     if (addDialog.open) { laterProofs.add(images); return; }
     const target = event.target.closest?.(".review-attachment");
-    if (target?.dataset.slot === "proof" || (!target && noteInput.files.length)) { proofs.add(images); return; }
-    if (images.length !== 1) { message("Elige una imagen para la nota o pega las imágenes en Comprobantes de pago."); return; }
-    if (!images[0].size || images[0].size > fileLimit) { message("La imagen debe pesar hasta 16 MB."); return; }
-    const transfer = new DataTransfer();
-    transfer.items.add(images[0]); noteInput.files = transfer.files;
-    noteInput.dispatchEvent(new Event("change",{bubbles:true})); message("Imagen pegada en la nota.");
+    if (target?.dataset.slot === "proof" || (!target && selectedNote)) { proofs.add(images); return; }
+    if (images.length !== 1) return uploadStatus("Elige una imagen para la nota o pega las imágenes en Comprobantes de pago.");
+    if (setNote(images[0])) uploadStatus("Imagen pegada en la nota.");
   });
 
   async function stageFiles(id,batch,files,feedback,session) {
@@ -746,24 +972,37 @@ const paymentReviews = (() => {
   form.onsubmit = async e => {
     e.preventDefault();
     if (uploading) return;
-    const note = noteInput.files[0], files = proofs.files(), session = epoch;
-    if (!note?.size || note.size > fileLimit || !files.length) { message("Adjunta una imagen de la nota y al menos un comprobante, de hasta 16 MB cada uno."); return; }
+    const note = selectedNote, files = proofs.files(), session = epoch, chat = origin;
+    if (!note?.size || note.size > fileLimit || !files.length) return uploadStatus("Adjunta la nota y al menos un comprobante, de hasta 16 MB cada uno.");
+    if (choice.open || $("reviewChatPicker")?.open || workspace.hidden || !role) return;
     uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
     try {
       const data = new FormData();
       data.set("id",requestId); data.set("kind",kind); data.set("note",note); data.set("proof",files[0]);
+      if (chat) {
+        uploadStatus("Comprobando el chat de origen…");
+        const adId = await adLookup;
+        if (session !== epoch) return;
+        if (chat !== origin || !chat.valid()) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+        data.set("sourceConversationId",chat.chatId);
+        if (kind === "sale" && adId) data.set("adId",adId);
+      }
       if (files.length > 1) {
         uploadBatch ||= crypto.randomUUID();
-        await stageFiles(requestId,uploadBatch,files.slice(1),message,session);
+        await stageFiles(requestId,uploadBatch,files.slice(1),uploadStatus,session);
         data.set("batch",uploadBatch); data.set("count",String(files.length-1));
       }
-      message("Guardando el folio…");
+      uploadStatus("Guardando el folio…");
       const row = await (await request("/records",{method:"POST",body:data})).json();
       if (session !== epoch) return;
       sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no}));
       form.reset(); scope="active"; resetFilters();
-      await list(); message("Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.")); focusSteps();
-    } catch(error) { if (session===epoch) message(error.message); }
+      await list();
+      if (session === epoch) {
+        const summary = "Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.");
+        uploadStatus(summary); message(summary); focusSteps();
+      }
+    } catch(error) { if (session===epoch) uploadStatus(error.message); }
     finally { uploading=false; disableForm(form,false); }
   };
   function closeAddProofs() {
@@ -791,5 +1030,5 @@ const paymentReviews = (() => {
     } catch(error) { if (session===epoch) addMessage(error.message); }
     finally { appending=false; disableForm(addForm,false); }
   };
-  return {open,lock};
+  return {open,lock,fromChat,leave};
 })();

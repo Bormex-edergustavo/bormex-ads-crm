@@ -53,6 +53,10 @@ async function backend(input, options = {}) {
   assert.equal(pathname,"/rest/v1/crm_payment_reviews","Only the review ledger may be changed");
   const id = searchParams.get("id")?.slice(3);
   const record = records.get(id);
+  // Apply the server's select projection, including extra_proofs as a nested field.
+  const fields = searchParams.get("select")?.replace(/:\w+\([^)]*\)/g,"").split(",");
+  const project = row => !fields || fields.includes("*") ? row :
+    Object.fromEntries(fields.map(k=>[k,row[k]]));
   if (method === "POST") {
     const item = JSON.parse(options.body);
     item.confirmed_at = null;
@@ -60,7 +64,7 @@ async function backend(input, options = {}) {
       return Boolean(item.confirmed_at && item.excel_recorded_at && (item.kind === "supplement" || item.system_recorded_at));
     }});
     records.set(item.id,item);
-    return Response.json([item],{status:201});
+    return Response.json([project(item)],{status:201});
   }
   if (method === "PATCH") {
     const update = JSON.parse(options.body);
@@ -72,12 +76,12 @@ async function backend(input, options = {}) {
     if (record && (predicate === "is.null" ? !record[column] : record[column] === predicate.slice(3)) && (!searchParams.has("kind") || "eq."+record.kind === searchParams.get("kind"))) Object.assign(record,update);
     return new Response(null,{status:204});
   }
-  if (id) return Response.json(record?[record]:[]);
+  if (id) return Response.json(record?[project(record)]:[]);
   return Response.json([...records.values()].filter(row =>
     "eq."+row.kind === searchParams.get("kind") &&
     searchParams.get("is_archived") === "eq."+row.is_archived &&
     ["confirmed_at","excel_recorded_at","system_recorded_at"].every(col => !searchParams.has(col) ||
-      (row[col] ? "not.is.null" : "is.null") === searchParams.get(col))));
+      (row[col] ? "not.is.null" : "is.null") === searchParams.get(col))).map(project));
 }
 vm.runInNewContext(stripTypeScriptTypes(source,{mode:"transform"}), {
   Deno:{env:{get:k=>k==="SUPABASE_URL"?"https://test.local":"local-service"},serve:fn=>{handle=fn;}},
@@ -108,6 +112,75 @@ test("Un documento antiguo del sitio se actualiza conservando el enlace privado 
   const updated=next.href; next=null; run(updated);
   assert.equal(next,null); assert.match(status.textContent,/Actualiza/);
 });
+test("Ventas y complementos admiten una nota PDF con comprobante de imagen sin perder permisos ni duplicar", async () => {
+  for (const kind of ["sale","supplement"]) {
+    const body=form(kind), id=body.get("id"), prefix="/records/"+id;
+    const note="%PDF-1.7 nota "+kind, proof=Buffer.from("89504e470d0a1a0a","hex");
+    body.set("note",new Blob([note],{type:"application/octet-stream"}),"nota.pdf");
+    body.set("proof",new Blob([proof]),"pago.png");
+    const submit=()=>call("/records","shortUploader",{method:"POST",body});
+    assert.equal((await submit()).status,201);
+    assert.equal((await submit()).status,200);
+    const row=await (await call(prefix)).json();
+    assert.equal(row.kind,kind);
+    assert.equal(row.note_type,"application/pdf");
+    assert.equal(row.proof_type,"image/png");
+    assert.equal(row.confirmed_at,null);
+    assert.equal((await call(prefix+"/note","shortUploader")).status,403);
+    const saved=await call(prefix+"/note");
+    assert.equal(saved.headers.get("content-type"),"application/pdf");
+    assert.equal(await saved.text(),note);
+    assert.deepEqual(Buffer.from(await (await call(prefix+"/proof")).arrayBuffer()),proof);
+  }
+  assert.equal(records.size,2);
+  assert.equal(files.size,4);
+});
+test("Los archivos de tipo desconocido solo se descargan y la nota sigue siendo obligatoria", async () => {
+  const body=form("sale"), id=body.get("id"), submit=()=>call("/records","reviewer",{method:"POST",body});
+  body.delete("note");
+  assert.equal((await submit()).status,400);
+  body.set("note",new Blob([]),"vacío.pdf");
+  assert.equal((await submit()).status,400);
+  assert.equal(files.size,0);
+  const contents="<p>Documento de prueba</p>";
+  body.set("note",new Blob([contents],{type:"image/png"}),"nota.png");
+  assert.equal((await submit()).status,201);
+  const result=await call("/records/"+id+"/note");
+  assert.equal(result.headers.get("content-type"),"application/octet-stream");
+  assert.equal(result.headers.get("content-disposition"),"attachment");
+  assert.equal(result.headers.get("x-content-type-options"),"nosniff");
+  assert.equal(await result.text(),contents);
+});
+test("El origen del chat se conserva en privado y los complementos no heredan anuncios", async () => {
+  for (const kind of ["sale","supplement"]) {
+    const body=form(kind), id=body.get("id");
+    const chat="test-chat:"+kind, ad="120000000000000001";
+    body.set("sourceConversationId",chat);
+    if (kind==="sale") body.set("adId",ad);
+    const submit=()=>call("/records","reviewer",{method:"POST",body});
+    const result=await submit();
+    assert.equal(result.status,201);
+    assert.equal(records.get(id).source_conversation_id,chat);
+    assert.equal(records.get(id).source_ad_id,kind==="sale"?ad:null);
+    for (const response of [result,await submit(),await call("/records/"+id),
+        await call("/records?kind="+kind+"&status=all")]) {
+      assert.doesNotMatch(await response.text(),/source_(?:conversation|ad)_id|test-chat|120000000000000001/);
+    }
+  }
+});
+test("Un origen ambiguo o un anuncio inválido no sube ni registra documentos", async () => {
+  for (const [kind,chat,ad] of [
+    ["sale",null,"12345678"],["sale","a b",null],["sale","x".repeat(513),null],
+    ["sale","chat","invalid"],["supplement","chat","12345678"],["sale",["a","b"],null],
+  ]) {
+    const body=form(kind);
+    if (chat) for (const value of [chat].flat()) body.append("sourceConversationId",value);
+    if (ad) body.set("adId",ad);
+    assert.equal((await call("/records","shortUploader",{method:"POST",body})).status,400);
+  }
+  assert.equal(records.size,0);
+  assert.equal(files.size,0);
+});
 test("Varios comprobantes se vinculan al mismo folio de forma íntegra, privada e idempotente", async () => {
   for (const kind of ["sale","supplement"]) {
     const upload=form(kind), id=upload.get("id"), batch=randomUUID();
@@ -118,6 +191,8 @@ test("Varios comprobantes se vinculan al mismo folio de forma íntegra, privada 
       return call("/proof-uploads","shortUploader",{method:"POST",body:part});
     };
     upload.set("batch",batch); upload.set("count","3");
+    upload.set("sourceConversationId","chat-con-varios-comprobantes");
+    if (kind==="sale") upload.set("adId","120000000000000001");
     const submit=()=>call("/records","reviewer",{method:"POST",body:upload});
     assert.equal((await stage(1,"dos")).status,201);
     assert.equal((await stage(1,"dos")).status,200);
@@ -130,6 +205,10 @@ test("Varios comprobantes se vinculan al mismo folio de forma íntegra, privada 
     assert.equal((await submit()).status,200);
     const row=await (await call("/records/"+id)).json();
     assert.equal(row.extra_proofs.length,3);
+    assert.equal(records.get(id).source_conversation_id,"chat-con-varios-comprobantes");
+    assert.equal(records.get(id).source_ad_id,kind==="sale"?"120000000000000001":null);
+    assert.equal(row.source_conversation_id,undefined);
+    assert.equal(row.source_ad_id,undefined);
     for (const [i,item] of row.extra_proofs.entries()) {
       const url="/records/"+id+"/proofs/"+item.id;
       assert.equal(await (await call(url)).text(),"%PDF-"+["dos","tres","cuatro"][i]);

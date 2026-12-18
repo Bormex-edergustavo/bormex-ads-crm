@@ -1,0 +1,100 @@
+/* Uses the same green/blue theme and motion preferences as Confirmaciones. */
+#reviewChatPicker {
+  width: min(704px, calc(100vw - 20px)); max-width: 100vw; max-height: 90dvh;
+  padding: 20px; margin: auto; border: 0; border-radius: 20px;
+  background: var(--surface-strong); color: var(--text); box-shadow: var(--shadow-lg);
+  font-size: 14px; overflow: auto; overscroll-behavior: contain;
+}
+#reviewChatPicker[open] { display: flex; flex-direction: column; gap: 12px; }
+#reviewChatPicker::backdrop { background: #1227318a; }
+#reviewChatPicker :where(header, footer, .review-chat-toolbar) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+}
+#reviewChatPicker header > div { min-width: 0; }
+#reviewChatPicker h2 { margin: 0; color: var(--text-strong); font-size: 20px; letter-spacing: -.025em; outline: none; }
+#reviewChatPicker p { margin: 0; font-size: 13px; color: var(--muted-strong); line-height: 1.4; }
+#reviewPickerContact { padding-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reviewChatPicker [role=status]:empty { display: none; }
+#reviewChatPicker [role=group] {
+  display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-muted);
+}
+#reviewChatPicker :where(header button, .review-chat-toolbar button, [data-review-older]) {
+  display: grid; place-items: center; flex: none; padding: 0 14px; min-height: 36px;
+  color: var(--muted-strong); background: transparent; border: 0; border-radius: 9px;
+  font-size: 13px; font-weight: 650;
+}
+#reviewChatPicker :is(header button, [data-review-size]) {
+  width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 22px; color: var(--primary-strong);
+  background: var(--surface-muted);
+}
+#reviewChatPicker [data-review-filter][aria-pressed="true"] {
+  background: #fff; box-shadow: var(--shadow-sm); color: var(--primary-strong);
+}
+#reviewChatPicker [data-review-size][aria-pressed="true"] { color: white; background: var(--primary); }
+#reviewChatPicker .review-chat-scroll {
+  min-height: 88px; max-height: 58dvh; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; padding: 3px;
+}
+#reviewChatPicker .review-chat-grid {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px;
+}
+#reviewChatPicker .review-chat-large .review-chat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#reviewChatPicker .review-chat-large [data-review-pick] strong { white-space: normal; overflow-wrap: anywhere; }
+#reviewChatPicker [data-review-pick] {
+  display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 3px;
+  text-align: left; border-radius: 12px; border: 1px solid var(--border); padding: 4px 4px 8px;
+  background: white; color: var(--text); font-size: 12px; line-height: 1.3;
+}
+#reviewChatPicker [data-review-pick] :is(strong, time, .review-chat-direction) {
+  padding-inline: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#reviewChatPicker .review-chat-media {
+  display: flex; position: relative; flex-direction: column; align-items: center; justify-content: center;
+  aspect-ratio: 1.3; background: #f0f3f6; border-radius: 8px; overflow: hidden; gap: 4px;
+  color: var(--muted-strong); margin-bottom: 3px; font-weight: 600;
+}
+#reviewChatPicker .review-chat-large .review-chat-media { aspect-ratio: .87; }
+#reviewChatPicker .review-chat-media img {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain;
+}
+#reviewChatPicker .review-chat-media img:not([src]) { visibility: hidden; }
+#reviewChatPicker .review-chat-media b {
+  position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; color: white; background: #17253744;
+  border: 2px solid white; box-shadow: 0 1px 4px #14202c3f; font-variant-numeric: tabular-nums;
+}
+#reviewChatPicker .review-chat-direction { font-weight: 600; color: var(--primary-strong); }
+#reviewChatPicker time { font-size: 11px; color: var(--muted-strong); }
+#reviewChatPicker [data-review-pick][aria-pressed="true"] {
+  background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary);
+}
+#reviewChatPicker [data-review-pick][aria-pressed="true"] b { background: var(--primary); }
+#reviewChatPicker [data-review-older] {
+  color: var(--primary-strong); background: var(--surface-muted); margin-top: 12px; width: 100%; min-height: 40px;
+}
+#reviewChatPicker .review-chat-empty { padding-block: 20px; text-align: center; }
+#reviewChatPicker [role=status] { overflow-wrap: anywhere; }
+#reviewChatPicker footer { justify-content: flex-end; }
+#reviewChatPicker footer button { font-weight: 650; min-height: 42px; }
+#reviewChatPicker button:focus-visible { outline: 2px solid var(--primary-strong); outline-offset: 1px; }
+@media (hover:hover) and (pointer:fine) {
+  #reviewChatPicker [data-review-pick]:enabled:hover { border-color: var(--primary); }
+  #reviewChatPicker [data-review-filter]:hover { color: var(--primary-strong); }
+}
+@media (max-width: 640px) {
+  #reviewChatPicker { padding: 14px; max-height: 94dvh; }
+  #reviewChatPicker .review-chat-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+  #reviewChatPicker .review-chat-large .review-chat-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 480px) {
+  #reviewChatPicker .review-chat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #reviewChatPicker h2 { font-size: 18px; }
+  #reviewChatPicker [data-review-filter] { padding-inline: 10px; }
+  #reviewChatPicker footer button { padding-inline: 10px; font-size: 13px; }
+  #reviewChatPicker [data-review-use] { flex: 1; white-space: normal; }
+}
+@media (max-width: 355px), (max-height: 480px) {
+  #reviewChatPicker[open] { padding: 10px; gap: 7px; max-height: 98dvh; }
+  #reviewChatPicker [data-review-filter] { padding-inline: 7px; }
+  #reviewChatPicker footer button { padding-inline: 7px; }
+}

@@ -24,7 +24,7 @@ function mount() {
     getAttachmentType:a=>a.type, mediaUrlFilename:()=> "foto.jpg", File,
   };
   const actions = runInNewContext(source.replace("return { isRemoved,",
-    "return { save, bodyText, copyFile, chatPhotos, photoAsset, prepare, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
+    "return { save, bodyText, chatPhotos, photoAsset, prepare, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
   const ui = runInNewContext(controls.replace("return { sync,","return { quote, sync,") + "\nmessageActions", ctx);
   return { actions,ui,ctx,store,paths,cleared };
 }

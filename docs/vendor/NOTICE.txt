@@ -6,3 +6,8 @@ https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/build
 https://github.com/ffmpegwasm/ffmpeg.wasm/blob/main/LICENSE
 FFmpeg source and license: https://ffmpeg.org/legal.html
 These assets run only when preparing media. No content is sent to FFmpeg or a third-party conversion service.
+
+Mozilla PDF.js (pdfjs-dist 6.5.438, Apache-2.0). Unmodified legacy/build/pdf.min.mjs
+and pdf.worker.min.mjs from https://www.npmjs.com/package/pdfjs-dist/v/6.5.438.
+License in pdfjs-6.5.438/LICENSE. Source at https://github.com/mozilla/pdf.js.
+Loaded on demand to preview private PDFs locally in Confirmaciones.

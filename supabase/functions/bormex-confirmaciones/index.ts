@@ -50,6 +50,21 @@ function getKind(kind: unknown) {
   if (kind !== "sale" && kind !== "supplement") throw new Problem(400, "Selecciona venta o complemento.");
   return kind;
 }
+// Private provenance on the review itself. The existing public projections
+// deliberately leave these values out, even for callers using a review key.
+function reviewSource(form: FormData, kind: string) {
+  const chat = form.get("sourceConversationId"), ad = form.get("adId");
+  if (chat === null && ad === null) return {};
+  if (typeof chat !== "string" || !chat || chat.length > 512 || /[\s\x00-\x1f\x7f]/.test(chat)
+      || form.getAll("sourceConversationId").length !== 1) {
+    throw new Problem(400,"Selecciona una conversación de origen válida.");
+  }
+  if (ad !== null && (kind !== "sale" || typeof ad !== "string" || !/^\d{8,32}$/.test(ad)
+      || form.getAll("adId").length !== 1)) {
+    throw new Problem(400,"La referencia del anuncio no corresponde al registro.");
+  }
+  return {source_conversation_id:chat, source_ad_id:ad};
+}
 function getFile(form: FormData, name: string) {
   const f = form.get(name);
   if (!(f instanceof File) || !f.size) throw new Problem(400, "Adjunta la nota y el comprobante de pago.");
@@ -205,15 +220,17 @@ async function submit(req: Request, select: string) {
   const f = await req.formData();
   const id = String(f.get("id"));
   const kind = getKind(f.get("kind"));
+  const source = reviewSource(f,kind);
   if (!uuid.test(id)) throw new Problem(400,"Identificador inválido.");
   const batch = f.has("batch") ? batchInfo(f.get("batch"),f.get("count")) : null;
   const note = getFile(f,"note"), proof = getFile(f,"proof");
+  // Both slots accept documents. Only a recognized image or PDF signature
+  // enables a preview. Everything else is served as a binary download.
   const [note_type,proof_type] = await Promise.all([fileType(note),fileType(proof)]);
-  if (!note_type.startsWith("image/")) throw new Problem(400,"La nota debe ser una imagen.");
   const [previous] = await lookup(id, select);
   if (previous) return json(previous);
   const folder = crypto.randomUUID();
-  const entry = {id,kind,folder,note_name:note.name.slice(0,255),proof_name:proof.name.slice(0,255),note_type,proof_type};
+  const entry = {id,kind,folder,note_name:note.name.slice(0,255),proof_name:proof.name.slice(0,255),note_type,proof_type,...source};
   try {
     for (const [slot,file] of [["note",note],["proof",proof]] as const) {
       const r = await internal(storage + bucket + "/" + folder + "/" + slot, {method:"POST",headers:{"content-type":"application/octet-stream"},body:file});

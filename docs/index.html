@@ -8,11 +8,12 @@
     <link rel="stylesheet" href="styles.css?v=20261218-drawer-1" />
     <link rel="stylesheet" href="thread-media.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="message-tools.css?v=20261218-photos-1" />
+    <link rel="stylesheet" href="review-chat-picker.css?v=20261218-ticket-1" />
     <link rel="stylesheet" href="message-actions.css?v=20261218-photos-1" />
     <link rel="stylesheet" href="composer-reply.css?v=20261218-normal-1" />
     <link rel="stylesheet" href="stages.css?v=20261218-normal-1" />
     <link rel="stylesheet" href="crm-motion.css?v=20261218-drawer-1" />
-    <link rel="stylesheet" href="reviews-motion.css?v=20261218-profile-1" />
+    <link rel="stylesheet" href="reviews-motion.css?v=20261218-ticket-1" />
     <link rel="stylesheet" href="team.css?v=20261218-photos-1" />
   </head>
   <body data-view="crm">
@@ -213,7 +214,7 @@
               <header class="inbox-heading">
                 <h2>Chats</h2>
                 <div class="inbox-heading-actions">
-                  <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta" aria-label="Registrar venta"><i data-lucide="receipt-text"></i></button>
+                  <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta o complemento" aria-label="Registrar venta o complemento"><i data-lucide="receipt-text"></i></button>
                   <details class="chat-popover inbox-options">
                     <summary class="chat-icon-button" title="Menú del CRM" aria-label="Menú del CRM"><i data-lucide="ellipsis-vertical"></i></summary>
                     <div class="chat-popover-content">
@@ -364,6 +365,26 @@
         </section>
 
         <section class="view" id="reviewsView">
+          <dialog id="reviewKindDialog" aria-labelledby="reviewKindTitle" aria-describedby="reviewKindContact">
+            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat">×</button></div>
+            <h2 id="reviewKindTitle">¿Qué vas a cargar?</h2>
+            <p id="reviewKindContact"></p>
+            <button type="button" data-review-kind="sale">
+              <i data-lucide="receipt-text"></i><span><strong>Venta</strong><small>Nota de venta y comprobantes de pago</small></span><i data-lucide="chevron-right"></i>
+            </button>
+            <button type="button" data-review-kind="supplement">
+              <i data-lucide="wallet"></i><span><strong>Complemento de pago</strong><small>Nota del pedido y comprobantes del abono</small></span><i data-lucide="chevron-right"></i>
+            </button>
+            <div id="reviewConflict" hidden>
+              <p id="reviewConflictText"></p>
+              <button type="button" class="secondary-button" id="reviewKeep">Conservar y revisar borrador</button>
+              <button type="button" class="secondary-button" id="reviewReplace">Descartar borrador y continuar</button>
+            </div>
+          </dialog>
+          <div id="reviewOrigin" hidden>
+            <button class="secondary-button" type="button" data-review-back>← Volver al chat</button>
+            <span><strong id="reviewOriginName"></strong><small id="reviewOriginDetail"></small></span>
+          </div>
           <section class="panel review-login" id="reviewGate">
             <h2>Acceso a confirmaciones</h2>
             <form id="reviewUnlock"><label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
@@ -378,17 +399,27 @@
               <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
               <form id="reviewUpload">
                 <div class="review-attachment" data-slot="note" role="group" tabindex="0" aria-labelledby="noteLabel" aria-describedby="reviewPasteHelp">
-                  <label id="noteLabel" for="noteFile">Imagen de la nota</label>
-                  <input id="noteFile" type="file" name="note" accept="image/*,.heic,.heif,.avif" required>
-                  <img class="review-thumbnail" alt="Vista previa de la nota" hidden>
+                  <label id="noteLabel" for="noteFile">Nota del pedido</label>
+                  <button class="secondary-button" type="button" data-review-chat="note" hidden>Elegir nota del chat</button>
+                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                    <input id="noteFile" type="file" name="note" required>
+                  </label>
+                  <div id="reviewNoteSelection" hidden>
+                    <button type="button" data-review-inspect><img class="review-thumbnail" alt="" hidden><span></span></button>
+                    <button type="button" class="secondary-button" id="reviewClearNote">Quitar</button>
+                  </div>
                 </div>
                 <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
                   <label id="proofLabel" for="proofFile">Comprobantes de pago</label>
-                  <input id="proofFile" type="file" name="proof" multiple required>
+                  <button class="secondary-button" type="button" data-review-chat="proof" hidden>Elegir comprobantes del chat</button>
+                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                    <input id="proofFile" type="file" name="proof" multiple required>
+                  </label>
                   <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
                 </div>
               <button class="primary-button">Enviar a confirmación</button></form>
-              <small>Puedes elegir uno o varios comprobantes, juntos o por separado. Hasta 16 MB por archivo.</small>
+              <small>Una nota y uno o varios comprobantes. Fotos, PDF u otros archivos de hasta 16 MB cada uno.</small>
+              <p id="reviewUploadStatus" role="status"></p>
             </section>
             <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
               <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
@@ -452,6 +483,11 @@
               <output id="reviewZoomLevel" aria-live="polite">100%</output>
               <button type="button" id="reviewZoomIn" aria-label="Acercar">+</button>
               <button type="button" id="reviewZoomFit">Ajustar</button>
+              <span id="reviewPages" hidden>
+                <button type="button" id="reviewPrevPage" aria-label="Página anterior">‹</button>
+                <output id="reviewPageNumber"></output>
+                <button type="button" id="reviewNextPage" aria-label="Página siguiente">›</button>
+              </span>
             </div>
             <div id="reviewPreview" tabindex="0" aria-label="Vista del documento"></div>
             <div class="review-row-actions"><a class="secondary-button" id="reviewDownload">Descargar archivo</a>
@@ -504,7 +540,7 @@
                 ID del anuncio opcional
                 <input name="adId" list="adIdOptions" aria-label="ID del anuncio opcional" aria-describedby="saleAttributionStatus" placeholder="El CRM lo llena solo cuando Meta lo entrega" />
                 <datalist id="adIdOptions"></datalist>
-                <small id="saleAttributionStatus" role="status" aria-live="polite">El anuncio se detecta al abrir una venta desde el chat.</small>
+                <small id="saleAttributionStatus" role="status" aria-live="polite">Se comprobará el anuncio para este número al guardar.</small>
               </label>
               <div class="form-actions full">
                 <button class="primary-button" type="submit">Guardar venta</button>
@@ -715,15 +751,16 @@
       <div role="status"></div>
     </dialog>
     <script src="thread-media.js?v=20261218-profile-1"></script>
-    <script src="message-tools.js?v=20261218-photos-1"></script>
+    <script src="message-tools.js?v=20261218-ticket-1"></script>
     <script src="message-actions.js?v=20261218-photos-1"></script>
     <script src="composer.js?v=20261218-normal-1"></script>
     <script src="stages.js?v=20261218-normal-1"></script>
-    <script src="payment-reviews.js?v=20261218-profile-1"></script>
+    <script src="review-chat-picker.js?v=20261218-ticket-1"></script>
+    <script src="payment-reviews.js?v=20261218-ticket-1"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script src="crm-motion.js?v=20261218-profile-1"></script>
     <script src="team.js?v=20261218-photos-1"></script>
-    <script src="app.js?v=20261218-photos-1"></script>
+    <script src="app.js?v=20261218-ticket-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

@@ -184,6 +184,7 @@ const messageTools = (() => {
     load();
     for (const id of removed.keys()) chatComposer.clearRemovedReply(id);
     if (session && !current(session)) close();
+    window.reviewChatPicker?.sync();
     if (getActiveView() === "crm") {
       threadMedia.leave();
       window.crmStages?.closePreview();
@@ -632,5 +633,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, forward, remove, close };
+  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, remove, close };
 })();

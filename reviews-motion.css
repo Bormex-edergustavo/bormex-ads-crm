@@ -2,6 +2,7 @@
    actual button size, including when the labels wrap on a phone. */
 #reviewsView {
   --review-ease: cubic-bezier(.22, 1, .36, 1);
+  scroll-margin-top: 120px;
 }
 #reviewsView .review-tabs {
   position: relative;
@@ -104,4 +105,69 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The ticket uses the existing sale and supplement colors side by side. */
+#reviewKindDialog {
+  width:min(430px,calc(100vw - 24px)); max-width:100vw; max-height:92dvh;
+  margin:auto; padding:22px; border:none; border-radius:20px;
+  background:var(--surface-strong); color:var(--text); box-shadow:0 16px 56px #10263d35;
+}
+#reviewKindDialog::backdrop { background:#1227318a; }
+#reviewKindDialog .review-bar { margin:0 0 12px; color:var(--muted-strong); font-size:14px; font-weight:650; }
+#reviewKindDialog [data-review-cancel] {
+  font:inherit; font-size:22px; width:36px; height:36px; padding:0;
+  border:0; border-radius:50%; color:var(--text); background:var(--surface-muted);
+}
+#reviewKindTitle { margin:0; font-size:23px; letter-spacing:-.03em; }
+#reviewKindContact { overflow-wrap:anywhere; margin:6px 0 20px; color:var(--muted-strong); }
+#reviewKindDialog [data-review-kind] {
+  --kind-color:#087058;
+  padding:16px 14px; width:100%; min-height:80px; margin-top:10px;
+  display:grid; grid-template-columns:24px 1fr 18px; gap:12px; align-items:center;
+  background:#edf9f3; border:1px solid #c1eadb; border-radius:15px;
+  text-align:left; color:var(--kind-color); font-size:16px;
+}
+#reviewKindDialog [data-review-kind=supplement] { --kind-color:#115798; background:#eff7ff; border-color:#c6e2f9; }
+#reviewKindDialog [data-review-kind]:is(:hover,:focus-visible) { border-color:var(--kind-color); }
+#reviewKindDialog [data-review-kind] small { display:block; margin-top:3px; color:#405569; font-size:13px; line-height:1.4; }
+#reviewKindDialog [data-review-kind] svg:last-child { width:18px; }
+#reviewConflict { font-size:14px; overflow-wrap:anywhere; }
+#reviewConflict button { width:100%; margin-top:5px; }
+#reviewConflict #reviewReplace { color:#9f253d; }
+#reviewOrigin { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px; scroll-margin-top:120px; }
+#reviewOrigin span { min-width:0; flex:1 1 128px; overflow-wrap:anywhere; }
+#reviewOrigin small { display:block; margin-top:2px; }
+#reviewNoteSelection { display:flex; align-items:center; gap:.5rem; font-size:14px; }
+#reviewNoteSelection span { min-width:0; flex:1; overflow-wrap:anywhere; }
+#reviewNoteSelection #reviewClearNote { min-height:36px; padding:.4rem .65rem; }
+#reviewsView [data-review-inspect] {
+  display:flex; align-items:center; gap:10px; min-height:40px; padding:0; text-align:left;
+  background:transparent; border:0; color:var(--primary-strong); font-size:14px;
+  min-width:0; flex:1; box-shadow:none;
+}
+#reviewsView [data-review-inspect] span { min-width:0; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px; }
+#reviewsView [data-review-inspect] img { width:52px; height:52px; flex:none; object-fit:contain; border-radius:6px; }
+#reviewUpload .review-local-file {
+  display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden;
+  min-height:38px; padding:6px; border-radius:8px; font-size:14px; color:var(--primary-strong);
+  border:1px dashed var(--border); cursor:pointer; text-align:center;
+}
+#reviewUpload .review-local-file:is(:hover,:focus-within) { outline:2px solid var(--primary); outline-offset:1px; }
+#reviewUpload .review-local-file input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#reviewUpload [data-review-chat] { justify-content:center; min-height:42px; color:var(--primary-strong); }
+#reviewUploadStatus { color:var(--text); font-weight:600; margin:12px 0 0; }
+#reviewUploadStatus:empty { display:none; }
+#reviewPages { display:inline-flex; align-items:center; gap:8px; font-size:14px; }
+#reviewPages button { font-size:20px; }
+#reviewPreview canvas { display:block; width:100%; height:100%; }
+#reviewUpload .review-attachment { grid-template-columns:minmax(0,1fr); }
+@media(max-width:540px) {
+  #reviewUpload > .primary-button { width:100%; justify-content:center; }
+  #reviewUpload .review-attachment { flex-basis:100%; }
+  #reviewKindDialog { padding:16px; }
+  #reviewKindDialog [data-review-kind] { padding:14px 10px; gap:9px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #reviewKindDialog[open] { animation: showMessageTool .16s ease-out; }
 }

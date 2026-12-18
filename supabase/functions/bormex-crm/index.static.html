@@ -2671,6 +2671,109 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 
 </style>
     <style>
+/* Uses the same green/blue theme and motion preferences as Confirmaciones. */
+#reviewChatPicker {
+  width: min(704px, calc(100vw - 20px)); max-width: 100vw; max-height: 90dvh;
+  padding: 20px; margin: auto; border: 0; border-radius: 20px;
+  background: var(--surface-strong); color: var(--text); box-shadow: var(--shadow-lg);
+  font-size: 14px; overflow: auto; overscroll-behavior: contain;
+}
+#reviewChatPicker[open] { display: flex; flex-direction: column; gap: 12px; }
+#reviewChatPicker::backdrop { background: #1227318a; }
+#reviewChatPicker :where(header, footer, .review-chat-toolbar) {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+}
+#reviewChatPicker header > div { min-width: 0; }
+#reviewChatPicker h2 { margin: 0; color: var(--text-strong); font-size: 20px; letter-spacing: -.025em; outline: none; }
+#reviewChatPicker p { margin: 0; font-size: 13px; color: var(--muted-strong); line-height: 1.4; }
+#reviewPickerContact { padding-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#reviewChatPicker [role=status]:empty { display: none; }
+#reviewChatPicker [role=group] {
+  display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--surface-muted);
+}
+#reviewChatPicker :where(header button, .review-chat-toolbar button, [data-review-older]) {
+  display: grid; place-items: center; flex: none; padding: 0 14px; min-height: 36px;
+  color: var(--muted-strong); background: transparent; border: 0; border-radius: 9px;
+  font-size: 13px; font-weight: 650;
+}
+#reviewChatPicker :is(header button, [data-review-size]) {
+  width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 22px; color: var(--primary-strong);
+  background: var(--surface-muted);
+}
+#reviewChatPicker [data-review-filter][aria-pressed="true"] {
+  background: #fff; box-shadow: var(--shadow-sm); color: var(--primary-strong);
+}
+#reviewChatPicker [data-review-size][aria-pressed="true"] { color: white; background: var(--primary); }
+#reviewChatPicker .review-chat-scroll {
+  min-height: 88px; max-height: 58dvh; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; padding: 3px;
+}
+#reviewChatPicker .review-chat-grid {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px;
+}
+#reviewChatPicker .review-chat-large .review-chat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#reviewChatPicker .review-chat-large [data-review-pick] strong { white-space: normal; overflow-wrap: anywhere; }
+#reviewChatPicker [data-review-pick] {
+  display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 3px;
+  text-align: left; border-radius: 12px; border: 1px solid var(--border); padding: 4px 4px 8px;
+  background: white; color: var(--text); font-size: 12px; line-height: 1.3;
+}
+#reviewChatPicker [data-review-pick] :is(strong, time, .review-chat-direction) {
+  padding-inline: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#reviewChatPicker .review-chat-media {
+  display: flex; position: relative; flex-direction: column; align-items: center; justify-content: center;
+  aspect-ratio: 1.3; background: #f0f3f6; border-radius: 8px; overflow: hidden; gap: 4px;
+  color: var(--muted-strong); margin-bottom: 3px; font-weight: 600;
+}
+#reviewChatPicker .review-chat-large .review-chat-media { aspect-ratio: .87; }
+#reviewChatPicker .review-chat-media img {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain;
+}
+#reviewChatPicker .review-chat-media img:not([src]) { visibility: hidden; }
+#reviewChatPicker .review-chat-media b {
+  position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; color: white; background: #17253744;
+  border: 2px solid white; box-shadow: 0 1px 4px #14202c3f; font-variant-numeric: tabular-nums;
+}
+#reviewChatPicker .review-chat-direction { font-weight: 600; color: var(--primary-strong); }
+#reviewChatPicker time { font-size: 11px; color: var(--muted-strong); }
+#reviewChatPicker [data-review-pick][aria-pressed="true"] {
+  background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary);
+}
+#reviewChatPicker [data-review-pick][aria-pressed="true"] b { background: var(--primary); }
+#reviewChatPicker [data-review-older] {
+  color: var(--primary-strong); background: var(--surface-muted); margin-top: 12px; width: 100%; min-height: 40px;
+}
+#reviewChatPicker .review-chat-empty { padding-block: 20px; text-align: center; }
+#reviewChatPicker [role=status] { overflow-wrap: anywhere; }
+#reviewChatPicker footer { justify-content: flex-end; }
+#reviewChatPicker footer button { font-weight: 650; min-height: 42px; }
+#reviewChatPicker button:focus-visible { outline: 2px solid var(--primary-strong); outline-offset: 1px; }
+@media (hover:hover) and (pointer:fine) {
+  #reviewChatPicker [data-review-pick]:enabled:hover { border-color: var(--primary); }
+  #reviewChatPicker [data-review-filter]:hover { color: var(--primary-strong); }
+}
+@media (max-width: 640px) {
+  #reviewChatPicker { padding: 14px; max-height: 94dvh; }
+  #reviewChatPicker .review-chat-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+  #reviewChatPicker .review-chat-large .review-chat-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 480px) {
+  #reviewChatPicker .review-chat-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #reviewChatPicker h2 { font-size: 18px; }
+  #reviewChatPicker [data-review-filter] { padding-inline: 10px; }
+  #reviewChatPicker footer button { padding-inline: 10px; font-size: 13px; }
+  #reviewChatPicker [data-review-use] { flex: 1; white-space: normal; }
+}
+@media (max-width: 355px), (max-height: 480px) {
+  #reviewChatPicker[open] { padding: 10px; gap: 7px; max-height: 98dvh; }
+  #reviewChatPicker [data-review-filter] { padding-inline: 7px; }
+  #reviewChatPicker footer button { padding-inline: 7px; }
+}
+
+</style>
+    <style>
 /* Message-level controls live beside the bubble, clear of media controls. */
 #crmView .message-thread { container-type: inline-size; }
 #crmView .message-bubble.has-message-tools { max-width: min(660px, 84%, calc(100% - 64px)); }
@@ -3433,6 +3536,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
    actual button size, including when the labels wrap on a phone. */
 #reviewsView {
   --review-ease: cubic-bezier(.22, 1, .36, 1);
+  scroll-margin-top: 120px;
 }
 #reviewsView .review-tabs {
   position: relative;
@@ -3535,6 +3639,71 @@ body:is([data-view="sales"], [data-view="reviews"]) {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The ticket uses the existing sale and supplement colors side by side. */
+#reviewKindDialog {
+  width:min(430px,calc(100vw - 24px)); max-width:100vw; max-height:92dvh;
+  margin:auto; padding:22px; border:none; border-radius:20px;
+  background:var(--surface-strong); color:var(--text); box-shadow:0 16px 56px #10263d35;
+}
+#reviewKindDialog::backdrop { background:#1227318a; }
+#reviewKindDialog .review-bar { margin:0 0 12px; color:var(--muted-strong); font-size:14px; font-weight:650; }
+#reviewKindDialog [data-review-cancel] {
+  font:inherit; font-size:22px; width:36px; height:36px; padding:0;
+  border:0; border-radius:50%; color:var(--text); background:var(--surface-muted);
+}
+#reviewKindTitle { margin:0; font-size:23px; letter-spacing:-.03em; }
+#reviewKindContact { overflow-wrap:anywhere; margin:6px 0 20px; color:var(--muted-strong); }
+#reviewKindDialog [data-review-kind] {
+  --kind-color:#087058;
+  padding:16px 14px; width:100%; min-height:80px; margin-top:10px;
+  display:grid; grid-template-columns:24px 1fr 18px; gap:12px; align-items:center;
+  background:#edf9f3; border:1px solid #c1eadb; border-radius:15px;
+  text-align:left; color:var(--kind-color); font-size:16px;
+}
+#reviewKindDialog [data-review-kind=supplement] { --kind-color:#115798; background:#eff7ff; border-color:#c6e2f9; }
+#reviewKindDialog [data-review-kind]:is(:hover,:focus-visible) { border-color:var(--kind-color); }
+#reviewKindDialog [data-review-kind] small { display:block; margin-top:3px; color:#405569; font-size:13px; line-height:1.4; }
+#reviewKindDialog [data-review-kind] svg:last-child { width:18px; }
+#reviewConflict { font-size:14px; overflow-wrap:anywhere; }
+#reviewConflict button { width:100%; margin-top:5px; }
+#reviewConflict #reviewReplace { color:#9f253d; }
+#reviewOrigin { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px; scroll-margin-top:120px; }
+#reviewOrigin span { min-width:0; flex:1 1 128px; overflow-wrap:anywhere; }
+#reviewOrigin small { display:block; margin-top:2px; }
+#reviewNoteSelection { display:flex; align-items:center; gap:.5rem; font-size:14px; }
+#reviewNoteSelection span { min-width:0; flex:1; overflow-wrap:anywhere; }
+#reviewNoteSelection #reviewClearNote { min-height:36px; padding:.4rem .65rem; }
+#reviewsView [data-review-inspect] {
+  display:flex; align-items:center; gap:10px; min-height:40px; padding:0; text-align:left;
+  background:transparent; border:0; color:var(--primary-strong); font-size:14px;
+  min-width:0; flex:1; box-shadow:none;
+}
+#reviewsView [data-review-inspect] span { min-width:0; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px; }
+#reviewsView [data-review-inspect] img { width:52px; height:52px; flex:none; object-fit:contain; border-radius:6px; }
+#reviewUpload .review-local-file {
+  display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden;
+  min-height:38px; padding:6px; border-radius:8px; font-size:14px; color:var(--primary-strong);
+  border:1px dashed var(--border); cursor:pointer; text-align:center;
+}
+#reviewUpload .review-local-file:is(:hover,:focus-within) { outline:2px solid var(--primary); outline-offset:1px; }
+#reviewUpload .review-local-file input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+#reviewUpload [data-review-chat] { justify-content:center; min-height:42px; color:var(--primary-strong); }
+#reviewUploadStatus { color:var(--text); font-weight:600; margin:12px 0 0; }
+#reviewUploadStatus:empty { display:none; }
+#reviewPages { display:inline-flex; align-items:center; gap:8px; font-size:14px; }
+#reviewPages button { font-size:20px; }
+#reviewPreview canvas { display:block; width:100%; height:100%; }
+#reviewUpload .review-attachment { grid-template-columns:minmax(0,1fr); }
+@media(max-width:540px) {
+  #reviewUpload > .primary-button { width:100%; justify-content:center; }
+  #reviewUpload .review-attachment { flex-basis:100%; }
+  #reviewKindDialog { padding:16px; }
+  #reviewKindDialog [data-review-kind] { padding:14px 10px; gap:9px; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #reviewKindDialog[open] { animation: showMessageTool .16s ease-out; }
 }
 
 </style>
@@ -4085,7 +4254,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               <header class="inbox-heading">
                 <h2>Chats</h2>
                 <div class="inbox-heading-actions">
-                  <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta" aria-label="Registrar venta"><i data-lucide="receipt-text"></i></button>
+                  <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta o complemento" aria-label="Registrar venta o complemento"><i data-lucide="receipt-text"></i></button>
                   <details class="chat-popover inbox-options">
                     <summary class="chat-icon-button" title="Menú del CRM" aria-label="Menú del CRM"><i data-lucide="ellipsis-vertical"></i></summary>
                     <div class="chat-popover-content">
@@ -4236,6 +4405,26 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
         </section>
 
         <section class="view" id="reviewsView">
+          <dialog id="reviewKindDialog" aria-labelledby="reviewKindTitle" aria-describedby="reviewKindContact">
+            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat">×</button></div>
+            <h2 id="reviewKindTitle">¿Qué vas a cargar?</h2>
+            <p id="reviewKindContact"></p>
+            <button type="button" data-review-kind="sale">
+              <i data-lucide="receipt-text"></i><span><strong>Venta</strong><small>Nota de venta y comprobantes de pago</small></span><i data-lucide="chevron-right"></i>
+            </button>
+            <button type="button" data-review-kind="supplement">
+              <i data-lucide="wallet"></i><span><strong>Complemento de pago</strong><small>Nota del pedido y comprobantes del abono</small></span><i data-lucide="chevron-right"></i>
+            </button>
+            <div id="reviewConflict" hidden>
+              <p id="reviewConflictText"></p>
+              <button type="button" class="secondary-button" id="reviewKeep">Conservar y revisar borrador</button>
+              <button type="button" class="secondary-button" id="reviewReplace">Descartar borrador y continuar</button>
+            </div>
+          </dialog>
+          <div id="reviewOrigin" hidden>
+            <button class="secondary-button" type="button" data-review-back>← Volver al chat</button>
+            <span><strong id="reviewOriginName"></strong><small id="reviewOriginDetail"></small></span>
+          </div>
           <section class="panel review-login" id="reviewGate">
             <h2>Acceso a confirmaciones</h2>
             <form id="reviewUnlock"><label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
@@ -4250,17 +4439,27 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
               <form id="reviewUpload">
                 <div class="review-attachment" data-slot="note" role="group" tabindex="0" aria-labelledby="noteLabel" aria-describedby="reviewPasteHelp">
-                  <label id="noteLabel" for="noteFile">Imagen de la nota</label>
-                  <input id="noteFile" type="file" name="note" accept="image/*,.heic,.heif,.avif" required>
-                  <img class="review-thumbnail" alt="Vista previa de la nota" hidden>
+                  <label id="noteLabel" for="noteFile">Nota del pedido</label>
+                  <button class="secondary-button" type="button" data-review-chat="note" hidden>Elegir nota del chat</button>
+                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                    <input id="noteFile" type="file" name="note" required>
+                  </label>
+                  <div id="reviewNoteSelection" hidden>
+                    <button type="button" data-review-inspect><img class="review-thumbnail" alt="" hidden><span></span></button>
+                    <button type="button" class="secondary-button" id="reviewClearNote">Quitar</button>
+                  </div>
                 </div>
                 <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
                   <label id="proofLabel" for="proofFile">Comprobantes de pago</label>
-                  <input id="proofFile" type="file" name="proof" multiple required>
+                  <button class="secondary-button" type="button" data-review-chat="proof" hidden>Elegir comprobantes del chat</button>
+                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                    <input id="proofFile" type="file" name="proof" multiple required>
+                  </label>
                   <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
                 </div>
               <button class="primary-button">Enviar a confirmación</button></form>
-              <small>Puedes elegir uno o varios comprobantes, juntos o por separado. Hasta 16 MB por archivo.</small>
+              <small>Una nota y uno o varios comprobantes. Fotos, PDF u otros archivos de hasta 16 MB cada uno.</small>
+              <p id="reviewUploadStatus" role="status"></p>
             </section>
             <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
               <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
@@ -4324,6 +4523,11 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               <output id="reviewZoomLevel" aria-live="polite">100%</output>
               <button type="button" id="reviewZoomIn" aria-label="Acercar">+</button>
               <button type="button" id="reviewZoomFit">Ajustar</button>
+              <span id="reviewPages" hidden>
+                <button type="button" id="reviewPrevPage" aria-label="Página anterior">‹</button>
+                <output id="reviewPageNumber"></output>
+                <button type="button" id="reviewNextPage" aria-label="Página siguiente">›</button>
+              </span>
             </div>
             <div id="reviewPreview" tabindex="0" aria-label="Vista del documento"></div>
             <div class="review-row-actions"><a class="secondary-button" id="reviewDownload">Descargar archivo</a>
@@ -4376,7 +4580,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                 ID del anuncio opcional
                 <input name="adId" list="adIdOptions" aria-label="ID del anuncio opcional" aria-describedby="saleAttributionStatus" placeholder="El CRM lo llena solo cuando Meta lo entrega" />
                 <datalist id="adIdOptions"></datalist>
-                <small id="saleAttributionStatus" role="status" aria-live="polite">El anuncio se detecta al abrir una venta desde el chat.</small>
+                <small id="saleAttributionStatus" role="status" aria-live="polite">Se comprobará el anuncio para este número al guardar.</small>
               </label>
               <div class="form-actions full">
                 <button class="primary-button" type="submit">Guardar venta</button>
@@ -5075,6 +5279,7 @@ const messageTools = (() => {
     load();
     for (const id of removed.keys()) chatComposer.clearRemovedReply(id);
     if (session && !current(session)) close();
+    window.reviewChatPicker?.sync();
     if (getActiveView() === "crm") {
       threadMedia.leave();
       window.crmStages?.closePreview();
@@ -5523,7 +5728,7 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, forward, remove, close };
+  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, remove, close };
 })();
 
 </script>
@@ -8365,6 +8570,345 @@ window.crmStages = (() => {
 
 </script>
     <script>
+// The chat is fixed by the ticket. Reuse the CRM's authenticated reads without
+// taking any attachment URL or conversation ID from the document.
+window.reviewChatPicker = (() => {
+  const dialog = document.createElement("dialog");
+  dialog.id = "reviewChatPicker";
+  dialog.setAttribute("aria-labelledby", "reviewPickerTitle");
+  dialog.setAttribute("aria-describedby", "reviewPickerContact");
+  document.getElementById("reviewsView").append(dialog);
+  const $ = selector => dialog.querySelector(selector);
+  const types = { all:"Todos", image:"Fotos", document:"Archivos" };
+  const limit = 16 * 1024 * 1024;
+  const dateTime = new Intl.DateTimeFormat("es-MX", { day:"2-digit", month:"2-digit", year:"2-digit",
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+  const sourceKeys = new WeakMap();
+  let session, handoff;
+
+  function active(s) {
+    if (!s || session !== s) return false;
+    if (s.valid()) return true;
+    close();
+    return false;
+  }
+
+  function release(item) {
+    if (!item.asset) return;
+    item.asset.controller.abort();
+    if (item.asset.url) URL.revokeObjectURL(item.asset.url);
+    item.tile.querySelector("img")?.removeAttribute("src");
+    item.asset = null;
+  }
+
+  function close() {
+    const s = session;
+    session = null;
+    s?.observer?.disconnect();
+    s?.items.forEach(release);
+    if (dialog.open) dialog.close();
+    dialog.replaceChildren();
+  }
+
+  function mediaKind(a) {
+    if (!a || /^(sticker|audio|video)$/i.test(a.type) || /^(audio|video)\//i.test(a.mimeType)) return;
+    const type = getAttachmentType(a);
+    if (type === "image") return type;
+    if (type !== "document") return;
+    const inferred = inferAttachmentTypeFromName(a.filename || a.title);
+    if (inferred === "audio" || inferred === "video") return;
+    return /^image\//i.test(a.mimeType) ? "image" : inferred;
+  }
+
+  function available(s, message) {
+    return message?.id && message.conversationId === s.chatId && ["inbound","outbound"].includes(message.direction) &&
+      Array.isArray(message.attachments) && !/^(reaction|sticker)$/i.test(message.type) && !messageTools.isHidden(message);
+  }
+
+  function tileFor(item) {
+    const {message, attachment:a, type} = item;
+    const date = new Date(message.at);
+    const dateLabel = Number.isFinite(date.getTime()) ? dateTime.format(date) : "";
+    const sender = message.direction === "outbound" ? "Enviado" : "Recibido";
+    const ext = item.name.match(/\.([a-z0-9]{1,6})$/i)?.[1].toUpperCase() || (a.mimeType === "application/pdf" ? "PDF" : "Archivo");
+    const icon = '<svg aria-hidden="true" viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"><path d="M6 2h8l5 5v15H5V2zM14 2v6h5M8 12h8M8 16h6"/></svg>';
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.reviewPick = "";
+    button.title = item.name;
+    button.disabled = Number(a.size) > limit;
+    const preview = button.disabled ? "Supera 16 MB" : type === "image"
+      ? '<img alt="" decoding="async"><span>Cargando…</span>'
+      : icon + '<span>' + ext + '</span>';
+    button.innerHTML = `<span class="review-chat-media">${preview}<b aria-hidden="true"></b></span>
+      <strong dir="auto">${escapeHtml(item.name)}</strong>
+      <span class="review-chat-direction">${sender}</span><time>${dateLabel}</time>`;
+    return button;
+  }
+
+  // Reconcile by message and attachment, not grid position. An older page
+  // or a withdrawal can change visible positions while files are loading.
+  function sync() {
+    const s = session;
+    if (!active(s)) return;
+    const items = new Map();
+    const messages = messageTools.history(s.chatId).filter(m => available(s,m))
+      .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
+    for (const message of messages) {
+      message.attachments.forEach((a,index) => {
+        const type = mediaKind(a);
+        if (!type) return;
+        const source = JSON.stringify([s.chatId,message.id,index]);
+        const key = JSON.stringify([source,message.channel,message.direction,a.id,a.storagePath,
+          a.storagePath || a.id ? null : a.url,a.filename,a.mimeType,a.type,a.size]);
+        let item = s.items.get(key);
+        if (!item) {
+          const name = String(a.filename || a.title || (type === "image" ? "Foto" : "Documento"));
+          item = {source,key,type,name,attachment:a,message,index};
+          item.tile = tileFor(item);
+          s.tiles.set(item.tile,item);
+          item.tile.onclick = () => toggle(s,item);
+        }
+        item.message = message;
+        items.set(key,item);
+      });
+    }
+    let lost = false;
+    for (const [key,item] of s.items) {
+      if (items.has(key)) continue;
+      if (s.chosen.delete(item)) lost = true;
+      s.observer?.unobserve(item.tile);
+      item.tile.remove();
+      release(item);
+    }
+    s.items = items;
+    const grid = $(".review-chat-grid");
+    let position = 0;
+    for (const item of items.values()) {
+      if (grid.children[position] !== item.tile) grid.insertBefore(item.tile,grid.children[position] || null);
+      position++;
+    }
+    if (lost) status("Se retiró un archivo. Revisa tu selección.");
+    paint(s);
+  }
+
+  function status(text) { $("[role=status]").textContent = text; }
+
+  function paint(s) {
+    const order = new Map([...s.chosen].map((item,i) => [item,i+1]));
+    let visible = 0;
+    for (const item of s.items.values()) {
+      const tile = item.tile;
+      tile.hidden = s.filter !== "all" && s.filter !== item.type;
+      tile.setAttribute("aria-pressed", String(order.has(item)));
+      tile.querySelector("b").textContent = order.get(item) || "";
+      if (tile.hidden) {
+        s.observer?.unobserve(tile);
+        if (!order.has(item)) release(item);
+        continue;
+      }
+      visible++;
+      if (item.type === "image" && !tile.disabled) {
+        if (s.observer) s.observer.observe(tile);
+        else if (!item.asset) preview(s,item);
+      }
+    }
+    const meta = getConversationMessageState(s.chatId);
+    const empty = $(".review-chat-empty");
+    empty.hidden = !!visible;
+    empty.textContent = meta.loading ? "Cargando…" : "No hay archivos de este tipo en los mensajes cargados.";
+    const older = $("[data-review-older]");
+    older.hidden = meta.loaded && !meta.hasMore && !meta.error;
+    older.disabled = meta.loading || s.busy;
+    older.textContent = meta.loading ? "Cargando…" : meta.error ? "Reintentar carga del historial" : "Cargar mensajes anteriores";
+    const use = $("[data-review-use]");
+    use.disabled = s.busy || !order.size;
+    use.textContent = s.busy ? "Preparando…" : s.slot === "note" ? "Usar nota" :
+      order.size > 1 ? "Usar " + order.size + " comprobantes" : "Usar comprobante";
+  }
+
+  function toggle(s,item) {
+    if (!active(s) || s.busy || !s.items.has(item.key)) return;
+    if (!s.chosen.delete(item)) {
+      if (s.slot === "note") {
+        for (const old of s.chosen) if (old.tile.hidden) release(old);
+        s.chosen.clear();
+      }
+      s.chosen.add(item);
+      if (item.type === "image" && !item.asset) preview(s,item);
+    }
+    status("");
+    paint(s);
+  }
+
+  // Images are loaded near the viewport. Documents are fetched on confirmation.
+  function assetFor(s,item) {
+    if (item.asset) return item.asset;
+    const asset = item.asset = {controller:new AbortController()};
+    const {signal} = asset.controller;
+    asset.ready = (async () => {
+      if (s.loading < 4) s.loading++;
+      else await new Promise(resolve => s.queue.push(resolve));
+      if (!active(s) || signal.aborted || !available(s,item.message)) throw new Error();
+      let file = s.seed?.get(item.key) || await messageTools.copyFile(item.message,item.index,signal);
+      s.seed?.delete(item.key);
+      if (!active(s) || signal.aborted || !file.size || file.size > limit || /^(video|audio)\//i.test(file.type)) {
+        throw new Error(file.size > limit ? "limit" : "");
+      }
+      if (item.type === "image" && !/svg/i.test(file.type)) {
+        // A photo sent as a document can arrive with a generic MIME type.
+        const ext = file.name.match(/\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?)$/i)?.[1].toLowerCase();
+        if (ext && (!file.type || file.type === "application/octet-stream")) {
+          const mime = ext === "jpg" ? "jpeg" : ext === "tif" ? "tiff" : ext;
+          file = new File([file],file.name,{type:"image/" + mime});
+        }
+        asset.url = URL.createObjectURL(file);
+        const img = new Image();
+        img.src = asset.url;
+        try { await img.decode(); }
+        catch (e) {
+          // Some browsers cannot preview HEIC/TIFF. Keep the original file.
+          if (!/^image\/(heic|heif|tiff|avif)$/i.test(file.type)) throw e;
+          URL.revokeObjectURL(asset.url);
+          asset.url = "";
+        }
+      }
+      if (signal.aborted) throw new Error();
+      asset.file = file;
+      sourceKeys.set(file,item.source);
+      return file;
+    })().finally(() => {
+      if (s.queue.length) s.queue.shift()();
+      else s.loading--;
+    });
+    return asset;
+  }
+
+  async function preview(s,item) {
+    const asset = assetFor(s,item);
+    const label = item.tile.querySelector(".review-chat-media span");
+    label.textContent = "Cargando…";
+    try {
+      await asset.ready;
+      if (!active(s) || item.asset !== asset) return;
+      if (asset.url) item.tile.querySelector("img").src = asset.url;
+      label.textContent = asset.url ? "" : "Sin vista previa";
+    } catch (error) {
+      if (!active(s) || item.asset !== asset) return;
+      release(item);
+      label.textContent = error.message === "limit" ? "Supera 16 MB" : "Sin vista previa";
+    }
+  }
+
+  async function choose(s) {
+    if (!active(s) || s.busy || !s.chosen.size) return;
+    const selected = [...s.chosen];
+    sync();
+    if (selected.some(item => !s.chosen.has(item))) return;
+    s.busy = true;
+    paint(s);
+    const files = [];
+    let failed;
+    try {
+      for (const item of selected) {
+        failed = item;
+        status("Preparando " + (files.length+1) + " de " + selected.length);
+        files.push(await assetFor(s,item).ready);
+        if (!active(s)) return;
+      }
+    } catch (error) {
+      if (!active(s)) return;
+      release(failed);
+      const name = failed.name.length > 48 ? failed.name.slice(0,45) + "…" : failed.name;
+      status(error.message === "limit" ? `«${name}» supera los 16 MB.` :
+        `No se pudo recuperar «${name}». Vuelve a intentarlo o elige otro archivo.`);
+      return;
+    } finally {
+      if (active(s)) {
+        s.busy = false;
+        sync();
+      }
+    }
+    if (!active(s) || selected.some(item => !s.chosen.has(item))) return;
+    // Only keep already-read bytes during the synchronous move from note to
+    // proofs. No private URLs or files persist after the picker is dismissed.
+    const ready = new Map();
+    for (const item of s.items.values()) if (item.asset?.file) ready.set(item.key,item.asset.file);
+    close();
+    handoff = ready;
+    try { s.onChoose(files); } finally { handoff = null; }
+  }
+
+  function open({chatId,name,slot,valid,onChoose}) {
+    close();
+    if (!chatId || !valid() || !["note","proof"].includes(slot)) return;
+    const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,seed:handoff};
+    dialog.dataset.slot = slot;
+    const title = slot === "note" ? "Elige la nota" : "Elige los comprobantes";
+    const kind = document.body.dataset.reviewKind === "supplement" ? "Complemento" : "Venta";
+    dialog.innerHTML = `<header><div><h2 id="reviewPickerTitle" tabindex="-1" autofocus>${title}</h2>
+        <p id="reviewPickerContact">${kind} · ${escapeHtml(name)}</p></div>
+        <button type="button" data-review-cancel aria-label="Cerrar">×</button></header>
+      <div class="review-chat-toolbar">
+        <div role="group" aria-label="Tipo de archivo">${Object.entries(types).map(([id,label]) =>
+          `<button type="button" data-review-filter="${id}" aria-pressed="${id === "all"}">${label}</button>`).join("")}</div>
+        <button type="button" aria-pressed="false" data-review-size aria-label="Ampliar miniaturas" title="Ampliar miniaturas">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/></svg></button>
+      </div>
+      <div class="review-chat-scroll"><div class="review-chat-grid"></div>
+        <p class="review-chat-empty"></p><button type="button" data-review-older></button></div>
+      <p role="status"></p>
+      <footer><button type="button" class="secondary-button" data-review-cancel>Cancelar</button>
+        <button type="button" class="primary-button" data-review-use disabled></button></footer>`;
+    const scroll = $(".review-chat-scroll");
+    if ("IntersectionObserver" in window) {
+      s.observer = new IntersectionObserver(entries => {
+        if (!active(s)) return;
+        for (const {target,isIntersecting} of entries) {
+          const item = s.tiles.get(target);
+          if (!item || s.items.get(item.key) !== item || target.hidden) continue;
+          if (isIntersecting) preview(s,item);
+          else if (!s.chosen.has(item)) release(item);
+        }
+      }, {root:scroll,rootMargin:"80px 0px"});
+    }
+    dialog.querySelectorAll("[data-review-cancel]").forEach(button => button.onclick = close);
+    const filters = dialog.querySelectorAll("[data-review-filter]");
+    for (const filter of filters) filter.onclick = () => {
+      if (!active(s) || s.busy) return;
+      filters.forEach(button => button.setAttribute("aria-pressed",String(button === filter)));
+      s.filter = filter.dataset.reviewFilter;
+      scroll.scrollTop = 0;
+      paint(s);
+    };
+    const size = $("[data-review-size]");
+    size.onclick = () => {
+      const large = scroll.classList.toggle("review-chat-large");
+      size.setAttribute("aria-pressed",String(large));
+    };
+    $("[data-review-use]").onclick = () => choose(s);
+    const meta = getConversationMessageState(chatId);
+    async function load() {
+      if (!active(s) || meta.loading || s.busy) return;
+      const pending = loadConversationMessages(chatId,{older:meta.loaded && meta.hasMore,force:!!meta.error});
+      paint(s);
+      await pending;
+      if (active(s)) sync();
+    }
+    $("[data-review-older]").onclick = load;
+    dialog.showModal();
+    sync();
+    if (!meta.loaded && !meta.loading) load();
+  }
+
+  dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
+  dialog.addEventListener("keydown", event => event.stopPropagation());
+  return {open,close,sync,sourceKey:file => sourceKeys.get(file)};
+})();
+
+</script>
+    <script>
 const paymentReviews = (() => {
   // An existing team bookmark may still receive the previous Pages document.
   if (!document.getElementById("reviewDeleteDialog")) {
@@ -8376,7 +8920,7 @@ const paymentReviews = (() => {
       const message = document.getElementById("reviewMessage");
       if (message) message.textContent = "Actualiza la página para abrir Confirmaciones.";
     }
-    return {open() {},lock() {}};
+    return {open() {},lock() {},leave() {},fromChat() { location.reload(); }};
   }
   const publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRuYWplbGJ5emtyaWZ1a2Znbnh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0MTQ1ODQsImV4cCI6MjA5MDk5MDU4NH0.uVdTA_AUvI_9B6l3YLcBn0CLNxSb0heCyoUK5VRRzI4";
   const endpoint = "https://tnajelbyzkrifukfgnxv.supabase.co/functions/v1/bormex-confirmaciones";
@@ -8411,10 +8955,13 @@ const paymentReviews = (() => {
   const $ = id => document.getElementById(id);
   const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
   const message = text => { $("reviewMessage").textContent = text; };
+  const uploadStatus = text => { $("reviewUploadStatus").textContent = text; };
+  const choice = $("reviewKindDialog");
+  let origin = null, pendingChat = null, startSelection = false, adLookup = null;
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
-  let previewVersion = 0;
+  let previewVersion = 0, pdfTask;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
@@ -8439,6 +8986,10 @@ const paymentReviews = (() => {
   }
   function closePreview() {
     previewVersion++;
+    pdfTask?.destroy().catch(()=>{});
+    pdfTask = null;
+    $("reviewPages").hidden = true;
+    $("reviewPrevPage").onclick = $("reviewNextPage").onclick = null;
     $("reviewDialog").close();
     $("reviewPreview").replaceChildren();
     $("reviewZoom").hidden = true;
@@ -8453,6 +9004,8 @@ const paymentReviews = (() => {
   }
   function lock() {
     epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
+    leave();
+    clearOrigin();
     sessionStorage.removeItem("bormex-review-key");
     sessionStorage.removeItem("bormex-review-receipt-sale");
     sessionStorage.removeItem("bormex-review-receipt-supplement");
@@ -8473,15 +9026,28 @@ const paymentReviews = (() => {
     if (!key) return;
     const session = epoch;
     try {
-      const result = await (await request("/session")).json();
+      const result = await (await request("/session", {}, key)).json();
       if (session !== epoch) return;
       role = result.role;
       if (teamLogin && role === "reviewer") rememberTeam();
       sessionStorage.setItem("bormex-review-key",key);
       gate.hidden = true; workspace.hidden = false; $("reviewUnlock").reset();
-      await list();
-      if (location.hash.startsWith("#confirmaciones-")) focusSteps();
-    } catch (e) { message(e.message); }
+      const loading = list();
+      if (startSelection && origin && document.body.dataset.view === "reviews") {
+        startSelection = false;
+        if (!selectedNote) pickChatFiles("note");
+        else if (!proofs.files().length) pickChatFiles("proof");
+      }
+      await loading;
+      if (!origin && location.hash.startsWith("#confirmaciones-")) focusSteps();
+    } catch (e) {
+      if (session !== epoch) return;
+      if (e.status === 401) {
+        if (role) lock();
+        else { key = ""; sessionStorage.removeItem("bormex-review-key"); }
+      }
+      message(e.message);
+    }
   }
   $("reviewUnlock").onsubmit = async e => {
     e.preventDefault();
@@ -8516,6 +9082,108 @@ const paymentReviews = (() => {
     } finally { submit.disabled = false; }
   };
   $("reviewLock").onclick = lock;
+
+  // Keep the CRM chat separate from the review credentials. The picker only
+  // opens after the usual review sign-in, never from a public upload link.
+  const hasDraft = () => Boolean(selectedNote || proofs.files().length);
+  const chatButtons = [...form.querySelectorAll("[data-review-chat]")];
+  function showOrigin() {
+    $("reviewOrigin").hidden = !origin;
+    $("reviewOriginName").textContent = origin?.name || "";
+    $("reviewOriginDetail").textContent = origin ? labels[kind][1] : "";
+    chatButtons.forEach(button => { button.hidden = !origin; });
+    $("reviewPasteHelp").textContent = origin
+      ? "Elige los archivos enviados o recibidos en este chat. También puedes adjuntarlos desde tu dispositivo o pegar imágenes."
+      : "Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).";
+  }
+  function clearOrigin() {
+    origin = adLookup = null;
+    startSelection = false;
+    showOrigin();
+  }
+  function leave() {
+    pendingChat = null;
+    startSelection = false;
+    if (choice.open) choice.close();
+    window.reviewChatPicker?.close();
+    if (origin && !hasDraft() && !uploading) clearOrigin();
+  }
+  function fromChat(chat) {
+    if (!chat.valid()) return;
+    if (uploading || appending) { message("Espera a que termine la carga actual."); return; }
+    pendingChat = chat;
+    $("reviewConflict").hidden = true;
+    $("reviewKindContact").textContent = chat.name;
+    choice.showModal();
+  }
+  function cancelChoice() {
+    const chat = pendingChat;
+    pendingChat = null;
+    choice.close();
+    chat?.back();
+  }
+  choice.addEventListener("cancel", e => { e.preventDefault(); cancelChoice(); });
+  choice.querySelector("[data-review-cancel]").onclick = cancelChoice;
+  $("reviewOrigin").querySelector("[data-review-back]").onclick = () => origin?.back();
+  function selectKind(nextKind) {
+    kind = nextKind;
+    document.body.dataset.reviewKind = kind;
+    scope = "active";
+    resetFilters();
+    adLookup = origin && kind === "sale" ? origin.attribution() : null;
+    showOrigin();
+  }
+  function beginReview(nextKind, replace = false) {
+    if (!pendingChat?.valid() || uploading) return cancelChoice();
+    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind)) {
+      if (!replace) {
+        $("reviewConflict").hidden = false;
+        $("reviewConflictText").textContent = "Hay un borrador de " + labels[kind][0] +
+          (origin ? " de " + origin.name : "") + ". ¿Qué quieres hacer con él?";
+        $("reviewReplace").onclick = () => beginReview(nextKind,true);
+        $("reviewKeep").focus();
+        return;
+      }
+      form.reset();
+    }
+    origin = pendingChat.chatId ? pendingChat : null;
+    pendingChat = null;
+    choice.close();
+    selectKind(nextKind);
+    startSelection = !!origin;
+    message("");
+    $("reviewsView").scrollIntoView({block:"start"});
+    if (!key) gate.querySelector("input").focus({preventScroll:true});
+    open();
+  }
+  $("reviewKeep").onclick = () => {
+    pendingChat = null;
+    choice.close();
+    open();
+  };
+  for (const option of choice.querySelectorAll("[data-review-kind]")) {
+    option.onclick = () => beginReview(option.dataset.reviewKind);
+  }
+  function pickChatFiles(slot) {
+    const chat = origin, access = epoch, category = kind;
+    const valid = () => !!chat && origin === chat && access === epoch && kind === category && !!role &&
+      !workspace.hidden && !uploading && document.body.dataset.view === "reviews" && chat.valid();
+    if (!valid()) return uploadStatus("Vuelve a abrir el chat para seleccionar sus archivos.");
+    window.reviewChatPicker.open({
+      chatId:chat.chatId, name:chat.name, slot, valid,
+      onChoose(files) {
+        if (!valid() || !files.length) return;
+        if (slot === "note") {
+          if (!setNote(files[0])) return;
+          if (!proofs.files().length) pickChatFiles("proof");
+        } else {
+          proofs.add(files);
+          form.querySelector("[data-review-chat=proof]").scrollIntoView({block:"nearest"});
+        }
+      },
+    });
+  }
+  chatButtons.forEach(button => { button.onclick = () => pickChatFiles(button.dataset.reviewChat); });
   $("reviewCopyTeamLink").onclick = async () => {
     const token = localStorage.getItem(teamStorage);
     if (role !== "reviewer" || !token) return;
@@ -8572,11 +9240,9 @@ const paymentReviews = (() => {
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
     if (b.dataset.kind && kind !== b.dataset.kind) {
-      kind = b.dataset.kind;
-      document.body.dataset.reviewKind = kind;
-      scope = "active";
-      resetFilters();
-      form.reset(); requestId = "";
+      if (hasDraft() && !window.confirm("Hay archivos sin enviar. ¿Descartar el borrador de "+labels[kind][0]+" y cambiar de tipo?")) return;
+      form.reset();
+      selectKind(b.dataset.kind);
     }
     if (b.dataset.scope) { scope = b.dataset.scope; resetFilters(); }
     message(""); list();
@@ -8695,11 +9361,12 @@ const paymentReviews = (() => {
     const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - stage.offsetLeft) / Math.max(oldWidth, 1);
     const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - stage.offsetTop) / Math.max(oldHeight, 1);
     let width = viewport.clientWidth, height = viewport.clientHeight;
-    if (media.tagName === "IMG") {
-      if (!media.naturalWidth) return;
-      const fit = Math.min(width / media.naturalWidth, height / media.naturalHeight, 1);
-      width = media.naturalWidth * fit;
-      height = media.naturalHeight * fit;
+    if (media.tagName === "IMG" || media.tagName === "CANVAS") {
+      const w = media.naturalWidth ?? media.width, h = media.naturalHeight ?? media.height;
+      if (!w || !h) return;
+      const fit = Math.min(width / w, height / h, 1);
+      width = w * fit;
+      height = h * fit;
     }
     zoomIndex = index;
     const factor = zoomLevels[index];
@@ -8721,10 +9388,66 @@ const paymentReviews = (() => {
   $("reviewZoomIn").onclick = () => sizePreview(Math.min(zoomLevels.length-1, zoomIndex+1));
   $("reviewZoomFit").onclick = () => sizePreview(0);
   new ResizeObserver(() => { if ($("reviewDialog").open) sizePreview(); }).observe($("reviewPreview"));
-  async function preview(path,name,label) {
+
+  // WebKit can report an enabled PDF viewer and still leave blob frames blank.
+  // Render only the visible page, using local code and bytes, with a bounded
+  // canvas even for a full-resolution scan. Closing invalidates all pending work.
+  async function renderPdf(blob, stage, generation) {
+    const active = () => previewVersion === generation && stage.isConnected;
+    const prev = $("reviewPrevPage"), next = $("reviewNextPage");
+    const failed = () => {
+      if (!active()) return;
+      $("reviewZoom").hidden = true;
+      $("reviewPreview").textContent = "Usa «Abrir PDF completo» o descarga el archivo para verlo.";
+    };
+    try {
+      stage.textContent = "Preparando PDF…";
+      const [lib, bytes] = await Promise.all([
+        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
+      ]);
+      if (!active()) return;
+      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs", document.baseURI).href;
+      pdfTask = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
+      const doc = await pdfTask.promise;
+      if (!active()) return;
+      async function draw(number) {
+        prev.disabled = next.disabled = true;
+        const page = await doc.getPage(number);
+        if (!active()) return;
+        const base = page.getViewport({scale:1});
+        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
+        await page.render({canvas,viewport}).promise;
+        if (!active()) return;
+        page.cleanup();
+        stage.replaceChildren(canvas);
+        $("reviewPages").hidden = doc.numPages === 1;
+        $("reviewPageNumber").textContent = number+" / "+doc.numPages;
+        prev.disabled = number <= 1;
+        next.disabled = number >= doc.numPages;
+        prev.onclick = () => draw(number-1).catch(failed);
+        next.onclick = () => draw(number+1).catch(failed);
+        sizePreview(0);
+      }
+      await draw(1);
+    } catch { failed(); }
+  }
+
+  async function preview(path,name,label,localFile) {
     const selection = ++previewVersion;
     let blob;
-    try { blob = await readFile(path); }
+    try {
+      if (localFile) {
+        // Only the PDF viewer receives a frame. Other local documents stay
+        // download-only, even if their supplied MIME type is renderable HTML.
+        const pdf = (await localFile.slice(0,5).text()) === "%PDF-";
+        const image = /^image\/(?:jpeg|png|gif|webp|avif|heic|heif|bmp|tiff)$/i.test(localFile.type);
+        blob = localFile.slice(0,localFile.size,pdf ? "application/pdf" : image ? localFile.type : "application/octet-stream");
+      } else blob = await readFile(path);
+    }
     catch (error) {
       if (selection === previewVersion) throw error;
       return;
@@ -8741,10 +9464,14 @@ const paymentReviews = (() => {
       area.append(stage);
       $("reviewZoom").hidden = false;
       if (pdf) {
-        const frame = document.createElement("iframe");
-        frame.title = name;
-        frame.src = previewUrl+"#view=FitH&toolbar=1";
-        stage.append(frame);
+        if (!navigator.pdfViewerEnabled || navigator.vendor === "Apple Computer, Inc.") {
+          renderPdf(blob,stage,previewVersion);
+        } else {
+          const frame = document.createElement("iframe");
+          frame.title = name;
+          frame.src = previewUrl+"#view=FitH&toolbar=1";
+          stage.append(frame);
+        }
         $("reviewOpenPdf").href = previewUrl;
         $("reviewOpenPdf").hidden = false;
       } else {
@@ -9026,18 +9753,52 @@ const paymentReviews = (() => {
   };
   const fileLimit = 16 * 1024 * 1024;
   const noteInput = $("noteFile"), noteSlot = noteInput.closest(".review-attachment");
+  let selectedNote = null;
+  function inspectButton(control, file, label, text) {
+    control.dataset.reviewInspect = "";
+    control.setAttribute("aria-label","Revisar "+label.toLowerCase()+" · "+file.name);
+    control.title = "Revisar " + file.name;
+    control.querySelector("span").textContent = text;
+    control.onclick = () => preview(null,file.name,label,file).catch(()=>uploadStatus("No se pudo abrir el archivo."));
+  }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
   const addMessage = text => { $("reviewAddStatus").textContent = text; };
   let appendRow = null, appendBatch = "", appending = false;
 
   function resetDraft() { requestId = ""; uploadBatch = ""; }
-  function setNotePreview(file) {
+  function setNote(file, native = false) {
+    if (file && (!file.size || file.size > fileLimit)) {
+      uploadStatus("La nota está vacía o supera los 16 MB.");
+      if (native) setNote(selectedNote);
+      return false;
+    }
+    resetDraft();
+    selectedNote = file || null;
+    noteInput.required = !file;
+    if (!native) {
+      noteInput.value = "";
+      if (file && typeof DataTransfer === "function") {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        noteInput.files = transfer.files;
+      }
+    }
+    $("reviewNoteSelection").hidden = !file;
+    const inspect = $("reviewNoteSelection").querySelector("button");
+    if (file) inspectButton(inspect,file,"Nota",file.name);
+    else {
+      inspect.onclick = null;
+      inspect.removeAttribute("aria-label");
+      inspect.title = inspect.querySelector("span").textContent = "";
+    }
     const image = noteSlot.querySelector("img");
     if (image.src) URL.revokeObjectURL(image.src);
     image.removeAttribute("src");
     image.hidden = !file?.type.startsWith("image/");
     if (!image.hidden) image.src = URL.createObjectURL(file);
+    return true;
   }
+  $("reviewClearNote").onclick = () => { setNote(null); uploadStatus(""); };
   function proofPicker(input,onChange,feedback) {
     const list = input.closest(".review-attachment").querySelector("ol");
     let selected = [];
@@ -9054,36 +9815,48 @@ const paymentReviews = (() => {
       input.required = selected.length === 0;
       selected.forEach((file,index)=>{
         const li = document.createElement("li");
+        const inspect = document.createElement("button");
+        inspect.type = "button";
         if (file.type.startsWith("image/")) {
           const img = new Image();
-          img.alt = ""; img.src = URL.createObjectURL(file); li.append(img);
+          img.alt = ""; img.src = URL.createObjectURL(file); inspect.append(img);
         }
-        const label = document.createElement("span");
-        label.textContent = (index+1)+". "+file.name;
+        inspect.append(document.createElement("span"));
+        inspectButton(inspect,file,"Comprobante "+(index+1),(index+1)+". "+file.name);
         const remove = button("Quitar",()=>{
           selected.splice(index,1); render(); onChange(); feedback("");
         });
         remove.setAttribute("aria-label","Quitar comprobante "+(index+1));
-        li.append(label,remove); list.append(li);
+        li.append(inspect,remove); list.append(li);
       });
     }
     function add(files) {
       if (!files.length) return;
       const invalid = files.find(file=>!file.size || file.size > fileLimit);
       if (invalid) { render(); feedback("«"+invalid.name+"» está vacío o supera los 16 MB."); return; }
-      selected.push(...files); render(); onChange();
-      feedback(selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.");
+      const key = file => window.reviewChatPicker?.sourceKey(file);
+      const used = new Set(selected.map(key).filter(Boolean));
+      const additions = files.filter(file => {
+        const id = key(file);
+        if (!id) return true;
+        if (used.has(id)) return false;
+        used.add(id);
+        return true;
+      });
+      if (additions.length) { selected.push(...additions); render(); onChange(); }
+      feedback((selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.") +
+        (files.length !== additions.length ? " Se omitieron los comprobantes repetidos del chat." : ""));
     }
     input.addEventListener("change",()=>add(Array.from(input.files)));
     return {add, files:()=>selected.slice(), reset:()=>{selected=[];render();}};
   }
-  const proofs = proofPicker($("proofFile"),resetDraft,message);
+  const proofs = proofPicker($("proofFile"),resetDraft,uploadStatus);
   const laterProofs = proofPicker($("reviewAddFiles"),()=>{appendBatch="";},addMessage);
-  form.addEventListener("reset",()=>{ setNotePreview(null); proofs.reset(); resetDraft(); });
-  noteInput.addEventListener("change",()=>{ resetDraft(); setNotePreview(noteInput.files[0]); });
+  form.addEventListener("reset",()=>{ setNote(null); proofs.reset(); uploadStatus(""); });
+  noteInput.addEventListener("change",()=>{ uploadStatus(""); setNote(noteInput.files[0],true); });
   document.addEventListener("paste", event => {
     if (uploading || appending || !role || workspace.hidden || document.body.dataset.view !== "reviews" ||
-        $("reviewDialog").open || deleteDialog.open || $("authGate")) return;
+        choice.open || $("reviewChatPicker")?.open || $("reviewDialog").open || deleteDialog.open || $("authGate")) return;
     const clipboard = event.clipboardData;
     let images = Array.from(clipboard?.files || []).filter(file=>file.type.startsWith("image/"));
     if (!images.length) images = Array.from(clipboard?.items || []).filter(item=>item.kind==="file" && item.type.startsWith("image/")).map(item=>item.getAsFile()).filter(Boolean);
@@ -9091,12 +9864,9 @@ const paymentReviews = (() => {
     event.preventDefault();
     if (addDialog.open) { laterProofs.add(images); return; }
     const target = event.target.closest?.(".review-attachment");
-    if (target?.dataset.slot === "proof" || (!target && noteInput.files.length)) { proofs.add(images); return; }
-    if (images.length !== 1) { message("Elige una imagen para la nota o pega las imágenes en Comprobantes de pago."); return; }
-    if (!images[0].size || images[0].size > fileLimit) { message("La imagen debe pesar hasta 16 MB."); return; }
-    const transfer = new DataTransfer();
-    transfer.items.add(images[0]); noteInput.files = transfer.files;
-    noteInput.dispatchEvent(new Event("change",{bubbles:true})); message("Imagen pegada en la nota.");
+    if (target?.dataset.slot === "proof" || (!target && selectedNote)) { proofs.add(images); return; }
+    if (images.length !== 1) return uploadStatus("Elige una imagen para la nota o pega las imágenes en Comprobantes de pago.");
+    if (setNote(images[0])) uploadStatus("Imagen pegada en la nota.");
   });
 
   async function stageFiles(id,batch,files,feedback,session) {
@@ -9113,24 +9883,37 @@ const paymentReviews = (() => {
   form.onsubmit = async e => {
     e.preventDefault();
     if (uploading) return;
-    const note = noteInput.files[0], files = proofs.files(), session = epoch;
-    if (!note?.size || note.size > fileLimit || !files.length) { message("Adjunta una imagen de la nota y al menos un comprobante, de hasta 16 MB cada uno."); return; }
+    const note = selectedNote, files = proofs.files(), session = epoch, chat = origin;
+    if (!note?.size || note.size > fileLimit || !files.length) return uploadStatus("Adjunta la nota y al menos un comprobante, de hasta 16 MB cada uno.");
+    if (choice.open || $("reviewChatPicker")?.open || workspace.hidden || !role) return;
     uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
     try {
       const data = new FormData();
       data.set("id",requestId); data.set("kind",kind); data.set("note",note); data.set("proof",files[0]);
+      if (chat) {
+        uploadStatus("Comprobando el chat de origen…");
+        const adId = await adLookup;
+        if (session !== epoch) return;
+        if (chat !== origin || !chat.valid()) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+        data.set("sourceConversationId",chat.chatId);
+        if (kind === "sale" && adId) data.set("adId",adId);
+      }
       if (files.length > 1) {
         uploadBatch ||= crypto.randomUUID();
-        await stageFiles(requestId,uploadBatch,files.slice(1),message,session);
+        await stageFiles(requestId,uploadBatch,files.slice(1),uploadStatus,session);
         data.set("batch",uploadBatch); data.set("count",String(files.length-1));
       }
-      message("Guardando el folio…");
+      uploadStatus("Guardando el folio…");
       const row = await (await request("/records",{method:"POST",body:data})).json();
       if (session !== epoch) return;
       sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no}));
       form.reset(); scope="active"; resetFilters();
-      await list(); message("Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.")); focusSteps();
-    } catch(error) { if (session===epoch) message(error.message); }
+      await list();
+      if (session === epoch) {
+        const summary = "Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.");
+        uploadStatus(summary); message(summary); focusSteps();
+      }
+    } catch(error) { if (session===epoch) uploadStatus(error.message); }
     finally { uploading=false; disableForm(form,false); }
   };
   function closeAddProofs() {
@@ -9158,7 +9941,7 @@ const paymentReviews = (() => {
     } catch(error) { if (session===epoch) addMessage(error.message); }
     finally { appending=false; disableForm(addForm,false); }
   };
-  return {open,lock};
+  return {open,lock,fromChat,leave};
 })();
 
 </script>
@@ -10238,10 +11021,6 @@ let remoteSession = 0;
 let syncInFlight = null;
 let syncQueued = false;
 let saleSaveInFlight = false;
-let saleAttributionPromise = null;
-let saleAttributionContext = null;
-let saleAttributionVersion = 0;
-let saleOriginPhone = "";
 let lastCompactSyncAt = "";
 let remoteCoexistenceSetup = null;
 let crmSearchTimer = null;
@@ -10392,7 +11171,6 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   threadMedia.leave();
   messageTools.close();
   messageActions.reset();
@@ -12250,7 +13028,7 @@ function fillRules() {
   form.elements.minLeads.value = state.rules.minLeads;
 }
 
-function setView(view) {
+function setView(view, reviewChat) {
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -12275,7 +13053,9 @@ function setView(view) {
     ads: "Anuncios",
     settings: "Datos",
   }[view];
-  if (view === "reviews") paymentReviews.open();
+  if (view !== "reviews") paymentReviews.leave();
+  else if (reviewChat) paymentReviews.fromChat(reviewChat);
+  else paymentReviews.open();
   if (!guest && view === "crm" && serverAvailable) {
     window.crmStages?.refresh();
     startTeam();
@@ -12802,6 +13582,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     console.error("No se pudo cargar el historial de la conversación", error);
   } finally {
     meta.loading = false;
+    window.reviewChatPicker?.sync();
     if (conversationMessageState.get(conversationId) === meta && activeConversationId === conversationId && getActiveView() === "crm") {
       renderCrm();
       if (meta.refreshPending) {
@@ -12983,7 +13764,7 @@ function renderCrm({ listOnly = false } = {}) {
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
         </details>
-        <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
+        <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
       </div>`;
@@ -13005,7 +13786,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
         ${teamRequestButtons()}
-        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
+        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta o complemento</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
       </div>`;
@@ -13323,8 +14104,6 @@ async function handleSaleSubmit(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (saleSaveInFlight) return;
-  if (saleAttributionPromise) await saleAttributionPromise;
-  if (saleSaveInFlight) return;
   const data = Object.fromEntries(new FormData(form));
   const products = new FormData(form).getAll("products");
   if (!products.length) {
@@ -13346,9 +14125,6 @@ async function handleSaleSubmit(event) {
   if (manualAdId && isPhoneUsedAsAdId(manualAdId, sale.phone)) {
     applyKnownSaleAttribution(sale);
     saveMessage = "Venta registrada. Ignoré ese número porque es el WhatsApp del cliente.";
-  } else if (manualAdId && saleAttributionContext?.conversationId === sale.sourceConversationId && saleAttributionContext.adId === manualAdId) {
-    const { conversationId, ...attribution } = saleAttributionContext;
-    Object.assign(sale, attribution);
   } else if (manualAdId) {
     applyManualAdAttribution(sale, data.adId);
   } else {
@@ -13546,39 +14322,42 @@ function showSaleAttribution(attribution, manual = false) {
     : "Meta no entregó un ID de anuncio para esta conversación. Puedes guardar la venta sin atribución o indicar un ID verificado.";
 }
 
-function prefillSaleFromConversation(conversation = getActiveConversation()) {
-  if (!conversation) return;
-  const form = document.getElementById("saleForm");
-  const attribution = getConversationAttribution(conversation);
-  const version = ++saleAttributionVersion;
-  const initialAdId = attribution?.adId || "";
-  saleOriginPhone = normalizePhone(conversation.phone || "");
-  saleAttributionContext = attribution ? { ...attribution, attributionSource: attribution.attributionSource || attribution.source, conversationId: conversation.id } : null;
-  saleAttributionPromise = null;
-  setView("sales");
-  form.elements.phone.value = conversation.phone || "";
-  form.elements.amount.value = "";
-  form.elements.date.value = today();
-  form.elements.adId.value = initialAdId;
-  form.elements.sourceConversationId.value = conversation.id;
-  form.querySelectorAll('input[name="products"]').forEach(input => { input.checked = false; });
-  showSaleAttribution(attribution);
-  if (serverAvailable) {
-    document.getElementById("saleAttributionStatus").textContent = "Comprobando anuncio de origen…";
-    const pending = api(`/api/sales/attribution?conversationId=${encodeURIComponent(conversation.id)}`).then(result => {
-      if (version !== saleAttributionVersion || form.elements.sourceConversationId.value !== conversation.id) return;
-      if (form.elements.adId.value !== initialAdId) return; // Preserve an explicit edit while loading.
-      const found = result.attribution;
-      saleAttributionContext = found ? { ...found, conversationId: conversation.id } : null;
-      form.elements.adId.value = found?.adId || "";
-      showSaleAttribution(found);
-    }).catch(() => {
-      if (version === saleAttributionVersion) document.getElementById("saleAttributionStatus").textContent = "No se pudo completar la consulta del anuncio. El servidor volverá a comprobarlo al guardar la venta.";
-    }).finally(() => { if (saleAttributionPromise === pending) saleAttributionPromise = null; });
-    saleAttributionPromise = pending;
+function reviewFromConversation() {
+  const chat = getActiveConversation();
+  if (!accessRole || accessRole === "guest" || getActiveView() !== "crm") return;
+  const session = remoteSession, role = accessRole;
+  if (!chat) {
+    // The ticket beside the chat list is available before a chat is selected.
+    setView("reviews", { name:"Adjunta los archivos desde tu dispositivo.",
+      valid:() => remoteSession === session && accessRole === role, back:() => setView("crm") });
+    return;
   }
-  form.elements.amount.focus();
-  toast("Venta precargada desde CRM");
+  const { id, channel, phone, contactId } = chat;
+  const valid = () => {
+    const current = state.conversations.find(row => row.id === id);
+    return remoteSession === session && accessRole === role && !!current && current.channel === channel &&
+      current.phone === phone && current.contactId === contactId;
+  };
+  setView("reviews", {
+    chatId: id, name: getConversationDisplayName(chat), valid,
+    back() {
+      if (!valid()) return;
+      setView("crm");
+      window.crmStages?.reveal?.(id);
+      openInboxConversation(id);
+    },
+    async attribution() {
+      let found = getConversationAttribution(chat);
+      if (serverAvailable) {
+        try {
+          const data = await api("/api/sales/attribution?conversationId=" + encodeURIComponent(id));
+          found = data.attribution;
+        } catch { /* Fall back to a known reference from this conversation. */ }
+      }
+      const adId = normalizeAdId(found?.adId);
+      return valid() && /^\d{8,32}$/.test(adId) && !isPhoneUsedAsAdId(adId, phone || contactId) ? adId : "";
+    },
+  });
 }
 
 async function saveConversationAd(event) {
@@ -14007,7 +14786,7 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 
 document.querySelectorAll("[data-open-sale]").forEach((button) => {
   button.addEventListener("click", () => {
-    if (getActiveView() === "crm" && getActiveConversation()) prefillSaleFromConversation();
+    if (getActiveView() === "crm") reviewFromConversation();
     else setView("sales");
   });
 });
@@ -14015,20 +14794,17 @@ document.querySelectorAll("[data-open-sale]").forEach((button) => {
 document.getElementById("saleForm").addEventListener("submit", handleSaleSubmit);
 document.getElementById("saleForm").addEventListener("reset", event => {
   event.currentTarget.elements.sourceConversationId.value = "";
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null; saleOriginPhone = "";
-  document.getElementById("saleAttributionStatus").textContent = "El anuncio se detecta al abrir una venta desde el chat.";
+  document.getElementById("saleAttributionStatus").textContent = "Se comprobará el anuncio para este número al guardar.";
 });
 document.querySelector('#saleForm input[name="phone"]').addEventListener("input", () => {
   const form = document.getElementById("saleForm");
-  if (form.elements.sourceConversationId.value && (!saleOriginPhone || normalizePhone(form.elements.phone.value) === saleOriginPhone)) return;
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null; saleOriginPhone = "";
   form.elements.sourceConversationId.value = "";
   form.elements.adId.value = "";
   document.getElementById("saleAttributionStatus").textContent = "Se comprobará el anuncio para este número al guardar.";
 });
 document.querySelector('#saleForm input[name="adId"]').addEventListener("input", event => {
   const adId = normalizeAdId(event.target.value);
-  showSaleAttribution(adId ? { adId } : null, adId !== saleAttributionContext?.adId);
+  showSaleAttribution(adId ? { adId } : null, true);
 });
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
@@ -14110,7 +14886,7 @@ document.addEventListener("click", (event) => {
 
   const openSaleButton = event.target.closest("[data-open-sale-from-conversation]");
   if (openSaleButton) {
-    prefillSaleFromConversation();
+    reviewFromConversation();
     return;
   }
 

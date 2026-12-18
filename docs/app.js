@@ -54,10 +54,6 @@ let remoteSession = 0;
 let syncInFlight = null;
 let syncQueued = false;
 let saleSaveInFlight = false;
-let saleAttributionPromise = null;
-let saleAttributionContext = null;
-let saleAttributionVersion = 0;
-let saleOriginPhone = "";
 let lastCompactSyncAt = "";
 let remoteCoexistenceSetup = null;
 let crmSearchTimer = null;
@@ -208,7 +204,6 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   threadMedia.leave();
   messageTools.close();
   messageActions.reset();
@@ -2066,7 +2061,7 @@ function fillRules() {
   form.elements.minLeads.value = state.rules.minLeads;
 }
 
-function setView(view) {
+function setView(view, reviewChat) {
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -2091,7 +2086,9 @@ function setView(view) {
     ads: "Anuncios",
     settings: "Datos",
   }[view];
-  if (view === "reviews") paymentReviews.open();
+  if (view !== "reviews") paymentReviews.leave();
+  else if (reviewChat) paymentReviews.fromChat(reviewChat);
+  else paymentReviews.open();
   if (!guest && view === "crm" && serverAvailable) {
     window.crmStages?.refresh();
     startTeam();
@@ -2618,6 +2615,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     console.error("No se pudo cargar el historial de la conversación", error);
   } finally {
     meta.loading = false;
+    window.reviewChatPicker?.sync();
     if (conversationMessageState.get(conversationId) === meta && activeConversationId === conversationId && getActiveView() === "crm") {
       renderCrm();
       if (meta.refreshPending) {
@@ -2799,7 +2797,7 @@ function renderCrm({ listOnly = false } = {}) {
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
         </details>
-        <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
+        <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
       </div>`;
@@ -2821,7 +2819,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
         ${teamRequestButtons()}
-        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
+        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta o complemento</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
       </div>`;
@@ -3139,8 +3137,6 @@ async function handleSaleSubmit(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (saleSaveInFlight) return;
-  if (saleAttributionPromise) await saleAttributionPromise;
-  if (saleSaveInFlight) return;
   const data = Object.fromEntries(new FormData(form));
   const products = new FormData(form).getAll("products");
   if (!products.length) {
@@ -3162,9 +3158,6 @@ async function handleSaleSubmit(event) {
   if (manualAdId && isPhoneUsedAsAdId(manualAdId, sale.phone)) {
     applyKnownSaleAttribution(sale);
     saveMessage = "Venta registrada. Ignoré ese número porque es el WhatsApp del cliente.";
-  } else if (manualAdId && saleAttributionContext?.conversationId === sale.sourceConversationId && saleAttributionContext.adId === manualAdId) {
-    const { conversationId, ...attribution } = saleAttributionContext;
-    Object.assign(sale, attribution);
   } else if (manualAdId) {
     applyManualAdAttribution(sale, data.adId);
   } else {
@@ -3362,39 +3355,42 @@ function showSaleAttribution(attribution, manual = false) {
     : "Meta no entregó un ID de anuncio para esta conversación. Puedes guardar la venta sin atribución o indicar un ID verificado.";
 }
 
-function prefillSaleFromConversation(conversation = getActiveConversation()) {
-  if (!conversation) return;
-  const form = document.getElementById("saleForm");
-  const attribution = getConversationAttribution(conversation);
-  const version = ++saleAttributionVersion;
-  const initialAdId = attribution?.adId || "";
-  saleOriginPhone = normalizePhone(conversation.phone || "");
-  saleAttributionContext = attribution ? { ...attribution, attributionSource: attribution.attributionSource || attribution.source, conversationId: conversation.id } : null;
-  saleAttributionPromise = null;
-  setView("sales");
-  form.elements.phone.value = conversation.phone || "";
-  form.elements.amount.value = "";
-  form.elements.date.value = today();
-  form.elements.adId.value = initialAdId;
-  form.elements.sourceConversationId.value = conversation.id;
-  form.querySelectorAll('input[name="products"]').forEach(input => { input.checked = false; });
-  showSaleAttribution(attribution);
-  if (serverAvailable) {
-    document.getElementById("saleAttributionStatus").textContent = "Comprobando anuncio de origen…";
-    const pending = api(`/api/sales/attribution?conversationId=${encodeURIComponent(conversation.id)}`).then(result => {
-      if (version !== saleAttributionVersion || form.elements.sourceConversationId.value !== conversation.id) return;
-      if (form.elements.adId.value !== initialAdId) return; // Preserve an explicit edit while loading.
-      const found = result.attribution;
-      saleAttributionContext = found ? { ...found, conversationId: conversation.id } : null;
-      form.elements.adId.value = found?.adId || "";
-      showSaleAttribution(found);
-    }).catch(() => {
-      if (version === saleAttributionVersion) document.getElementById("saleAttributionStatus").textContent = "No se pudo completar la consulta del anuncio. El servidor volverá a comprobarlo al guardar la venta.";
-    }).finally(() => { if (saleAttributionPromise === pending) saleAttributionPromise = null; });
-    saleAttributionPromise = pending;
+function reviewFromConversation() {
+  const chat = getActiveConversation();
+  if (!accessRole || accessRole === "guest" || getActiveView() !== "crm") return;
+  const session = remoteSession, role = accessRole;
+  if (!chat) {
+    // The ticket beside the chat list is available before a chat is selected.
+    setView("reviews", { name:"Adjunta los archivos desde tu dispositivo.",
+      valid:() => remoteSession === session && accessRole === role, back:() => setView("crm") });
+    return;
   }
-  form.elements.amount.focus();
-  toast("Venta precargada desde CRM");
+  const { id, channel, phone, contactId } = chat;
+  const valid = () => {
+    const current = state.conversations.find(row => row.id === id);
+    return remoteSession === session && accessRole === role && !!current && current.channel === channel &&
+      current.phone === phone && current.contactId === contactId;
+  };
+  setView("reviews", {
+    chatId: id, name: getConversationDisplayName(chat), valid,
+    back() {
+      if (!valid()) return;
+      setView("crm");
+      window.crmStages?.reveal?.(id);
+      openInboxConversation(id);
+    },
+    async attribution() {
+      let found = getConversationAttribution(chat);
+      if (serverAvailable) {
+        try {
+          const data = await api("/api/sales/attribution?conversationId=" + encodeURIComponent(id));
+          found = data.attribution;
+        } catch { /* Fall back to a known reference from this conversation. */ }
+      }
+      const adId = normalizeAdId(found?.adId);
+      return valid() && /^\d{8,32}$/.test(adId) && !isPhoneUsedAsAdId(adId, phone || contactId) ? adId : "";
+    },
+  });
 }
 
 async function saveConversationAd(event) {
@@ -3823,7 +3819,7 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 
 document.querySelectorAll("[data-open-sale]").forEach((button) => {
   button.addEventListener("click", () => {
-    if (getActiveView() === "crm" && getActiveConversation()) prefillSaleFromConversation();
+    if (getActiveView() === "crm") reviewFromConversation();
     else setView("sales");
   });
 });
@@ -3831,20 +3827,17 @@ document.querySelectorAll("[data-open-sale]").forEach((button) => {
 document.getElementById("saleForm").addEventListener("submit", handleSaleSubmit);
 document.getElementById("saleForm").addEventListener("reset", event => {
   event.currentTarget.elements.sourceConversationId.value = "";
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null; saleOriginPhone = "";
-  document.getElementById("saleAttributionStatus").textContent = "El anuncio se detecta al abrir una venta desde el chat.";
+  document.getElementById("saleAttributionStatus").textContent = "Se comprobará el anuncio para este número al guardar.";
 });
 document.querySelector('#saleForm input[name="phone"]').addEventListener("input", () => {
   const form = document.getElementById("saleForm");
-  if (form.elements.sourceConversationId.value && (!saleOriginPhone || normalizePhone(form.elements.phone.value) === saleOriginPhone)) return;
-  saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null; saleOriginPhone = "";
   form.elements.sourceConversationId.value = "";
   form.elements.adId.value = "";
   document.getElementById("saleAttributionStatus").textContent = "Se comprobará el anuncio para este número al guardar.";
 });
 document.querySelector('#saleForm input[name="adId"]').addEventListener("input", event => {
   const adId = normalizeAdId(event.target.value);
-  showSaleAttribution(adId ? { adId } : null, adId !== saleAttributionContext?.adId);
+  showSaleAttribution(adId ? { adId } : null, true);
 });
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
@@ -3926,7 +3919,7 @@ document.addEventListener("click", (event) => {
 
   const openSaleButton = event.target.closest("[data-open-sale-from-conversation]");
   if (openSaleButton) {
-    prefillSaleFromConversation();
+    reviewFromConversation();
     return;
   }
 
