@@ -23,6 +23,7 @@ window.crmStages = (() => {
   let version = 0;
   let saving = false;
   let reading = false;
+  let refreshTimer, dirty = false;
   let unavailable = false;
   let editing = null;
   let moving = null;
@@ -41,6 +42,38 @@ window.crmStages = (() => {
   function count(id, scope = channel()) {
     const counts = scope === "all" ? data.counts : data.countsByChannel?.[scope];
     return Number(counts?.[id] || 0);
+  }
+
+  const contactsIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/></svg>';
+  const messageIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6l-4 4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM7 9h10M7 13h6"/></svg>';
+  const figure = n => n === null ? "—" : format.format(n);
+  const pendingLabel = n => `${figure(n)} ${n === 1 ? "mensaje" : "mensajes"} sin contestar`;
+
+  // Both the bar and the preview cover all channels, even when the inbox is filtered.
+  function stageTotals(id) {
+    function value(map) {
+      if (unavailable || !map || typeof map !== "object" || Array.isArray(map)) return null;
+      if (!Object.hasOwn(map, id)) return 0;
+      return Number.isSafeInteger(map[id]) && map[id] >= 0 ? map[id] : null;
+    }
+    const contacts = value(data.counts);
+    const unanswered = value(data.unanswered);
+    return [
+      { key: "contacts", icon: contactsIcon, count: contacts, label: `${figure(contacts)} ${contacts === 1 ? "contacto" : "contactos"}` },
+      { key: "unanswered", icon: messageIcon, count: unanswered, label: pendingLabel(unanswered) },
+    ];
+  }
+
+  function describeTotal({ key, count, label }) {
+    if (count !== null) return label;
+    return key === "contacts" ? "Total de contactos no disponible" : "Total de mensajes sin contestar no disponible";
+  }
+
+  function counter(total) {
+    const { key, icon, count } = total;
+    const title = `${describeTotal(total)} · todos los canales`;
+    const highlight = key === "unanswered" && count > 0 ? " has-pending" : "";
+    return `<small class="stage-${key}${highlight}" data-stage-count="${key}" title="${title}" aria-label="${title}">${icon}${figure(count)}</small>`;
   }
 
   function dot(stage) {
@@ -64,21 +97,41 @@ window.crmStages = (() => {
     bar.querySelector('[data-stage-scroll="1"]').hidden = filters.scrollWidth - filters.clientWidth - left <= 2;
   }
 
+  // Reveal the first clipped stage without hiding its counters behind the arrows.
+  function scrollStages(direction) {
+    const bounds = filters.getBoundingClientRect();
+    const tabs = [...filters.children];
+    const forward = direction > 0;
+    if (!forward) tabs.reverse();
+    const left = bounds.left + 29;
+    const right = bounds.right - 29;
+    const next = tabs.find(tab => {
+      const rect = tab.getBoundingClientRect();
+      return forward ? rect.right > right && rect.left > left : rect.left < left && rect.right < right;
+    });
+    if (next) next.scrollIntoView({ inline: forward ? "start" : "end", block: "nearest" });
+    else filters.scrollBy({ left: direction * Math.max(120, right - left) });
+  }
+
   function renderFilters() {
     bar.hidden = !data && !unavailable;
     bar.querySelector("[data-stage-edit]").hidden = !data;
     const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
     const html = retry + (data ? data.stages.map(stage => {
-      const total = format.format(count(stage.id));
+      const totals = stageTotals(stage.id);
       const label = escapeHtml(stage.name);
+      const summary = `${label} · ${totals.map(describeTotal).join(" · ")} · todos los canales`;
       return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          title="${summary}" aria-label="${summary}"
           aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
           aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
-        ${dot(stage)}<span>${label}</span><small>${total}</small>
+        <span class="stage-label">${dot(stage)}<span>${label}</span></span>
+        <span class="stage-totals">${totals.map(counter).join("")}</span>
       </button>`;
     }).join("") : "");
     if (html === lastFilters) return;
     lastFilters = html;
+    renderPreviewTotals();
     const focused = document.activeElement?.dataset.stageFilter;
     filters.innerHTML = html;
     if (focused !== undefined) [...filters.children].find(el => el.dataset.stageFilter === focused)?.focus({ preventScroll: true });
@@ -144,34 +197,72 @@ window.crmStages = (() => {
     if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
     if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
     const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
-    if (changed || JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments)) clearPage();
+    const moved = JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments);
+    if (changed || moved) clearPage();
     if (peek && data?.revision !== next.revision) closePreview();
+    const reload = peek && !peek.waiting && (moved || data?.counts[peek.id] !== next.counts[peek.id]
+      || data?.unanswered?.[peek.id] !== next.unanswered?.[peek.id]);
     data = next;
     unavailable = false;
+    if (reload) {
+      // Replace just the visible pages, without losing the search or scroll position.
+      const top = previewList.scrollTop;
+      stopPreviewRequests();
+      if (!previewSearch.value.trim()) peek.total = count(peek.id, "all");
+      peek.index = Math.max(0, Math.min(peek.index, peek.total - 1));
+      previewPages.style.height = (peek.total * rowHeight) + "px";
+      previewList.scrollTop = top;
+      renderPreviewWindow();
+    }
+  }
+
+  // Collapse a burst of new messages into one board read. A change arriving
+  // while another read or a move is pending must still get a fresh snapshot.
+  function requestTotals() {
+    if (accessRole === "guest" || getActiveView() !== "crm") return;
+    dirty = true;
+    if (saving || reading || refreshTimer !== undefined) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (dirty && getActiveView() === "crm" && !document.hidden) return refresh();
+    }, 200);
   }
 
   async function refresh() {
     if (saving || reading || accessRole === "guest") return;
+    dirty = false;
     reading = true;
     const ticket = ++version;
     try {
       const result = await api("/api/stages");
       if (ticket !== version) return;
-      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) {
-        reading = false;
+      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
+      const totalsOnly = !unavailable && data && data.revision === result.revision &&
+        JSON.stringify(data.assignments) === JSON.stringify(result.assignments) &&
+        JSON.stringify(data.counts) === JSON.stringify(result.counts) &&
+        JSON.stringify(data.countsByChannel) === JSON.stringify(result.countsByChannel);
+      apply(result);
+      if (totalsOnly) {
+        renderFilters();
         return;
       }
-      apply(result);
     } catch {
       if (ticket !== version) return;
       unavailable = true;
+    } finally {
+      if (ticket === version) {
+        reading = false;
+        if (dirty) requestTotals();
+      }
     }
-    reading = false;
     if (getActiveView() === "crm") renderCrm();
   }
 
   function reset() {
     version++;
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    dirty = false;
     data = editing = moving = dragging = null;
     reading = saving = unavailable = false;
     selected = "";
@@ -207,7 +298,10 @@ window.crmStages = (() => {
       }
       return;
     } finally {
-      if (ticket === version) saving = false;
+      if (ticket === version) {
+        saving = false;
+        if (dirty) requestTotals();
+      }
       if (form) form.disabled = false;
     }
     if (getActiveView() === "crm") renderCrm();
@@ -395,11 +489,19 @@ window.crmStages = (() => {
     if (returnFocus) trigger?.focus({ preventScroll: true });
   }
 
+  function renderPreviewTotals() {
+    if (!peek || !data) return;
+    const totals = stageTotals(peek.id);
+    previewCount.innerHTML = totals.map(t => `<span title="${describeTotal(t)}">${t.icon}${t.label}</span>`).join(" ");
+  }
+
   function previewRow(chat, index) {
     const sent = ["out", "outbound"].includes(chat.lastDirection);
     const text = chatPreviewText(chat.lastMessage) || "Sin mensajes";
     const label = getConversationDisplayName(chat) || "Contacto";
-    const unread = Math.max(0, Number(chat.unread) || 0);
+    const pending = chat.unansweredCount;
+    const badge = Number.isSafeInteger(pending) && pending > 0
+      ? `<span class="stage-preview-unanswered" title="${pendingLabel(pending)}" role="img" aria-label="${pendingLabel(pending)}">${messageIcon}${figure(pending)}</span>` : "";
     return `<div role="option" id="stageChat${index}" data-preview-index="${index}"
         aria-posinset="${index + 1}" aria-setsize="${peek.total}" aria-selected="false">
       ${renderConversationAvatar(chat)}
@@ -407,7 +509,7 @@ window.crmStages = (() => {
         <span><strong>${escapeHtml(label)}</strong><time>${escapeHtml(formatChatListTime(chat.lastAt))}</time></span>
         <span>
           <small title="${escapeHtml(text)}">${sent ? "<b>Tú: </b>" : ""}${escapeHtml(text)}</small>
-          ${unread ? `<span class="unread-badge">${unread > 99 ? "99+" : unread}</span>` : ""}
+          ${badge}
         </span>
       </span>
     </div>`;
@@ -434,7 +536,9 @@ window.crmStages = (() => {
       if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
       peek.total = Number(result.total);
       part.rows = result.conversations;
-      previewCount.textContent = format.format(peek.total);
+      if (previewSearch.value.trim()) {
+        preview.querySelector(".stage-scope").textContent = `${format.format(peek.total)} ${peek.total === 1 ? "coincidencia" : "coincidencias"}`;
+      }
       previewPages.style.height = `${peek.total * rowHeight}px`;
       part.element = document.createElement("div");
       part.element.style.top = `${offset * rowHeight}px`;
@@ -479,7 +583,8 @@ window.crmStages = (() => {
     previewList.scrollTop = 0;
     peek.total = count(peek.id, "all");
     previewStatus.textContent = "Buscando chats…";
-    previewCount.textContent = previewSearch.value.trim() ? "" : format.format(peek.total);
+    preview.querySelector(".stage-scope").textContent = "Todos los canales";
+    renderPreviewTotals();
     previewRetry.hidden = true;
     peek.waiting = Boolean(delay);
     if (!delay) return renderPreviewWindow();
@@ -497,7 +602,8 @@ window.crmStages = (() => {
     if (peek?.id !== id) {
       closePreview();
       peek = { id, pages: new Map() };
-      document.getElementById("stagePreviewTitle").innerHTML = dot(stage) + escapeHtml(stage.name);
+      document.getElementById("stagePreviewTitle").innerHTML = `<span class="stage-label">${dot(stage)}${escapeHtml(stage.name)}</span> <span class="stage-scope"></span>`;
+      preview.setAttribute("aria-describedby", "stagePreviewCount");
       button.setAttribute("aria-expanded", "true");
       preview.hidden = false;
       const rect = button.getBoundingClientRect();
@@ -606,7 +712,7 @@ window.crmStages = (() => {
     if (button.hasAttribute("data-stage-edit")) return openEditor();
     if (button.hasAttribute("data-stage-retry")) return refresh();
     if (button.dataset.stageScroll) {
-      filters.scrollBy({ left: Number(button.dataset.stageScroll) * Math.max(120, filters.clientWidth - 60) });
+      scrollStages(Number(button.dataset.stageScroll));
     } else if (button.dataset.stageFilter !== undefined) {
       selected = button.dataset.stageFilter;
       list.scrollTop = 0;
@@ -671,7 +777,7 @@ window.crmStages = (() => {
   });
 
   return {
-    matches, button, render, refresh, reset, closePreview,
+    matches, button, render, refresh, requestTotals, reset, closePreview,
     get ready() { return Boolean(data); },
     get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
     get filtered() { return Boolean(data && selected !== data.defaultStageId); },

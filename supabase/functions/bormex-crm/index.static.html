@@ -2935,7 +2935,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 #crmView.active { position: relative; display: flex; flex-direction: column; gap: 0; }
 #crmView .crm-shell { flex: 1 1 0; min-width: 0; position: relative; }
 #stageBar {
-  display: flex; align-items: center; gap: 6px; padding: 7px 12px; min-width: 0;
+  display: flex; align-items: center; gap: 6px; padding: 4px 12px; min-width: 0;
   background: #fff; border-bottom: 1px solid #e9edef; color: #36454d;
 }
 #stageBar button, #stageDialog button, #crmView [data-stage-move], #crmView [data-stage-more] {
@@ -2954,19 +2954,29 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 #stageBar .stage-scroll { flex: 1; min-width: 0; position: relative; }
 #stageFilters {
   display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
-  scroll-padding: 32px; overscroll-behavior-x: contain;
+  scroll-padding-inline: 28px; overscroll-behavior-x: contain;
 }
 #stageFilters::-webkit-scrollbar { display: none; }
 #stageFilters button { flex: 0 0 auto; white-space: nowrap; }
-#stageFilters button span, #crmView [data-stage-move] span {
+#stageFilters [data-stage-filter] {
+  flex-direction: column; gap: 2px; min-height: 48px; padding-inline: 12px;
+}
+#stageFilters .stage-label, #stageFilters .stage-totals { display: flex; align-items: center; gap: 5px; }
+#stageFilters .stage-label > span, #crmView [data-stage-move] span {
   max-width: min(220px, 36vw); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
-#stageFilters small {
-  font-size: 11px; font-weight: 500; color: #52626b; background: #f0f2f5;
-  border-radius: 12px; min-width: 19px; padding: 3px 5px; font-variant-numeric: tabular-nums;
+#stageFilters [data-stage-count], #stagePreview .stage-preview-unanswered {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  border-radius: 12px; min-width: 34px; padding: 2px 6px; font-variant-numeric: tabular-nums;
+  font-size: 11.5px; line-height: 15px; font-weight: 600; color: #475a64; background: #edf1f3;
+}
+#stageFilters [data-stage-count] svg, #stagePreview .stage-preview-unanswered svg, #stagePreviewCount svg {
+  width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; flex: none;
 }
 #stageFilters button[aria-pressed="true"] { background: #dcf8e7; color: #006453; font-weight: 600; }
-#stageFilters button[aria-pressed="true"] small { color: #006453; background: #c6eed8; }
+#stageFilters [aria-pressed="true"] small { color: #006453; background: #ffffffb8; }
+#stageFilters .stage-unanswered.has-pending, #stagePreview .stage-preview-unanswered { color: #fff; background: #00765f; }
 #stageBar button[data-stage-scroll] {
   position: absolute; top: 0; padding: 0; width: 28px; height: 100%; border-radius: 0;
   background: #fff; color: #54656f; box-shadow: -5px 0 10px #ffffffec;
@@ -3044,7 +3054,8 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 
 @media (max-width: 1360px) {
   #stageBar { padding-inline: 6px; gap: 2px; }
-  #stageFilters button { padding-inline: 8px; gap: 4px; font-size: 12px; }
+  #stageFilters button { font-size: 12px; }
+  #stageFilters [data-stage-filter] { padding-inline: 9px; }
 }
 @media (max-width: 1220px) {
   #stageBar [data-stage-edit] span { display: none; }
@@ -3054,8 +3065,8 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView .stage-current [data-stage-move] { gap: 1px; padding: 0 5px; }
 }
 @media (max-width: 760px) {
-  #stageBar { padding-block: 4px; }
   #stageFilters button { font-size: 13px; }
+  #stageFilters [data-stage-count] { font-size: 12px; }
   #stageBar button[data-stage-edit] { width: 34px; }
   #stageDialog fieldset { padding: 12px; }
   #stageDialog [data-stage-index] { gap: 1px; }
@@ -3064,6 +3075,9 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView .stage-current [data-stage-move] svg { width: 12px; }
 }
 @media (max-width: 375px) {
+  #stageFilters [data-stage-filter] { padding-inline: 6px; }
+  #stageFilters .stage-label > span { max-width: min(42vw, calc(100vw - 186px)); }
+  #stageFilters [data-stage-count] { padding-inline: 4px; gap: 3px; }
   #crmView .thread-contact-button .conversation-avatar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3074,18 +3088,32 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
    usable above either pane and does not resize the open conversation. */
 #stageFilters button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #7fbeac; color: #006453; }
 #stagePreview {
-  position: absolute; z-index: 19; width: min(398px, calc(100% - 16px)); max-height: calc(100dvh - 58px);
+  position: absolute; z-index: 19; width: min(398px, calc(100% - 16px)); max-height: calc(100dvh - 64px);
   border: 1px solid #e5ece9; border-radius: 16px; background: #fff; overflow: auto;
   box-shadow: 0 6px 28px #0b252626, 0 2px 6px #0b141a0c; padding: 8px;
   color: #111b21; overscroll-behavior: contain;
 }
-#stagePreview header { display: flex; gap: 9px; align-items: center; padding: 0 2px 6px 9px; }
+#stagePreview header {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 9px;
+  align-items: center; padding: 0 2px 10px 9px;
+}
 #stagePreview h3 {
-  display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 600; margin: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; font-size: 16px; font-weight: 600; margin: 0;
   letter-spacing: -.1px; color: #111b21; overflow-wrap: anywhere;
 }
-#stagePreviewCount { font-size: 13px; color: #54656f; }
-#stagePreview header button { margin-left: auto; width: 32px; height: 32px; }
+#stagePreview .stage-label { display: flex; align-items: center; gap: 9px; }
+#stagePreview .stage-scope { flex: none; margin-left: auto; font-size: 12px; font-weight: 400; color: #54656f; }
+#stagePreviewCount {
+  grid-column: 1 / -1; display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px;
+  line-height: 17px; color: #40545e; font-variant-numeric: tabular-nums;
+}
+#stagePreviewCount span { display: inline-flex; align-items: center; gap: 5px; }
+#stagePreviewCount span + span { color: #006453; }
+#stagePreview header button { grid-area: 1 / 2; width: 32px; height: 32px; }
+@media (max-width: 450px) {
+  #stagePreview header { row-gap: 6px; padding-top: 4px; }
+  #stagePreview .stage-scope { margin-left: 18px; flex-basis: calc(100% - 18px); }
+}
 #stagePreview :is(header button, .stage-preview-search) svg {
   width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round;
 }
@@ -3098,7 +3126,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   min-height: 36px; width: 100%; padding: 7px 12px 7px 39px; font-size: 14px; font-weight: 400;
 }
 #stagePreviewList {
-  max-height: min(408px, max(68px, calc(100dvh - 202px))); min-height: 1px; overflow-y: auto; overflow-x: hidden;
+  max-height: min(408px, max(68px, calc(100dvh - 226px))); min-height: 1px; overflow-y: auto; overflow-x: hidden;
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c6cbcf transparent; outline: none;
 }
 #stagePreviewPages { position: relative; overflow: hidden; }
@@ -5544,6 +5572,7 @@ window.crmStages = (() => {
   let version = 0;
   let saving = false;
   let reading = false;
+  let refreshTimer, dirty = false;
   let unavailable = false;
   let editing = null;
   let moving = null;
@@ -5562,6 +5591,38 @@ window.crmStages = (() => {
   function count(id, scope = channel()) {
     const counts = scope === "all" ? data.counts : data.countsByChannel?.[scope];
     return Number(counts?.[id] || 0);
+  }
+
+  const contactsIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/></svg>';
+  const messageIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6l-4 4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM7 9h10M7 13h6"/></svg>';
+  const figure = n => n === null ? "—" : format.format(n);
+  const pendingLabel = n => `${figure(n)} ${n === 1 ? "mensaje" : "mensajes"} sin contestar`;
+
+  // Both the bar and the preview cover all channels, even when the inbox is filtered.
+  function stageTotals(id) {
+    function value(map) {
+      if (unavailable || !map || typeof map !== "object" || Array.isArray(map)) return null;
+      if (!Object.hasOwn(map, id)) return 0;
+      return Number.isSafeInteger(map[id]) && map[id] >= 0 ? map[id] : null;
+    }
+    const contacts = value(data.counts);
+    const unanswered = value(data.unanswered);
+    return [
+      { key: "contacts", icon: contactsIcon, count: contacts, label: `${figure(contacts)} ${contacts === 1 ? "contacto" : "contactos"}` },
+      { key: "unanswered", icon: messageIcon, count: unanswered, label: pendingLabel(unanswered) },
+    ];
+  }
+
+  function describeTotal({ key, count, label }) {
+    if (count !== null) return label;
+    return key === "contacts" ? "Total de contactos no disponible" : "Total de mensajes sin contestar no disponible";
+  }
+
+  function counter(total) {
+    const { key, icon, count } = total;
+    const title = `${describeTotal(total)} · todos los canales`;
+    const highlight = key === "unanswered" && count > 0 ? " has-pending" : "";
+    return `<small class="stage-${key}${highlight}" data-stage-count="${key}" title="${title}" aria-label="${title}">${icon}${figure(count)}</small>`;
   }
 
   function dot(stage) {
@@ -5585,21 +5646,41 @@ window.crmStages = (() => {
     bar.querySelector('[data-stage-scroll="1"]').hidden = filters.scrollWidth - filters.clientWidth - left <= 2;
   }
 
+  // Reveal the first clipped stage without hiding its counters behind the arrows.
+  function scrollStages(direction) {
+    const bounds = filters.getBoundingClientRect();
+    const tabs = [...filters.children];
+    const forward = direction > 0;
+    if (!forward) tabs.reverse();
+    const left = bounds.left + 29;
+    const right = bounds.right - 29;
+    const next = tabs.find(tab => {
+      const rect = tab.getBoundingClientRect();
+      return forward ? rect.right > right && rect.left > left : rect.left < left && rect.right < right;
+    });
+    if (next) next.scrollIntoView({ inline: forward ? "start" : "end", block: "nearest" });
+    else filters.scrollBy({ left: direction * Math.max(120, right - left) });
+  }
+
   function renderFilters() {
     bar.hidden = !data && !unavailable;
     bar.querySelector("[data-stage-edit]").hidden = !data;
     const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
     const html = retry + (data ? data.stages.map(stage => {
-      const total = format.format(count(stage.id));
+      const totals = stageTotals(stage.id);
       const label = escapeHtml(stage.name);
+      const summary = `${label} · ${totals.map(describeTotal).join(" · ")} · todos los canales`;
       return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          title="${summary}" aria-label="${summary}"
           aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
           aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
-        ${dot(stage)}<span>${label}</span><small>${total}</small>
+        <span class="stage-label">${dot(stage)}<span>${label}</span></span>
+        <span class="stage-totals">${totals.map(counter).join("")}</span>
       </button>`;
     }).join("") : "");
     if (html === lastFilters) return;
     lastFilters = html;
+    renderPreviewTotals();
     const focused = document.activeElement?.dataset.stageFilter;
     filters.innerHTML = html;
     if (focused !== undefined) [...filters.children].find(el => el.dataset.stageFilter === focused)?.focus({ preventScroll: true });
@@ -5665,34 +5746,72 @@ window.crmStages = (() => {
     if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
     if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
     const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
-    if (changed || JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments)) clearPage();
+    const moved = JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments);
+    if (changed || moved) clearPage();
     if (peek && data?.revision !== next.revision) closePreview();
+    const reload = peek && !peek.waiting && (moved || data?.counts[peek.id] !== next.counts[peek.id]
+      || data?.unanswered?.[peek.id] !== next.unanswered?.[peek.id]);
     data = next;
     unavailable = false;
+    if (reload) {
+      // Replace just the visible pages, without losing the search or scroll position.
+      const top = previewList.scrollTop;
+      stopPreviewRequests();
+      if (!previewSearch.value.trim()) peek.total = count(peek.id, "all");
+      peek.index = Math.max(0, Math.min(peek.index, peek.total - 1));
+      previewPages.style.height = (peek.total * rowHeight) + "px";
+      previewList.scrollTop = top;
+      renderPreviewWindow();
+    }
+  }
+
+  // Collapse a burst of new messages into one board read. A change arriving
+  // while another read or a move is pending must still get a fresh snapshot.
+  function requestTotals() {
+    if (accessRole === "guest" || getActiveView() !== "crm") return;
+    dirty = true;
+    if (saving || reading || refreshTimer !== undefined) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      if (dirty && getActiveView() === "crm" && !document.hidden) return refresh();
+    }, 200);
   }
 
   async function refresh() {
     if (saving || reading || accessRole === "guest") return;
+    dirty = false;
     reading = true;
     const ticket = ++version;
     try {
       const result = await api("/api/stages");
       if (ticket !== version) return;
-      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) {
-        reading = false;
+      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
+      const totalsOnly = !unavailable && data && data.revision === result.revision &&
+        JSON.stringify(data.assignments) === JSON.stringify(result.assignments) &&
+        JSON.stringify(data.counts) === JSON.stringify(result.counts) &&
+        JSON.stringify(data.countsByChannel) === JSON.stringify(result.countsByChannel);
+      apply(result);
+      if (totalsOnly) {
+        renderFilters();
         return;
       }
-      apply(result);
     } catch {
       if (ticket !== version) return;
       unavailable = true;
+    } finally {
+      if (ticket === version) {
+        reading = false;
+        if (dirty) requestTotals();
+      }
     }
-    reading = false;
     if (getActiveView() === "crm") renderCrm();
   }
 
   function reset() {
     version++;
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+    dirty = false;
     data = editing = moving = dragging = null;
     reading = saving = unavailable = false;
     selected = "";
@@ -5728,7 +5847,10 @@ window.crmStages = (() => {
       }
       return;
     } finally {
-      if (ticket === version) saving = false;
+      if (ticket === version) {
+        saving = false;
+        if (dirty) requestTotals();
+      }
       if (form) form.disabled = false;
     }
     if (getActiveView() === "crm") renderCrm();
@@ -5916,11 +6038,19 @@ window.crmStages = (() => {
     if (returnFocus) trigger?.focus({ preventScroll: true });
   }
 
+  function renderPreviewTotals() {
+    if (!peek || !data) return;
+    const totals = stageTotals(peek.id);
+    previewCount.innerHTML = totals.map(t => `<span title="${describeTotal(t)}">${t.icon}${t.label}</span>`).join(" ");
+  }
+
   function previewRow(chat, index) {
     const sent = ["out", "outbound"].includes(chat.lastDirection);
     const text = chatPreviewText(chat.lastMessage) || "Sin mensajes";
     const label = getConversationDisplayName(chat) || "Contacto";
-    const unread = Math.max(0, Number(chat.unread) || 0);
+    const pending = chat.unansweredCount;
+    const badge = Number.isSafeInteger(pending) && pending > 0
+      ? `<span class="stage-preview-unanswered" title="${pendingLabel(pending)}" role="img" aria-label="${pendingLabel(pending)}">${messageIcon}${figure(pending)}</span>` : "";
     return `<div role="option" id="stageChat${index}" data-preview-index="${index}"
         aria-posinset="${index + 1}" aria-setsize="${peek.total}" aria-selected="false">
       ${renderConversationAvatar(chat)}
@@ -5928,7 +6058,7 @@ window.crmStages = (() => {
         <span><strong>${escapeHtml(label)}</strong><time>${escapeHtml(formatChatListTime(chat.lastAt))}</time></span>
         <span>
           <small title="${escapeHtml(text)}">${sent ? "<b>Tú: </b>" : ""}${escapeHtml(text)}</small>
-          ${unread ? `<span class="unread-badge">${unread > 99 ? "99+" : unread}</span>` : ""}
+          ${badge}
         </span>
       </span>
     </div>`;
@@ -5955,7 +6085,9 @@ window.crmStages = (() => {
       if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
       peek.total = Number(result.total);
       part.rows = result.conversations;
-      previewCount.textContent = format.format(peek.total);
+      if (previewSearch.value.trim()) {
+        preview.querySelector(".stage-scope").textContent = `${format.format(peek.total)} ${peek.total === 1 ? "coincidencia" : "coincidencias"}`;
+      }
       previewPages.style.height = `${peek.total * rowHeight}px`;
       part.element = document.createElement("div");
       part.element.style.top = `${offset * rowHeight}px`;
@@ -6000,7 +6132,8 @@ window.crmStages = (() => {
     previewList.scrollTop = 0;
     peek.total = count(peek.id, "all");
     previewStatus.textContent = "Buscando chats…";
-    previewCount.textContent = previewSearch.value.trim() ? "" : format.format(peek.total);
+    preview.querySelector(".stage-scope").textContent = "Todos los canales";
+    renderPreviewTotals();
     previewRetry.hidden = true;
     peek.waiting = Boolean(delay);
     if (!delay) return renderPreviewWindow();
@@ -6018,7 +6151,8 @@ window.crmStages = (() => {
     if (peek?.id !== id) {
       closePreview();
       peek = { id, pages: new Map() };
-      document.getElementById("stagePreviewTitle").innerHTML = dot(stage) + escapeHtml(stage.name);
+      document.getElementById("stagePreviewTitle").innerHTML = `<span class="stage-label">${dot(stage)}${escapeHtml(stage.name)}</span> <span class="stage-scope"></span>`;
+      preview.setAttribute("aria-describedby", "stagePreviewCount");
       button.setAttribute("aria-expanded", "true");
       preview.hidden = false;
       const rect = button.getBoundingClientRect();
@@ -6127,7 +6261,7 @@ window.crmStages = (() => {
     if (button.hasAttribute("data-stage-edit")) return openEditor();
     if (button.hasAttribute("data-stage-retry")) return refresh();
     if (button.dataset.stageScroll) {
-      filters.scrollBy({ left: Number(button.dataset.stageScroll) * Math.max(120, filters.clientWidth - 60) });
+      scrollStages(Number(button.dataset.stageScroll));
     } else if (button.dataset.stageFilter !== undefined) {
       selected = button.dataset.stageFilter;
       list.scrollTop = 0;
@@ -6192,7 +6326,7 @@ window.crmStages = (() => {
   });
 
   return {
-    matches, button, render, refresh, reset, closePreview,
+    matches, button, render, refresh, requestTotals, reset, closePreview,
     get ready() { return Boolean(data); },
     get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
     get filtered() { return Boolean(data && selected !== data.defaultStageId); },
@@ -7542,6 +7676,7 @@ const inboxSync = createInboxSync({
   }),
   apply(delta) {
     mergeRemoteState(delta);
+    if (delta.conversations.length || delta.messages.length) window.crmStages?.requestTotals?.();
     for (const message of state.messages) {
       if (message.conversationId !== delta.conversationId) continue;
       const update = delta.reactionsByMessage[message.id];
@@ -10832,6 +10967,7 @@ const chatComposer = createChatComposer({
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {
     applyRemoteState(delta);
+    window.crmStages?.requestTotals?.();
     if (getActiveView() === "crm") renderCrm();
   },
   onFinished() {

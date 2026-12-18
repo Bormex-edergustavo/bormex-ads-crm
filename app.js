@@ -447,6 +447,7 @@ const inboxSync = createInboxSync({
   }),
   apply(delta) {
     mergeRemoteState(delta);
+    if (delta.conversations.length || delta.messages.length) window.crmStages?.requestTotals?.();
     for (const message of state.messages) {
       if (message.conversationId !== delta.conversationId) continue;
       const update = delta.reactionsByMessage[message.id];
@@ -3737,6 +3738,7 @@ const chatComposer = createChatComposer({
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {
     applyRemoteState(delta);
+    window.crmStages?.requestTotals?.();
     if (getActiveView() === "crm") renderCrm();
   },
   onFinished() {
