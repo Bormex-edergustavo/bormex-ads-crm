@@ -9,12 +9,17 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
       draft.items.some(item => !item.prepared || item.error)) return;
+  const reply = draft.reply;
+  if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
+    throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
+  }
   const post = async (text, item, consume) => {
     const media = item?.uploaded;
     let delta, receipt;
     try {
       delta = await send({
         ...recipient, text,
+        ...(reply && !draft.accepted ? { replyToId: reply.id } : {}),
         ...(media ? {
           mediaType: media.type || item.type, mediaId: media.mediaId || "",
           mediaFilename: media.filename || item.prepared.name, mediaMimeType: media.mimeType || item.prepared.type,
@@ -33,6 +38,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
     if (draft.disposed) return;
     // Retire it before rendering. Even if the UI fails, it must not be sent twice.
     consume();
+    if (reply && draft.reply === reply) draft.reply = null;
     draft.accepted++;
     accepted(delta, item);
     if (receipt.status === "failed") throw new Error("El canal reportó un fallo. Revisa el mensaje en el chat.");
@@ -71,19 +77,96 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
 
 function createChatComposer({
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
-  onAccepted, onFinished,
+  getConversationDisplayName, previewMessage, onAccepted, onFinished,
 }) {
   const byId = id => document.getElementById(id);
   const form = byId("replyForm"), input = form.elements.text, submit = byId("sendApiButton");
   const panel = form.closest(".crm-thread-panel"), picker = form.querySelector(".composer-attachments");
   const feedback = byId("replyFeedback"), thumbs = byId("replyThumbnails"), body = byId("replyPreviewBody");
   const camera = byId("replyCamera"), recording = byId("replyRecording");
+  const quote = document.createElement("div");
+  quote.className = "composer-quote";
+  quote.hidden = true;
+  quote.innerHTML = `
+    <div id="composerQuoteText" role="status" aria-atomic="true">
+      <div><strong dir="auto"></strong><small hidden>Solo en el primer mensaje</small></div>
+      <span dir="auto"></span>
+    </div>
+    <button type="button" class="chat-icon-button" aria-label="Cancelar respuesta" title="Cancelar respuesta" data-cancel-reply>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+    </button>`;
+  recording.before(quote);
   const drafts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
   let previewed = null, thumbnailKey = "";
   const selected = draft => draft?.items[draft.index];
   const locked = draft => !draft || draft.sending || draft.disposed || draft.uncertain || capture;
   const canEdit = () => !locked(active) && active.conversation.id === getActiveConversation()?.id;
+
+  function renderQuote() {
+    const reply = active?.reply;
+    if (quote.hidden && !reply) return;
+    quote.hidden = !reply;
+    const sender = reply ? (reply.own ? "Tú" : getConversationDisplayName(active.conversation) || "Contacto") : "";
+    const summary = quote.querySelector("span");
+    const name = quote.querySelector("strong");
+    // Avoid re-announcing the same quote on every keystroke and polling tick.
+    if (name.textContent !== sender) name.textContent = sender;
+    if (summary.textContent !== (reply?.preview || "")) summary.textContent = reply?.preview || "";
+    if (!reply) {
+      input.removeAttribute("aria-describedby");
+      return;
+    }
+    quote.classList.toggle("is-own", reply.own);
+    quote.querySelector("button").disabled = Boolean(locked(active));
+    const first = active.items[0];
+    const separateText = first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
+    quote.querySelector("small").hidden = active.items.length < 2 && !separateText;
+    input.setAttribute("aria-describedby", "composerQuoteText");
+  }
+
+  function replyTo(message) {
+    if (!canEdit() || !message?.id || message.status === "failed" ||
+        message.conversationId !== active.conversation.id) return false;
+    const { channel } = active.conversation;
+    if (!["whatsapp", "messenger", "instagram"].includes(channel) || (message.channel && message.channel !== channel)) return false;
+    // Keep only a display summary in memory. The server resolves the original
+    // message from its ID, never from the client-supplied text or attachments.
+    active.reply = {
+      id: message.id, conversationId: message.conversationId, channel,
+      own: message.direction === "outbound", preview: previewMessage(message) || "Mensaje",
+    };
+    form.querySelectorAll("details").forEach(menu => { menu.open = false; });
+    const thread = byId("messageThread");
+    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 4;
+    renderQuote();
+    if (atBottom) thread.scrollTop = thread.scrollHeight;
+    input.focus({ preventScroll: true });
+    return true;
+  }
+
+  function cancelReply() {
+    active.reply = null;
+    renderQuote();
+    input.focus({ preventScroll: true });
+  }
+
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
+        !active?.reply || !canEdit() || form.querySelector("details[open]")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelReply();
+  });
+
+  // The external wa.me link can only prefill the text. Keep the CRM draft intact.
+  byId("openWhatsAppDraft").addEventListener("click", event => {
+    if (active?.reply && (input.value.trim() || active.items.length) &&
+        !window.confirm("WhatsApp se abrirá sin la cita. Tu borrador se conservará aquí. ¿Continuar?")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
 
   function dispose(item) {
     item.controller?.abort();
@@ -107,6 +190,7 @@ function createChatComposer({
       skip.type = "button";
       skip.dataset.skipUncertain = "";
       skip.textContent = active.uncertain.item ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      if (active.reply) skip.textContent = "Retirar mensaje y cita sin reenviarlos";
       feedback.append(" ", skip);
     }
   }
@@ -121,6 +205,7 @@ function createChatComposer({
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
     const pending = draft?.items.some(item => !item.prepared || item.error);
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
+    renderQuote();
     form.classList.toggle("is-sending", Boolean(draft?.sending));
     form.querySelector(".composer-pill").hidden = !draft || !!draft.uncertain || capture?.kind === "voice";
     picker.inert = disabled;
@@ -333,7 +418,7 @@ function createChatComposer({
       return;
     }
     leave();
-    if (active && !active.items.length && !active.text && !active.sending && !active.uncertain && !active.error && !active.stopping) {
+    if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
     }
     active = null;
@@ -573,6 +658,7 @@ function createChatComposer({
     if ("skipUncertain" in data && active?.uncertain && !active.sending) {
       if (active.uncertain.item) dispose(active.items.shift());
       else (active.items[0] || active).text = "";
+      active.reply = null;
       active.uncertain = null;
       active.notice = "";
       active.error = false;
@@ -580,6 +666,7 @@ function createChatComposer({
       return;
     }
     if (!canEdit()) return;
+    if ("cancelReply" in data) return cancelReply();
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
     if ("recordVoice" in data) return startCapture("voice");
@@ -680,5 +767,5 @@ function createChatComposer({
     }
   });
 
-  return { select, leave, reset, hasFiles: () => !!active?.items.length };
+  return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length };
 }

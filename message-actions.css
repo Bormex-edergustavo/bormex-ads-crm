@@ -1,0 +1,192 @@
+/* Message-level controls live beside the bubble, clear of media controls. */
+#crmView .message-thread { container-type: inline-size; }
+#crmView .message-bubble.has-message-tools { max-width: min(660px, 84%, calc(100% - 64px)); }
+#crmView .has-message-tools .attachment-list { grid-template-columns: minmax(0, 1fr); }
+#crmView .has-message-tools .message-media-frame { min-width: 0; max-width: 100%; }
+#crmView .has-message-tools .message-media-frame:not(.is-ready) { width: min(320px, 72vw); }
+#crmView .message-tools {
+  position: absolute;
+  top: min(50%, 40px);
+  transform: translateY(-50%);
+  width: max-content;
+  display: flex;
+  align-items: center;
+  padding-inline: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+#crmView .inbound > .message-tools { left: 100%; }
+#crmView .outbound > .message-tools { right: 100%; }
+#crmView .message-bubble:is(:hover,:focus-within,.actions-open,.is-reacting) .message-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+#crmView .message-tools button, #crmView .message-reactions, #reactionPicker button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #455a64;
+  border-radius: 50%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#crmView .message-tools button {
+  width: 33px;
+  height: 33px;
+  background: #ffffffde;
+  box-shadow: 0 1px 3px #0b141a1f;
+}
+#crmView .message-tools button + button { margin-left: 3px; }
+#crmView .message-tools button:is(:hover,:focus-visible,[aria-expanded=true]) { color: #006b55; background: #fff; }
+#crmView .message-tools button:focus-visible, #crmView :is(.message-quote, .message-reactions):focus-visible,
+#reactionPicker button:focus-visible { outline: 2px solid #008069; outline-offset: 1px; }
+#crmView .message-bubble.is-reacting [data-react] { cursor: wait; }
+#crmView .message-bubble.is-reacting [data-react] svg { display: none; }
+#crmView .message-bubble.is-reacting [data-react]::after {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border: 2px solid #d4eee8;
+  border-top-color: #008069;
+  border-radius: 50%;
+  animation: crm-spin .7s linear infinite;
+}
+#crmView .message-bubble .reaction-error { color: #a52232; font-size: 12px; margin: 7px 0 2px; }
+#crmView .message-bubble.has-reactions { margin-bottom: 19px; }
+#crmView .message-reactions {
+  position: absolute;
+  bottom: -18px;
+  border-radius: 16px;
+  border: 1px solid #0b141a0d;
+  padding: 3px 6px;
+  font-size: 15px;
+  line-height: 17px;
+  background: #fff;
+  box-shadow: 0 1px 3px #0b141a24;
+  white-space: pre;
+  gap: 3px;
+}
+#crmView .inbound > .message-reactions { left: 4px; }
+#crmView .outbound > .message-reactions { right: 4px; }
+#crmView .message-reactions b { color: #475a64; font-size: 12px; font-weight: 500; }
+#crmView .message-reactions:hover { background: #f5f6f6; }
+
+#crmView .message-quote {
+  display: block;
+  border: 0;
+  border-left: 4px solid #7c65c3;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 0 0 5px;
+  width: 100%;
+  background: #0b141a0d;
+  color: #42545d;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+#crmView .message-quote:hover { background: #0b141a17; }
+#crmView .message-quote strong {
+  display: block;
+  font-weight: 600;
+  color: #6746a8;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#crmView .message-quote.from-self { border-color: #008069; }
+#crmView .message-quote.from-self strong { color: #006b55; }
+#crmView .message-quote bdi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#crmView .message-bubble.message-flash { outline: 3px solid #008069; outline-offset: 2px; box-shadow: 0 0 0 6px #0080692e; }
+
+/* Leave the scroll container so an action on either end of the history always fits. */
+#reactionPicker {
+  position: fixed;
+  z-index: 18;
+  width: 314px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  color: #111b21;
+  background: #fff;
+  border: 1px solid #e9edef;
+  border-radius: 22px;
+  box-shadow: 0 3px 7px #0b141a0a, 0 7px 28px #0b141a33;
+  font-size: 14px;
+  font-weight: 400;
+}
+#reactionPicker[hidden] { display: none; }
+#reactionPicker .reaction-line { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+#reactionPicker .reaction-line button:only-child { grid-column: 4; }
+#reactionPicker .reaction-line button {
+  width: 100%;
+  height: 42px;
+  margin: auto;
+  font-size: 26px;
+  line-height: 1;
+}
+#reactionPicker .reaction-line button:hover, #reactionPicker .reaction-footer button:hover { background: #f0f2f5; }
+#reactionPicker .reaction-line button[aria-pressed=true] { background: #dcf8ed; box-shadow: inset 0 0 0 1px #008069; }
+#reactionPicker .reaction-line [data-more] { background: #f0f2f5; width: 34px; height: 34px; }
+#reactionPicker .reaction-line [data-more]:hover { background: #e5e9ec; }
+#reactionPicker .reaction-line [data-more][aria-expanded=true] svg { transform: rotate(45deg); }
+#reactionPicker .reaction-more {
+  border-top: 1px solid #e9edef;
+  padding: 6px 0;
+  margin-top: 5px;
+  max-height: min(232px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#reactionPicker .reaction-more button { font-size: 23px; }
+#reactionPicker .reaction-more button:focus-visible { outline-offset: -2px; }
+#reactionPicker .reaction-author {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 12px;
+  font-size: 17px;
+}
+#reactionPicker .reaction-author bdi {
+  flex: 1;
+  color: #54656f;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#reactionPicker .reaction-footer { display: flex; flex-wrap: wrap; padding-top: 5px; }
+#reactionPicker :not(:first-child).reaction-footer { border-top: 1px solid #e9edef; margin-top: 5px; }
+#reactionPicker .reaction-footer button {
+  gap: 7px;
+  flex: 1 0 auto;
+  color: #006b55;
+  font-weight: 500;
+  padding: 0 12px;
+  min-height: 38px;
+  border-radius: 14px;
+}
+#reactionPicker .reaction-footer button[data-emoji] { color: #aa333c; }
+
+/* A single visible trigger on compact threads opens reactions and a reply button. */
+@container (max-width: 420px) {
+  #crmView .message-bubble.has-message-tools { max-width: min(92%, calc(100% - 33px)); }
+  #crmView .message-tools [data-react] + [data-quote-reply] { display: none; }
+  #crmView .message-tools { padding-inline: 5px; }
+}
+@media (hover: none), (max-width: 760px) {
+  #crmView .message-tools { opacity: 1; pointer-events: auto; }
+  #crmView .message-tools button { color: #536770; background: #ffffffb3; box-shadow: 0 1px 2px #0b141a12; }
+  #crmView .message-tools button:is(:active,[aria-expanded=true]) { color: #008069; background: #fff; }
+  #reactionPicker .reaction-footer button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #crmView .message-tools { transition: none; }
+}

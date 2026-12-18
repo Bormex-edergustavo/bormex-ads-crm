@@ -383,7 +383,7 @@ function extractAdsFaqInputs(payload: any): any[] {
         if (!/^\d{11,15}$/.test(phone) || !String(message.id || "") ||
           !Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(new Date(seconds * 1000).getTime()) ||
           isWhatsAppEcho(message, "messages", phone, normalizePhone(Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "")) ||
-          ["reaction", "status", "system", "unsupported"].includes(String(message.type))) continue;
+          message.reaction || ["reaction", "status", "system", "unsupported"].includes(String(message.type))) continue;
         const referral = message.referral || {};
         const adId = String(referral.source_id || "");
         const sourceIsAd = referral.source_type === "ad" && /^\d{14,20}$/.test(adId) && adId !== phone && adId !== from;
@@ -643,6 +643,10 @@ Deno.serve(async (req) => {
       return await adsFaqAdmin(req);
     }
 
+    if (pathname === "/api/messages/reaction" && req.method === "POST") {
+      return json(await reactToMessage(await readJson(req)));
+    }
+
     if (pathname === "/api/messages" && req.method === "POST") {
       const body = await readJson(req);
       const message = await sendCrmMessage(body);
@@ -661,6 +665,9 @@ Deno.serve(async (req) => {
         message.record = await readItemById("messages", String(message.record.id)) || message.record;
       } catch { console.error("crm_accepted_status_refresh_failed"); }
       const delta = messageDeltaState(message, accessRole);
+      if (message.replyTo && message.record.replyToId === message.replyTo.id) {
+        Object.assign(delta.messages[0], { replyTo: message.replyTo });
+      }
       // A preview failure cannot change a confirmed send into a failed one.
       return json(await withMediaTickets(delta).catch(() => delta));
     }
@@ -854,6 +861,7 @@ Deno.serve(async (req) => {
       await upsertItems("conversations", payload.conversations);
       await upsertItems("messages", payload.messages);
       await storeWhatsAppMessages(receipts, true);
+      await storeReactionEvents(payload.reactionEvents, receipts);
       let adsFaq: any = { skipped: "not_processed" };
       const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified).catch(() => {
         console.error("ads_faq_webhook_attention"); return { attentionRequired: true };
@@ -871,8 +879,18 @@ Deno.serve(async (req) => {
     }
 
     if (pathname === "/webhooks/meta" && req.method === "POST") {
-      const body = await readVerifiedMetaJson(req);
+      const rawBody = await req.text();
+      await verifyMetaSignature(req, rawBody);
+      const body = rawBody ? JSON.parse(rawBody) : {};
       const payload = extractMetaMessagingEvents(body);
+      if (payload.reactionEvents.length) {
+        for (const channel of ["messenger", "instagram"]) {
+          const events = payload.reactionEvents.filter(e => e.conversationId.startsWith(channel + "_"));
+          if (events.length && await validEventSignature(req, rawBody, [socialAppSecret(channel), metaAppSecret()])) {
+            await storeReactionEvents(events);
+          }
+        }
+      }
       await enrichMetaConversationProfiles(payload.conversations);
       await upsertItems("conversations", payload.conversations);
       await upsertItems("messages", payload.messages);
@@ -948,6 +966,7 @@ function configPayload(role = "") {
     instagramWebhookConfigured: Boolean(metaWebhookVerifyToken()),
     instagramApiConfigured: Boolean(instagramAccessToken()),
     instagramAccountConfigured: Boolean(instagramAccountId()),
+    instagramEmojiReactions: Deno.env.get("INSTAGRAM_LOGIN_MODE") === "instagram",
     adAccountId: maskValue(Deno.env.get("META_AD_ACCOUNT_ID") || ""),
     webhookPath: "/webhooks/whatsapp",
     metaWebhookPath: "/webhooks/meta",
@@ -1010,7 +1029,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
   if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
-  if (method === "POST" && pathname === "/api/messages") return true;
+  if (method === "POST" && ["/api/messages", "/api/messages/reaction"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/media/whatsapp") return true;
   if (method === "POST" && ["/api/media/upload", "/api/media/upload/session", "/api/media/upload/part", "/api/media/upload/finish", "/api/media/upload/cancel"].includes(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/message/")) return true;
@@ -1231,15 +1250,26 @@ async function readConversationMessages(
     limit: String(requested + 1),
   });
   if (options.before) params.set("data->>at", `lt.${options.before}`);
-  const response = await supabaseFetch(`/rest/v1/${tableMap.messages}?${params.toString()}`);
+  const [response, reactionsByMessage] = await Promise.all([
+    supabaseFetch(`/rest/v1/${tableMap.messages}?${params.toString()}`),
+    chatReactions(conversationId).catch(() => {
+      console.error("crm_reaction_read_unavailable");
+      return {};
+    }),
+  ]);
   const rows = await response.json();
   if (!response.ok) throw new Error(rows.message || "No se pudo leer el historial");
   const page = rows.slice(0, requested).map((row: { data: unknown }) => row.data as Record<string, any>);
   const oldest = page[page.length - 1];
+  await hydrateQuotes(page, conversationId);
+  for (const row of page) {
+    if (Object.hasOwn(reactionsByMessage, row.id)) Object.assign(row, reactionsByMessage[row.id]);
+  }
   return {
     partial: true,
     conversationId,
     messages: page.reverse(),
+    reactionsByMessage,
     hasMore: rows.length > requested,
     nextBefore: oldest?.at || "",
   };
@@ -1890,6 +1920,142 @@ function todayInBusinessTimeZone() {
   return `${value.year}-${value.month}-${value.day}`;
 }
 
+type ReactionEvent = {
+  eventId: string; targetId: string; conversationId: string;
+  actor: "inbound" | "outbound"; emoji: string; at: string;
+};
+
+function validActionId(id: unknown): id is string {
+  return typeof id === "string" && id.length > 0 && id.length <= 512 && !/[\s\x00-\x1f\x7f]/.test(id);
+}
+
+function validReaction(emoji: unknown): emoji is string {
+  if (emoji === "") return true; // Explicit removal. A missing property is never a removal.
+  if (typeof emoji !== "string" || emoji.length > 64) return false;
+  // One emoji, including flags, skin tones and ZWJ sequences. Some clients omit VS16.
+  const single = new RegExp("^\\p{RGI_Emoji}$", "v");
+  return single.test(emoji) || (/^\p{Extended_Pictographic}$/u.test(emoji) && single.test(emoji + "\uFE0F"));
+}
+
+async function chatReactions(conversationId: string) {
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_chat_reactions", {
+    method: "POST", body: JSON.stringify({ p_chat: conversationId }),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudieron consultar las reacciones.");
+  return await response.json();
+}
+
+async function storeReactionEvents(events: ReactionEvent[], receipts: Array<Record<string, unknown>> = []) {
+  const failed = receipts.filter(row => row.status === "failed").map(row => row.id);
+  if (!events.length && !failed.length) return;
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_record_reactions", {
+    method: "POST", body: JSON.stringify({ p_events: events, p_failed_ids: failed }),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudieron guardar las reacciones.");
+}
+
+async function messageTarget(conversationId: string, id: unknown) {
+  if (!validActionId(conversationId) || !validActionId(id)) throw new HttpError(400, "Selecciona un mensaje válido.");
+  const [chat, message] = await Promise.all([readItemById("conversations", conversationId), readItemById("messages", id)]);
+  if (chat?.id !== conversationId || message?.id !== id || message.conversationId !== conversationId ||
+      chat.channel !== message.channel || !["whatsapp", "instagram", "messenger"].includes(chat.channel)) {
+    throw new HttpError(400, "El mensaje no pertenece a esta conversación.");
+  }
+  const channel = chat.channel;
+  const to = normalizeChannelRecipient(channel, channel === "whatsapp" ? chat.phone || chat.contactId : chat.contactId);
+  const contact = message.direction === "inbound" ? message.from : message.to;
+  if (!to || (contact && normalizeChannelRecipient(channel, contact) !== to) ||
+      !["inbound", "outbound"].includes(message.direction) || ["failed","deleted"].includes(message.status) ||
+      message.type === "reaction" || message.deleted ||
+      (channel === "whatsapp" ? !/^wamid\..+/.test(id) : /^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(id))) {
+    throw new HttpError(400, "Este mensaje no admite respuestas ni reacciones.");
+  }
+  return { channel, to, message };
+}
+
+function quotePreview(original: any) {
+  const attachment = original.attachments?.[0];
+  const text = String(original.text || attachment?.caption || attachment?.filename || "");
+  return { id: original.id, direction: original.direction, text: text.slice(0, 240).replace(/[\ud800-\udbff]$/, ""),
+    type: String(attachment?.type || "") };
+}
+
+async function hydrateQuotes(page: any[], conversationId: string) {
+  const originals = new Map(page.map(row => [row.id, row]));
+  const missing = page.map(row => row.replyToId).filter(id => validActionId(id) && !originals.has(id));
+  // Keep the query string bounded even for long Instagram IDs.
+  for (let offset = 0; offset < missing.length; offset += 10) {
+    const extra = await readItemsByIds("messages", missing.slice(offset, offset + 10)).catch(() => []);
+    for (const row of extra) if (row.conversationId === conversationId) originals.set(row.id, row);
+  }
+  for (const row of page) {
+    if (!validActionId(row.replyToId)) continue;
+    const original = originals.get(row.replyToId);
+    if (original && original.conversationId === conversationId && original.channel === row.channel &&
+        !original.deleted && original.status !== "deleted") row.replyTo = quotePreview(original);
+  }
+}
+
+async function reactToMessage(body: any) {
+  const { conversationId, messageId, emoji, previousEmoji } = body;
+  if (!validReaction(emoji)) throw new HttpError(400, "Elige un solo emoji.");
+  const { channel, to, message } = await messageTarget(conversationId, messageId);
+  if (message.direction !== "inbound") throw new HttpError(400, "Elige un mensaje recibido.");
+  if (channel === "whatsapp" && !(Date.now() - Date.parse(message.at) <= 30 * 86400000)) {
+    throw new HttpError(400, "WhatsApp solo admite reacciones durante 30 días.");
+  }
+  const current = (await chatReactions(conversationId))[messageId] || {};
+  const prior = current.reactions?.outbound || "";
+  if (previousEmoji !== undefined && previousEmoji !== prior) {
+    throw new HttpError(409, "La reacción cambió. Actualiza el chat para revisarla.");
+  }
+  const delta = (state: any) => ({ partial: true, messages: [{ ...message, ...state }] });
+  if (prior === emoji && !current.reactionError) return await withMediaTickets(delta(current));
+
+  let eventId: string;
+  const at = new Date().toISOString();
+  if (channel === "whatsapp") {
+    const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+    const token = whatsappSendAccessToken();
+    if (!phoneId || !token) throw new HttpError(503, "Falta conectar WhatsApp.");
+    const response = await postWhatsAppMessage(phoneId, token, {
+      messaging_product: "whatsapp", recipient_type: "individual", to, type: "reaction",
+      reaction: { message_id: messageId, emoji },
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const uncertain = response.status >= 500 || response.status === 408;
+      throw new HttpError(response.status === 403 ? 403 : 502, uncertain
+        ? "WhatsApp no confirmó la reacción. Revisa el chat."
+        : "WhatsApp no aceptó la reacción.", uncertain);
+    }
+    eventId = payload.messages?.[0]?.id;
+    if (!validActionId(eventId)) throw new HttpError(502, "WhatsApp no confirmó la reacción.", true);
+  } else {
+    const target = await socialTarget(channel);
+    const viaPage = channel === "instagram" && target.host === "graph.facebook.com";
+    if (viaPage && emoji && !/^❤\uFE0F?$/u.test(emoji)) throw new HttpError(400, "Esta conexión de Instagram solo admite ❤️.");
+    const payload = await socialGraph(target, "/" + (viaPage ? target.pageId : target.accountId) + "/messages", "POST", {
+      recipient: { id: to }, sender_action: emoji ? "react" : "unreact",
+      payload: { message_id: messageId, ...(emoji ? { reaction: viaPage ? "love" : emoji } : {}) },
+    });
+    if ((!payload.recipient_id && !payload.message_id) || (payload.recipient_id && String(payload.recipient_id) !== to)) {
+      throw new HttpError(502, "Meta no confirmó la reacción.", true);
+    }
+    eventId = channel + ":" + crypto.randomUUID();
+  }
+  try {
+    await storeReactionEvents([{ eventId, targetId: messageId, conversationId, actor: "outbound", emoji, at }]);
+    const saved = (await chatReactions(conversationId))[messageId];
+    if (!saved) throw new Error("reaction missing");
+    return await withMediaTickets(delta(saved)).catch(() => delta(saved));
+  } catch {
+    console.error("crm_accepted_reaction_history_incomplete");
+    return { partial: true, messages: [], historyError: "Meta aceptó la reacción. No se pudo actualizar el historial. No la reenvíes." };
+  }
+}
+
+
 async function sendCrmMessage(body: any) {
   const channel = String(body.channel || "").trim();
   const conversationId = String(body.conversationId || "").trim();
@@ -1916,10 +2082,18 @@ async function sendCrmMessage(body: any) {
   if (!channel || !conversationId || !to || (!textBody && !media.url && !media.id && !shareLink)) {
     throw new HttpError(400, "Faltan datos para enviar el mensaje.");
   }
+  const target = body.replyToId === undefined ? null : await messageTarget(conversationId, body.replyToId);
+  if (target && (target.to !== to || target.channel !== channel)) {
+    throw new HttpError(400, "La cita no corresponde al destinatario de este chat.");
+  }
+  if (target && channel !== "whatsapp" && textBody && media.url) {
+    throw new HttpError(400, "Envía la respuesta y el adjunto por separado.");
+  }
+  const replyToId = target?.message.id || "";
   let linkText = "";
   if (shareLink) {
     const chat = await readItemById("conversations", conversationId);
-    if (chat?.channel !== channel || normalizePhone(chat.phone || chat.contactId) !== to) {
+    if (chat?.channel !== channel || normalizeWhatsAppEventPhone(chat.phone || chat.contactId) !== to) {
       throw new HttpError(400, "El destinatario no corresponde al archivo de este chat.");
     }
     // The private archive never contains the bearer URL. Only the recipient gets it.
@@ -1945,10 +2119,10 @@ async function sendCrmMessage(body: any) {
   let providerMessageId: string = crypto.randomUUID();
   if (channel === "whatsapp") {
     await pauseAdsFaq(conversationId);
-    providerMessageId = shareLink ? await sendWhatsAppText(to, linkText) : await sendWhatsAppMessage(to, textBody, media);
+    providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId);
   }
-  else if (channel === "messenger") providerMessageId = await sendMessengerMessage(to, textBody, media);
-  else if (channel === "instagram") providerMessageId = await sendInstagramMessage(to, textBody, media);
+  else if (channel === "messenger") providerMessageId = await sendMessengerMessage(to, textBody, media, replyToId);
+  else if (channel === "instagram") providerMessageId = await sendInstagramMessage(to, textBody, media, replyToId);
   else throw new Error(`Canal no soportado: ${channel}`);
 
   const now = new Date().toISOString();
@@ -1965,8 +2139,10 @@ async function sendCrmMessage(body: any) {
       unread: 0,
       unreadReset: true,
     },
+    replyTo: target ? quotePreview(target.message) : null,
     record: {
       id: providerMessageId,
+      ...(replyToId ? { replyToId } : {}),
       conversationId,
       channel,
       direction: "outbound",
@@ -1981,7 +2157,7 @@ async function sendCrmMessage(body: any) {
 }
 
 function normalizeChannelRecipient(channel: string, value: unknown) {
-  if (channel === "whatsapp") return normalizePhone(value);
+  if (channel === "whatsapp") return normalizeWhatsAppEventPhone(value);
   return String(value || "").trim();
 }
 
@@ -2034,17 +2210,17 @@ function inferMediaType(value: unknown) {
   return "";
 }
 
-async function sendWhatsAppText(to: string, textBody: string) {
-  return await sendWhatsAppMessage(to, textBody, { type: "", url: "", filename: "" });
+async function sendWhatsAppText(to: string, textBody: string, replyToId = "") {
+  return await sendWhatsAppMessage(to, textBody, { type: "", url: "", filename: "" }, replyToId);
 }
 
-async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }) {
+async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }, replyToId = "") {
   const token = whatsappSendAccessToken();
   const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phoneNumberId) {
     throw new HttpError(503, "Falta completar la conexión oficial de WhatsApp para enviar desde el CRM");
   }
-  let body = buildWhatsAppMessageBody(to, textBody, media);
+  let body = buildWhatsAppMessageBody(to, textBody, media, replyToId);
   let response = await postWhatsAppMessage(phoneNumberId, token, body);
   let payload = await response.json();
   if (!response.ok && shouldRetryMediaByLink(payload, media)) {
@@ -2052,7 +2228,7 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
       ...media,
       id: "",
       url: await mediaProxyUrl(String(media.id || ""), media.filename, media.mimeType, media.type),
-    });
+    }, replyToId);
     response = await postWhatsAppMessage(phoneNumberId, token, body);
     payload = await response.json();
   }
@@ -2070,11 +2246,12 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
   return messageId;
 }
 
-function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }) {
+function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }, replyToId = "") {
   return media.url || media.id
     ? {
         messaging_product: "whatsapp",
         recipient_type: "individual",
+        ...(replyToId ? { context: { message_id: replyToId } } : {}),
         to,
         type: media.type,
         [media.type]: {
@@ -2087,6 +2264,7 @@ function buildWhatsAppMessageBody(to: string, textBody: string, media: { type: s
     : {
         messaging_product: "whatsapp",
         recipient_type: "individual",
+        ...(replyToId ? { context: { message_id: replyToId } } : {}),
         to,
         type: "text",
         text: { preview_url: false, body: textBody },
@@ -2397,12 +2575,12 @@ async function sendMessengerText(to: string, textBody: string) {
   return await sendMessengerMessage(to, textBody, { type: "", url: "", filename: "" });
 }
 
-async function sendMessengerMessage(to: string, textBody: string, media: { type: string; url: string; filename?: string }) {
+async function sendMessengerMessage(to: string, textBody: string, media: { type: string; url: string; filename?: string }, replyToId = "") {
   const target = await socialTarget("messenger");
   const token = target.token;
   let lastMessageId = "";
   if (textBody) {
-    lastMessageId = await sendMessengerApiMessage(token, to, { text: textBody }, "Meta no acepto el mensaje de Messenger");
+    lastMessageId = await sendMessengerApiMessage(token, to, { text: textBody }, "Meta no acepto el mensaje de Messenger", replyToId);
   }
   if (media.url) {
     const attachmentType = media.type === "document" ? "file" : media.type;
@@ -2410,17 +2588,18 @@ async function sendMessengerMessage(to: string, textBody: string, media: { type:
       token,
       to,
       { attachment: { type: attachmentType, payload: { url: media.url, is_reusable: true } } },
-      "Meta no acepto el adjunto de Messenger",
+      "Meta no acepto el adjunto de Messenger", replyToId,
     );
   }
   return lastMessageId || crypto.randomUUID();
 }
 
-async function sendMessengerApiMessage(token: string, to: string, message: Record<string, unknown>, fallbackError: string) {
+async function sendMessengerApiMessage(token: string, to: string, message: Record<string, unknown>, fallbackError: string, replyToId = "") {
   const target = await socialTarget("messenger");
   const payload = await socialGraph(target, `/${target.accountId}/messages`, "POST", {
       messaging_type: "RESPONSE",
       recipient: { id: to },
+      ...(replyToId ? { reply_to: { mid: replyToId } } : {}),
       message,
   });
   if (!payload.message_id) throw new Error("Meta no confirmó el envío de Messenger");
@@ -2431,7 +2610,7 @@ async function sendInstagramText(to: string, textBody: string) {
   return await sendInstagramMessage(to, textBody, { type: "", url: "", filename: "" });
 }
 
-async function sendInstagramMessage(to: string, textBody: string, media: { type: string; url: string; filename?: string }) {
+async function sendInstagramMessage(to: string, textBody: string, media: { type: string; url: string; filename?: string }, replyToId = "") {
   const target = await socialTarget("instagram");
   if (media.url && !["image", "video", "audio"].includes(media.type)) throw new HttpError(400, "Instagram permite fotos, videos y audio en este formulario");
   const messages = [];
@@ -2439,7 +2618,10 @@ async function sendInstagramMessage(to: string, textBody: string, media: { type:
   if (media.url) messages.push({ attachment: { type: media.type, payload: { url: media.url } } });
   let id = "";
   for (const message of messages) {
-    const payload = await socialGraph(target, `/${target.accountId}/messages`, "POST", { recipient: { id: to }, message });
+    const idForSend = replyToId && target.host === "graph.facebook.com" ? target.pageId : target.accountId;
+    const payload = await socialGraph(target, "/" + idForSend + "/messages", "POST", {
+      recipient: { id: to }, message, ...(replyToId ? { reply_to: { mid: replyToId } } : {}),
+    });
     id = String(payload.message_id || payload.messages?.[0]?.id || "");
     if (!id) throw new Error("Meta no confirmó el envío de Instagram");
   }
@@ -3083,12 +3265,13 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
   const leads = [];
   const conversations = [];
   const messages = [];
+  const reactionEvents: ReactionEvent[] = [];
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       const field = String(change.field || "messages");
       const value = change.value || {};
       const businessPhone = normalizeWhatsAppEventPhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
-      const trustedPhotos = signatureVerified && payload.object === "whatsapp_business_account"
+      const trustedBusinessEvent = signatureVerified && payload.object === "whatsapp_business_account"
         && Boolean(accountId && phoneId) && String(entry.id) === accountId && String(value.metadata?.phone_number_id) === phoneId;
       const contacts = new Map<string, any>();
       for (const person of Array.isArray(value.contacts) ? value.contacts : []) {
@@ -3117,7 +3300,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           id: `whatsapp_${phone}`, channel: "whatsapp", contactId: phone, phone,
           ...(name ? { name } : {}),
           whatsappContactName: name, whatsappContactUpdatedAt: at, whatsappContactRemoved: removed,
-          ...whatsAppProfilePhoto(contact, at, trustedPhotos && !removed && phone !== businessPhone),
+          ...whatsAppProfilePhoto(contact, at, trustedBusinessEvent && !removed && phone !== businessPhone),
         });
       }
       for (const message of getWhatsAppMessageItems(value)) {
@@ -3126,6 +3309,17 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
         const phone = isEcho ? toPhone || fromPhone : fromPhone || toPhone;
         if (!phone) continue;
+        if (message.type === "reaction" || message.reaction) {
+          const targetId = message.reaction?.message_id;
+          const emoji = message.reaction?.emoji ?? "";
+          const seconds = Number(message.timestamp);
+          if (trustedBusinessEvent && validActionId(message.id) && validActionId(targetId) && validReaction(emoji) &&
+              seconds > 0 && Number.isFinite(new Date(seconds * 1000).getTime())) {
+            reactionEvents.push({ eventId: message.id, targetId, conversationId: "whatsapp_" + phone,
+              actor: isEcho ? "outbound" : "inbound", emoji, at: timestampToIso(seconds) });
+          }
+          continue;
+        }
         const contact = contacts.get(isEcho ? toPhone : fromPhone) || {};
         const textBody = extractMessageText(message);
         const at = timestampToIso(message.timestamp);
@@ -3139,7 +3333,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           phone,
           name: contact.profile?.name || phone,
           ...(contact.profile?.name ? { whatsappProfileName: String(contact.profile.name) } : {}),
-          ...whatsAppProfilePhoto(contact, at, trustedPhotos),
+          ...whatsAppProfilePhoto(contact, at, trustedBusinessEvent),
           lastMessage: textBody,
           lastAt: at,
           unread: isEcho ? 0 : 1,
@@ -3149,6 +3343,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
         });
         messages.push({
           id: message.id || crypto.randomUUID(),
+          ...(validActionId(message.context?.id) ? { replyToId: message.context.id } : {}),
           conversationId,
           channel: "whatsapp",
           direction: isEcho ? "outbound" : "inbound",
@@ -3177,7 +3372,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
       }
     }
   }
-  return { leads, conversations, messages };
+  return { leads, conversations, messages, reactionEvents };
 }
 
 async function sendWhatsAppLeadsToMetaCapi(payload: any) {
@@ -3228,6 +3423,7 @@ async function buildWhatsAppLeadCapiEvents(payload: any) {
       const businessPhone = normalizePhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
       const messages = Array.isArray(value.messages) ? value.messages.filter(looksLikeWhatsAppMessage) : [];
       for (const message of messages) {
+        if (message.type === "reaction" || message.reaction) continue;
         const fromPhone = normalizePhone(message.from || message.sender?.wa_id || message.sender?.id || "");
         const toPhone = normalizePhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
         if (isWhatsAppEcho(message, field, fromPhone, businessPhone)) continue;
@@ -4075,6 +4271,9 @@ function isWhatsAppEcho(message: any, field: string, fromPhone: string, business
 }
 
 function extractMetaMessagingEvents(payload: any) {
+  const reactionEvents: ReactionEvent[] = [];
+  const symbols: Record<string, string> = { like: "👍", love: "❤️", haha: "😂", laugh: "😂", wow: "😮",
+    sad: "😢", angry: "😡", dislike: "👎", other: "" };
   const conversations = [];
   const messages = [];
   for (const entry of payload.entry || []) {
@@ -4084,11 +4283,23 @@ function extractMetaMessagingEvents(payload: any) {
       if (!businessAccountId || String(entry.id || "") !== businessAccountId) continue;
       const sender = String(event.sender?.id || "");
       const recipient = String(event.recipient?.id || "");
-      if (!sender || (!event.message && !event.postback && !event.referral)) continue;
+      if (!sender || (!event.message && !event.postback && !event.referral && !event.reaction)) continue;
       const isEcho = isMetaMessageEcho(entry, event, channel);
       const contactId = isEcho ? recipient : sender;
       if (!contactId) continue;
       const conversationId = `${channel}_${contactId}`;
+      if (event.reaction) {
+        const { mid, action, reaction } = event.reaction;
+        const emoji = action === "unreact" ? "" : event.reaction.emoji || symbols[reaction];
+        const when = new Date(Number(event.timestamp));
+        if ((isEcho ? sender : recipient) === businessAccountId && validActionId(mid) && validActionId(contactId) &&
+            (action === "unreact" || (action === "react" && emoji)) && validReaction(emoji) &&
+            Number.isFinite(when.getTime()) && when.getTime() > 0) {
+          reactionEvents.push({ eventId: [channel, mid, sender, event.timestamp, emoji].join(":"),
+            targetId: mid, conversationId, actor: isEcho ? "outbound" : "inbound", emoji, at: when.toISOString() });
+        }
+        continue;
+      }
       const textBody = extractMetaMessageText(event);
       const at = event.timestamp ? new Date(event.timestamp).toISOString() : new Date().toISOString();
       const referral = event.referral || event.message?.referral || event.postback?.referral || {};
@@ -4111,6 +4322,7 @@ function extractMetaMessagingEvents(payload: any) {
       });
       messages.push({
         id: event.message?.mid || event.postback?.mid || crypto.randomUUID(),
+        ...(validActionId(event.message?.reply_to?.mid) ? { replyToId: event.message.reply_to.mid } : {}),
         conversationId,
         channel,
         direction: isEcho ? "outbound" : "inbound",
@@ -4125,7 +4337,7 @@ function extractMetaMessagingEvents(payload: any) {
       });
     }
   }
-  return { conversations, messages };
+  return { conversations, messages, reactionEvents };
 }
 
 function getMetaMessagingChannel(payload: any, entry: any, event: any) {
@@ -4924,20 +5136,18 @@ async function readJson(req: Request) {
   return textBody ? JSON.parse(textBody) : {};
 }
 
-async function readVerifiedMetaJson(req: Request) {
-  const textBody = await req.text();
-  await verifyMetaSignature(req, textBody);
-  return textBody ? JSON.parse(textBody) : {};
-}
-
 async function verifyWhatsAppReceiptSignature(req: Request, rawBody: string) {
-  const signature = req.headers.get("x-hub-signature-256") || "";
-  if (!/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
-  const secrets = [...new Set([
+  return validEventSignature(req, rawBody, [
     Deno.env.get("WHATSAPP_SEND_APP_SECRET"),
     Deno.env.get("WHATSAPP_MEDIA_APP_SECRET"),
     metaAppSecret(),
-  ].filter(Boolean))] as string[];
+  ]);
+}
+
+async function validEventSignature(req: Request, rawBody: string, candidates: (string | undefined)[]) {
+  const signature = req.headers.get("x-hub-signature-256") || "";
+  if (!/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const secrets = [...new Set(candidates.filter(Boolean))] as string[];
   for (const secret of secrets) {
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     const actual = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));

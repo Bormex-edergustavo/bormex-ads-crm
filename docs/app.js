@@ -166,6 +166,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   threadMedia.leave();
+  messageActions.reset();
   chatComposer.reset();
   remoteConfig = {};
   remoteCoexistenceSetup = null;
@@ -1918,7 +1919,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -2457,7 +2458,16 @@ async function loadConversationMessages(conversationId, options = {}) {
     const params = new URLSearchParams({ limit: "200" });
     if (older && meta.nextBefore) params.set("before", meta.nextBefore);
     const remoteState = await api(`/api/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+    if (conversationMessageState.get(conversationId) !== meta) return;
     state.messages = mergeRemoteRows(state.messages, remoteState.messages, ["at"]);
+    // A reaction may target a message earlier than the most recent history page.
+    if (remoteState.reactionsByMessage) {
+      for (const message of state.messages) {
+        if (message.conversationId !== conversationId) continue;
+        const update = remoteState.reactionsByMessage[message.id];
+        if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
+      }
+    }
     if (older || !meta.loaded || !meta.nextBefore) {
       meta.hasMore = Boolean(remoteState.hasMore);
       meta.nextBefore = remoteState.nextBefore || "";
@@ -2509,9 +2519,11 @@ function scheduleConversationSearch() {
 }
 
 function openInboxConversation(id) {
+  const refresh = activeConversationId !== id && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
   renderCrm();
+  if (refresh) loadConversationMessages(id, { force:true, silent:true }).catch(() => {});
   focusReplyComposer();
 }
 
@@ -2562,6 +2574,7 @@ function renderCrm() {
 
   const active = getActiveConversation();
   if (!active) {
+    messageActions.leave();
     crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
     thread.innerHTML = `<div class="chat-welcome">${crmIcon("channel")}<h2>Tus conversaciones, en un solo lugar</h2><p>Selecciona un chat para ver los mensajes de WhatsApp, Messenger o Instagram.</p></div>`;
@@ -2651,6 +2664,7 @@ function renderCrm() {
   updateCrmPanels();
 
   if (!messageLoad.loaded) {
+    messageActions.leave();
     thread.innerHTML = messageLoad.error
       ? `<div class="empty">${escapeHtml(messageLoad.error)}<br /><button class="secondary-button compact" data-retry-message-history type="button">Reintentar</button></div>`
       : `<div class="empty">Cargando mensajes...</div>`;
@@ -2685,13 +2699,16 @@ function renderCrm() {
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
+  messageActions.sync(active, messages);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
   }
   thread.dataset.followBottom = String(previousThreadConversationId !== activeConversationId || threadWasNearBottom);
   hydrateMediaAttachments(thread);
   threadMedia.observe();
-  if (thread.dataset.followBottom === "true") requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  if (thread.dataset.followBottom === "true") requestAnimationFrame(() => {
+    if (thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
+  });
   highlightThreadSearch(false);
 }
 
@@ -3379,10 +3396,13 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   if (!existing) return incoming;
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
-  if (incomingTime < existingTime) {
-    return { ...incoming, ...existing };
+  const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  // An in-flight history refresh may finish after the user changes an emoji.
+  if (existing.reactionVersion || incoming.reactionVersion) {
+    const newest = (existing.reactionVersion || 0) > (incoming.reactionVersion || 0) ? existing : incoming;
+    for (const field of ["reactionVersion", "reactions", "reactionError"]) merged[field] = newest[field];
   }
-  const merged = { ...existing, ...incoming };
+  if (incomingTime < existingTime) return merged;
   for (const field of ["customName", "avatarUrl", "profilePic", "picture", "tags"]) {
     if ((incoming[field] === "" || incoming[field] === undefined || incoming[field] === null) && existing[field] !== undefined) {
       merged[field] = existing[field];
@@ -3634,6 +3654,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
 const chatComposer = createChatComposer({
+  getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {
     applyRemoteState(delta);
@@ -3821,6 +3842,7 @@ document.addEventListener("click", event => {
   if (event.target.closest("[data-back-to-chats]")) {
     chatComposer.leave();
     threadMedia.leave();
+    messageActions.leave();
     crmMobileThreadOpen = false; crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-crm-export]")) document.getElementById("exportJson").click();

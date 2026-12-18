@@ -2674,6 +2674,256 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 
 </style>
     <style>
+/* Message-level controls live beside the bubble, clear of media controls. */
+#crmView .message-thread { container-type: inline-size; }
+#crmView .message-bubble.has-message-tools { max-width: min(660px, 84%, calc(100% - 64px)); }
+#crmView .has-message-tools .attachment-list { grid-template-columns: minmax(0, 1fr); }
+#crmView .has-message-tools .message-media-frame { min-width: 0; max-width: 100%; }
+#crmView .has-message-tools .message-media-frame:not(.is-ready) { width: min(320px, 72vw); }
+#crmView .message-tools {
+  position: absolute;
+  top: min(50%, 40px);
+  transform: translateY(-50%);
+  width: max-content;
+  display: flex;
+  align-items: center;
+  padding-inline: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+#crmView .inbound > .message-tools { left: 100%; }
+#crmView .outbound > .message-tools { right: 100%; }
+#crmView .message-bubble:is(:hover,:focus-within,.actions-open,.is-reacting) .message-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+#crmView .message-tools button, #crmView .message-reactions, #reactionPicker button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #455a64;
+  border-radius: 50%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#crmView .message-tools button {
+  width: 33px;
+  height: 33px;
+  background: #ffffffde;
+  box-shadow: 0 1px 3px #0b141a1f;
+}
+#crmView .message-tools button + button { margin-left: 3px; }
+#crmView .message-tools button:is(:hover,:focus-visible,[aria-expanded=true]) { color: #006b55; background: #fff; }
+#crmView .message-tools button:focus-visible, #crmView :is(.message-quote, .message-reactions):focus-visible,
+#reactionPicker button:focus-visible { outline: 2px solid #008069; outline-offset: 1px; }
+#crmView .message-bubble.is-reacting [data-react] { cursor: wait; }
+#crmView .message-bubble.is-reacting [data-react] svg { display: none; }
+#crmView .message-bubble.is-reacting [data-react]::after {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border: 2px solid #d4eee8;
+  border-top-color: #008069;
+  border-radius: 50%;
+  animation: crm-spin .7s linear infinite;
+}
+#crmView .message-bubble .reaction-error { color: #a52232; font-size: 12px; margin: 7px 0 2px; }
+#crmView .message-bubble.has-reactions { margin-bottom: 19px; }
+#crmView .message-reactions {
+  position: absolute;
+  bottom: -18px;
+  border-radius: 16px;
+  border: 1px solid #0b141a0d;
+  padding: 3px 6px;
+  font-size: 15px;
+  line-height: 17px;
+  background: #fff;
+  box-shadow: 0 1px 3px #0b141a24;
+  white-space: pre;
+  gap: 3px;
+}
+#crmView .inbound > .message-reactions { left: 4px; }
+#crmView .outbound > .message-reactions { right: 4px; }
+#crmView .message-reactions b { color: #475a64; font-size: 12px; font-weight: 500; }
+#crmView .message-reactions:hover { background: #f5f6f6; }
+
+#crmView .message-quote {
+  display: block;
+  border: 0;
+  border-left: 4px solid #7c65c3;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 0 0 5px;
+  width: 100%;
+  background: #0b141a0d;
+  color: #42545d;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+#crmView .message-quote:hover { background: #0b141a17; }
+#crmView .message-quote strong {
+  display: block;
+  font-weight: 600;
+  color: #6746a8;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#crmView .message-quote.from-self { border-color: #008069; }
+#crmView .message-quote.from-self strong { color: #006b55; }
+#crmView .message-quote bdi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#crmView .message-bubble.message-flash { outline: 3px solid #008069; outline-offset: 2px; box-shadow: 0 0 0 6px #0080692e; }
+
+/* Leave the scroll container so an action on either end of the history always fits. */
+#reactionPicker {
+  position: fixed;
+  z-index: 18;
+  width: 314px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  color: #111b21;
+  background: #fff;
+  border: 1px solid #e9edef;
+  border-radius: 22px;
+  box-shadow: 0 3px 7px #0b141a0a, 0 7px 28px #0b141a33;
+  font-size: 14px;
+  font-weight: 400;
+}
+#reactionPicker[hidden] { display: none; }
+#reactionPicker .reaction-line { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+#reactionPicker .reaction-line button:only-child { grid-column: 4; }
+#reactionPicker .reaction-line button {
+  width: 100%;
+  height: 42px;
+  margin: auto;
+  font-size: 26px;
+  line-height: 1;
+}
+#reactionPicker .reaction-line button:hover, #reactionPicker .reaction-footer button:hover { background: #f0f2f5; }
+#reactionPicker .reaction-line button[aria-pressed=true] { background: #dcf8ed; box-shadow: inset 0 0 0 1px #008069; }
+#reactionPicker .reaction-line [data-more] { background: #f0f2f5; width: 34px; height: 34px; }
+#reactionPicker .reaction-line [data-more]:hover { background: #e5e9ec; }
+#reactionPicker .reaction-line [data-more][aria-expanded=true] svg { transform: rotate(45deg); }
+#reactionPicker .reaction-more {
+  border-top: 1px solid #e9edef;
+  padding: 6px 0;
+  margin-top: 5px;
+  max-height: min(232px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#reactionPicker .reaction-more button { font-size: 23px; }
+#reactionPicker .reaction-more button:focus-visible { outline-offset: -2px; }
+#reactionPicker .reaction-author {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 12px;
+  font-size: 17px;
+}
+#reactionPicker .reaction-author bdi {
+  flex: 1;
+  color: #54656f;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#reactionPicker .reaction-footer { display: flex; flex-wrap: wrap; padding-top: 5px; }
+#reactionPicker :not(:first-child).reaction-footer { border-top: 1px solid #e9edef; margin-top: 5px; }
+#reactionPicker .reaction-footer button {
+  gap: 7px;
+  flex: 1 0 auto;
+  color: #006b55;
+  font-weight: 500;
+  padding: 0 12px;
+  min-height: 38px;
+  border-radius: 14px;
+}
+#reactionPicker .reaction-footer button[data-emoji] { color: #aa333c; }
+
+/* A single visible trigger on compact threads opens reactions and a reply button. */
+@container (max-width: 420px) {
+  #crmView .message-bubble.has-message-tools { max-width: min(92%, calc(100% - 33px)); }
+  #crmView .message-tools [data-react] + [data-quote-reply] { display: none; }
+  #crmView .message-tools { padding-inline: 5px; }
+}
+@media (hover: none), (max-width: 760px) {
+  #crmView .message-tools { opacity: 1; pointer-events: auto; }
+  #crmView .message-tools button { color: #536770; background: #ffffffb3; box-shadow: 0 1px 2px #0b141a12; }
+  #crmView .message-tools button:is(:active,[aria-expanded=true]) { color: #008069; background: #fff; }
+  #reactionPicker .reaction-footer button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #crmView .message-tools { transition: none; }
+}
+
+</style>
+    <style>
+#crmView .composer-quote {
+  --quote-color: #6746a8;
+  --quote-border: #7c65c3;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin: 0 auto 7px;
+}
+
+#crmView .composer-quote.is-own { --quote-color: #006b55; --quote-border: #008069; }
+#crmView .has-selection .composer-quote { width: min(100%, 720px); }
+#crmView #composerQuoteText {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 12px;
+  border-inline-start: 4px solid var(--quote-border);
+  border-radius: 8px;
+  background: #e5e9ed;
+  color: #44545e;
+  font-size: 13px;
+  line-height: 18px;
+}
+#crmView #composerQuoteText > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#crmView #composerQuoteText :is(strong, span) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+#crmView #composerQuoteText strong { color: var(--quote-color); font-weight: 600; }
+#crmView #composerQuoteText small {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 11px;
+}
+#crmView .composer-quote button:focus-visible { outline: 2px solid #008069; }
+#crmView .composer-quote button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 380px) {
+  #crmView #composerQuoteText > div { flex-direction: column; gap: 0; }
+  #crmView #composerQuoteText strong { max-width: 100%; }
+  #crmView #composerQuoteText small { margin-left: 0; }
+}
+@media (max-height: 540px) {
+  #crmView .composer-quote { margin-bottom: 3px; }
+  #crmView #composerQuoteText { padding-block: 3px; line-height: 16px; }
+}
+
+</style>
+    <style>
 /* Keep the composer anchored as the stage bar appears and on narrow screens. */
 #crmView.active { position: relative; display: flex; flex-direction: column; gap: 0; }
 #crmView .crm-shell { flex: 1 1 0; min-width: 0; position: relative; }
@@ -3799,6 +4049,372 @@ const threadMedia = (() => {
 
 </script>
     <script>
+// Patch only the controls and annotations. The thread owns media, text and receipts.
+const messageActions = (() => {
+  const thread = document.getElementById("messageThread");
+  const picker = document.createElement("div");
+  picker.id = "reactionPicker";
+  picker.setAttribute("role", "dialog");
+  picker.setAttribute("aria-label", "Acciones del mensaje");
+  picker.hidden = true;
+  document.body.append(picker);
+
+  const icon = path => `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const smile = icon('<circle cx="12" cy="12" r="9.4"/><path d="M8 14a4.6 4.6 0 0 0 8 0M9 9v.5m6-.5v.5"/>');
+  const reply = icon('<path d="M9 4 2 11l7 7v-4.4c5.6 0 9.1 1 12.7 6C20 12.4 17 8.4 9 8.4z"/>');
+  const plus = icon('<path d="M5 12h14M12 5v14"/>');
+  const quick = ["👍","❤️","😂","😮","😢","🙏"];
+  const more = "😀 😃 😄 😁 😆 😅 🤣 😊 😇 🥰 😍 🤩 😘 😋 😜 🤗 🫡 🤔 🫢 🤭 🤫 😎 🥳 😌 😏 🥹 🤓 😬 🙄 😴 😞 😕 🥺 😭 😡 🤯 😱 🤪 🫠 😓 🥲 👏 👋 🤝 🫶 🙌 💪 🤙 👌 ✌️ 🤞 👀 👎 👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 🧡 💛 💚 🩵 💙 💜 🩷 🤍 💔 💖 💯 ✨ 🔥 🎉 🎂 🌹 🌟 🎁 💐 🥂 🚀 📦 🚚 📲 ⏰ 💰 📍 ✅ ☑️ ❌ ❓ ⚠️ 🔔".split(" ");
+  const labels = { image:"📷 Foto", photo:"📷 Foto", video:"🎥 Video", audio:"🎧 Audio", document:"📄 Documento", file:"📄 Archivo", sticker:"Sticker", location:"📍 Ubicación", contacts:"Contacto" };
+  const pending = new Set();
+  const annotations = new WeakMap();
+  let conversation, messages = new Map(), nodes = new Map(), open, press, flash, generation = 0;
+
+  // Pure text, also used for the reply draft. Never use a media URL as a preview.
+  function preview(message = {}) {
+    const attachment = message.attachments?.[0];
+    let text = String(message.text || "").trim().replace(/\s+/g, " ");
+    const placeholder = text.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
+    const type = String(attachment?.type || placeholder || message.type || "").toLowerCase();
+    const label = Object.hasOwn(labels, type) ? labels[type] : "";
+    if (label && placeholder) text = "";
+    const detail = text || attachment?.filename || attachment?.caption;
+    const value = [label, detail !== label && detail].filter(Boolean).join(" · ") || "Mensaje";
+    return value.length > 240 ? value.slice(0, 239).replace(/[\ud800-\udbff]$/, "") + "…" : value;
+  }
+
+  function capabilities(message) {
+    const channel = message.channel;
+    const configured = { whatsapp:remoteConfig.whatsappSendApiConfigured, messenger:remoteConfig.messengerPageConfigured, instagram:remoteConfig.instagramAccountConfigured };
+    const whatsapp = channel === "whatsapp";
+    const providerId = whatsapp ? /^wamid\..+/.test(message.id) : !/^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(message.id);
+    const respond = Boolean(typeof message.id === "string" && message.id.length && message.id.length <= 512 && !/[\s\x00-\x1f\x7f]/.test(message.id) &&
+      providerId && configured[channel] && channel === conversation.channel && !message.deleted && !["deleted", "failed"].includes(message.status) &&
+      message.type !== "reaction" && ["inbound", "outbound"].includes(message.direction));
+    const react = respond && message.direction === "inbound" && (!whatsapp || Date.now() - Date.parse(message.at) <= 30 * 86400000);
+    return { respond, react };
+  }
+
+  function contact() { return getConversationDisplayName(conversation) || "Contacto"; }
+  // Meta may omit a presentation selector (e.g. ❤ and ❤️). Send the stored value unchanged for conflict checks.
+  const emojiKey = value => String(value || "").replace(/[\ufe0e\ufe0f]/g, "");
+  const originalId = message => message.replyToId || message.replyTo?.id;
+  function quote(message) {
+    const id = originalId(message);
+    if (!id && !message.replyTo) return "";
+    const original = messages.get(id) || message.replyTo;
+    const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
+    const excerpt = original?.deleted || original?.status === "deleted" ? "Mensaje eliminado" :
+      original?.text || original?.type || original?.attachments?.length ? preview(original) : "Carga mensajes anteriores para ver la cita";
+    return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" title="Ir al mensaje original">
+      <strong dir="auto">${escapeHtml(author)}</strong><bdi dir="auto">${escapeHtml(excerpt)}</bdi>
+    </button>`;
+  }
+
+  function actions({ respond, react }) {
+    if (!respond && !react) return "";
+    return `<div class="message-tools" role="group" aria-label="Acciones del mensaje">
+      ${react ? `<button type="button" data-react aria-haspopup="dialog" aria-expanded="false" aria-controls="reactionPicker" title="Reaccionar" aria-label="Reaccionar">${smile}</button>` : ""}
+      ${respond ? `<button type="button" data-quote-reply title="Responder" aria-label="Responder">${reply}</button>` : ""}
+    </div>`;
+  }
+
+  function reactions(message) {
+    const { inbound, outbound } = message.reactions || {};
+    if (!inbound && !outbound) return "";
+    const label = [inbound && contact() + " · " + inbound, outbound && "Tú · " + outbound].filter(Boolean).join("   ");
+    const symbols = emojiKey(inbound) === emojiKey(outbound) ? escapeHtml(outbound) + ' <b>2</b>' : [inbound, outbound].filter(Boolean).map(escapeHtml).join(" ");
+    return `<button class="message-reactions" type="button" title="${escapeHtml(label)}" aria-label="Reacciones. ${escapeHtml(label)}" aria-haspopup="dialog" aria-expanded="false" aria-controls="reactionPicker">${symbols}</button>`;
+  }
+
+  function annotate(bubble, message) {
+    const { respond, react } = capabilities(message);
+    const citation = quote(message);
+    const badges = reactions(message);
+    const error = message.reactionError;
+    const key = JSON.stringify([citation, badges, respond, react, error]);
+    if (annotations.get(bubble) !== key) {
+      annotations.set(bubble, key);
+      bubble.querySelectorAll(".message-tools,.message-quote,.message-reactions,.reaction-error").forEach(el => el.remove());
+      bubble.classList.toggle("has-message-tools", respond || react);
+      bubble.classList.toggle("has-reactions", !!badges);
+      if (citation) bubble.insertAdjacentHTML("afterbegin", citation);
+      if (error) bubble.querySelector(".message-meta")?.insertAdjacentHTML("beforebegin",
+        `<p class="reaction-error" role="status">Reacción no entregada. ${escapeHtml(error)}</p>`);
+      if (respond || react || badges) bubble.insertAdjacentHTML("beforeend", actions({ respond, react }) + badges);
+    }
+    bubble.classList.toggle("is-reacting", pending.has(message.id));
+  }
+
+  function sync(chat, rows) {
+    if (conversation?.id !== chat.id) leave();
+    conversation = chat;
+    messages = new Map(rows.filter(row => row.conversationId === chat.id).map(row => [row.id, row]));
+    nodes.clear();
+    for (const bubble of thread.children) {
+      if (!bubble.classList.contains("message-bubble")) continue;
+      const id = bubble.dataset.threadKey.slice(4);
+      const message = messages.get(id);
+      if (!message) continue;
+      nodes.set(id, bubble);
+      annotate(bubble, message);
+    }
+    if (open && !open.trigger.isConnected) close();
+    if (open) position();
+  }
+
+  function current(bubble) {
+    if (!conversation || !thread.contains(bubble) || getActiveView() !== "crm" ||
+        getActiveConversation()?.id !== conversation.id || conversation.id !== thread.dataset.conversationId) return;
+    const id = bubble.dataset.threadKey.slice(4);
+    if (nodes.get(id) === bubble) return messages.get(id);
+  }
+
+  let jump = 0;
+  async function goToOriginal(message) {
+    const request = ++jump;
+    const id = originalId(message);
+    if (!nodes.has(id)) {
+      const chatId = message.conversationId;
+      const history = getConversationMessageState(chatId);
+      if (!history.hasMore) return toast("El original no está disponible en este chat.");
+      if (history.loading) return toast("El historial se está cargando.");
+      toast("Buscando el mensaje original…");
+      // Keep the thread contiguous. Bound loading per click in very long chats.
+      for (let page = 0; page < 5 && history.hasMore && !nodes.has(id); page++) {
+        const cursor = history.nextBefore;
+        await loadConversationMessages(chatId, { older: true });
+        if (request !== jump || conversation?.id !== chatId || getActiveView() !== "crm") return;
+        if (history.error || cursor === history.nextBefore) break;
+      }
+      if (!nodes.has(id)) return toast(history.hasMore ? "Vuelve a pulsar la cita para buscar más atrás."
+        : "El original no está disponible en este chat.");
+    }
+    const original = nodes.get(id);
+    thread.dataset.followBottom = "false";
+    const bounds = original.getBoundingClientRect();
+    const space = Math.max(0, (thread.clientHeight - bounds.height) / 2);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    thread.scrollBy({ top: bounds.top - thread.getBoundingClientRect().top - space, behavior: reduce ? "instant" : "smooth" });
+    original.tabIndex = -1;
+    original.focus({ preventScroll:true });
+    if (flash) flash.classList.remove("message-flash");
+    flash = original;
+    original.classList.add("message-flash");
+    setTimeout(() => { if (original === flash) { flash.classList.remove("message-flash"); flash = null; } }, 1700);
+  }
+
+  function respondTo(message) {
+    if (!capabilities(message).respond) return;
+    if (!chatComposer.replyTo(message)) toast("Termina la acción actual antes de responder.");
+  }
+
+  async function reactTo(message, emoji) {
+    const { id: messageId, conversationId } = message;
+    if (pending.has(messageId) || !capabilities(message).react) return;
+    const session = generation;
+    pending.add(messageId);
+    nodes.get(messageId)?.classList.add("is-reacting");
+    try {
+      const delta = await api("/api/messages/reaction", {
+        method:"POST", body:JSON.stringify({ conversationId, messageId, emoji, previousEmoji:message.reactions?.outbound || "" }),
+      });
+      if (session !== generation) return;
+      if (delta.messages?.some(row => row.conversationId === conversationId && row.id === messageId)) {
+        applyRemoteState(delta);
+        if (getActiveView() === "crm" && getActiveConversation()?.id === conversationId) renderCrm();
+      } else if (!delta.historyError) {
+        toast("No se pudo confirmar la reacción. Revisa el chat.");
+      }
+      if (delta.historyError) toast(delta.historyError);
+    } catch (error) {
+      if (session !== generation) return;
+      toast(error.status && error.message || "No se pudo confirmar la reacción. Revisa el chat.");
+      if (error.status === 409 && getActiveConversation()?.id === conversationId) {
+        // Another operator changed the reaction. Refresh the message, never replay the POST.
+        loadConversationMessages(conversationId, { force:true });
+      }
+    } finally {
+      if (session === generation) {
+        pending.delete(messageId);
+        nodes.get(messageId)?.classList.remove("is-reacting");
+      }
+    }
+  }
+
+  function close(restore = false) {
+    if (!open) return;
+    const { trigger, bubble } = open;
+    open = null;
+    picker.hidden = true;
+    picker.replaceChildren();
+    bubble.classList.remove("actions-open");
+    if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
+    if (restore && trigger.isConnected) trigger.focus({ preventScroll:true });
+  }
+
+  // Outside the scrolling thread, bounded by the visible viewport even with the keyboard up.
+  function position() {
+    if (!open) return;
+    const bounds = thread.getBoundingClientRect();
+    const anchor = open.trigger.getBoundingClientRect();
+    if (!anchor.width || anchor.bottom < bounds.top || anchor.top > bounds.bottom) return close();
+    const v = window.visualViewport;
+    const left = (v?.offsetLeft || 0) + 8, top = (v?.offsetTop || 0) + 8;
+    const right = left + (v?.width || window.innerWidth) - 16;
+    const bottom = top + (v?.height || window.innerHeight) - 16;
+    picker.style.maxWidth = (right - left) + "px";
+    picker.style.maxHeight = (bottom - top) + "px";
+    const w = picker.offsetWidth, h = picker.offsetHeight;
+    const x = Math.max(left, Math.min(bounds.right - w - 8, Math.max(bounds.left + 8, anchor.left + anchor.width / 2 - w / 2)));
+    const y = anchor.top - 6 - h >= top ? anchor.top - 6 - h : Math.min(anchor.bottom + 6, bottom - h);
+    picker.style.left = Math.min(x, right - w) + "px";
+    picker.style.top = Math.max(top, y) + "px";
+  }
+
+  function emojiButtons(list, own) {
+    return list.map(emoji => {
+      const active = emojiKey(emoji) === emojiKey(own);
+      const label = (active ? "Quitar reacción " : "Reaccionar con ") + emoji;
+      return `<button type="button" data-emoji="${emoji}" aria-pressed="${active}" title="${label}" aria-label="${label}">${emoji}</button>`;
+    }).join("");
+  }
+
+  function show(trigger, bubble, message) {
+    const same = open?.trigger === trigger;
+    close();
+    if (same) return;
+    const { respond, react } = capabilities(message);
+    const { inbound, outbound } = message.reactions || {};
+    const heartsOnly = conversation.channel === "instagram" && remoteConfig.instagramEmojiReactions !== true;
+    if (pending.has(message.id)) return toast("Enviando reacción…");
+    if (!respond && !react && !inbound && !outbound) return;
+    open = { trigger, bubble };
+    if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "true");
+    bubble.classList.add("actions-open");
+    picker.innerHTML = `
+      ${react ? `<div class="reaction-line">
+        ${heartsOnly ? emojiButtons(["❤️"], outbound) : emojiButtons(quick, outbound) +
+          `<button type="button" data-more aria-expanded="false" aria-label="Más emojis" title="Más emojis">${plus}</button>`}
+      </div>` : ""}
+      ${inbound ? `<div class="reaction-author"><bdi>${escapeHtml(contact())}</bdi> ${escapeHtml(inbound)}</div>` : ""}
+      ${outbound ? `<div class="reaction-author"><bdi>Tú</bdi> ${escapeHtml(outbound)}</div>` : ""}
+      <div class="reaction-footer">
+        ${respond ? `<button type="button" data-quote-reply>${reply} Responder</button>` : ""}
+        ${outbound && react ? '<button type="button" data-emoji="">Quitar reacción</button>' : ""}
+        ${!respond && !react ? '<button type="button" data-close>Cerrar</button>' : ""}
+      </div>`;
+    picker.hidden = false;
+    picker.scrollTop = 0;
+    position();
+    picker.querySelector("button")?.focus({ preventScroll:true });
+  }
+
+  picker.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!open || !button) return;
+    const message = current(open.bubble);
+    if (!message) return close();
+    if (button.hasAttribute("data-more")) {
+      const expanded = !picker.querySelector(".reaction-more");
+      if (expanded) button.parentElement.insertAdjacentHTML("afterend", `<div class="reaction-line reaction-more">${emojiButtons(more, message.reactions?.outbound)}</div>`);
+      else picker.querySelector(".reaction-more").remove();
+      button.setAttribute("aria-expanded", String(expanded));
+      button.title = expanded ? "Menos emojis" : "Más emojis";
+      button.setAttribute("aria-label", button.title);
+      position();
+      if (expanded && event.detail === 0) picker.querySelector(".reaction-more button").focus();
+      return;
+    }
+    close(true);
+    if (button.hasAttribute("data-quote-reply")) return respondTo(message);
+    if (button.hasAttribute("data-emoji")) {
+      const emoji = button.dataset.emoji;
+      reactTo(message, emojiKey(emoji) === emojiKey(message.reactions?.outbound) ? "" : emoji);
+    }
+  });
+
+  thread.addEventListener("click", event => {
+    const button = event.target.closest("[data-react], [data-quote-reply], .message-quote, .message-reactions");
+    if (!button) return;
+    const bubble = button.closest(".message-bubble");
+    const message = current(bubble);
+    if (!message) return;
+    if (button.matches("[data-quote-reply]")) return respondTo(message);
+    if (button.matches(".message-quote")) return goToOriginal(message);
+    show(button, bubble, message);
+  });
+
+  document.addEventListener("keydown", event => {
+    if (!open) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      return close(true);
+    }
+    if (event.repeat && ["Enter", " "].includes(event.key)) event.preventDefault();
+    if (!picker.contains(event.target)) return;
+    const delta = {ArrowLeft:-1, ArrowRight:1, ArrowDown:7, ArrowUp:-7}[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const buttons = [...picker.querySelectorAll("button")];
+    const next = buttons.indexOf(event.target) + delta;
+    buttons[Math.min(buttons.length - 1, Math.max(0, next))].focus();
+  }, true);
+  const outside = event => {
+    if (open && !picker.contains(event.target) && !open.trigger.contains(event.target)) close();
+  };
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("focusin", outside);
+
+  function cancelPress() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+  thread.addEventListener("pointerdown", event => {
+    cancelPress();
+    if (event.pointerType !== "touch" || !event.isPrimary || event.target.closest("a,button,video,audio,input")) return;
+    const bubble = event.target.closest(".message-bubble");
+    const trigger = bubble?.querySelector(".message-tools button");
+    if (!trigger) return;
+    press = { x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+      cancelPress();
+      const message = current(bubble);
+      if (message && trigger.isConnected) show(trigger, bubble, message);
+    }, 450) };
+  });
+  thread.addEventListener("pointermove", event => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 9) cancelPress();
+  });
+  thread.addEventListener("contextmenu", event => {
+    if (open?.bubble.contains(event.target)) event.preventDefault();
+  });
+  for (const event of ["pointerup", "pointercancel"]) document.addEventListener(event, cancelPress, true);
+  thread.addEventListener("scroll", () => { cancelPress(); position(); }, { passive:true });
+  window.addEventListener("resize", position);
+  window.visualViewport?.addEventListener("resize", position);
+  window.visualViewport?.addEventListener("scroll", position);
+
+  function leave() {
+    jump++;
+    close();
+    cancelPress();
+    conversation = null;
+    messages.clear();
+    nodes.clear();
+    flash?.classList.remove("message-flash");
+    flash = null;
+  }
+  function reset() {
+    leave();
+    generation++;
+    pending.clear();
+  }
+  return { sync, leave, reset, preview };
+})();
+
+</script>
+    <script>
 // Each click owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
 async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
@@ -3810,12 +4426,17 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
       draft.items.some(item => !item.prepared || item.error)) return;
+  const reply = draft.reply;
+  if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
+    throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
+  }
   const post = async (text, item, consume) => {
     const media = item?.uploaded;
     let delta, receipt;
     try {
       delta = await send({
         ...recipient, text,
+        ...(reply && !draft.accepted ? { replyToId: reply.id } : {}),
         ...(media ? {
           mediaType: media.type || item.type, mediaId: media.mediaId || "",
           mediaFilename: media.filename || item.prepared.name, mediaMimeType: media.mimeType || item.prepared.type,
@@ -3834,6 +4455,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
     if (draft.disposed) return;
     // Retire it before rendering. Even if the UI fails, it must not be sent twice.
     consume();
+    if (reply && draft.reply === reply) draft.reply = null;
     draft.accepted++;
     accepted(delta, item);
     if (receipt.status === "failed") throw new Error("El canal reportó un fallo. Revisa el mensaje en el chat.");
@@ -3872,19 +4494,96 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
 
 function createChatComposer({
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
-  onAccepted, onFinished,
+  getConversationDisplayName, previewMessage, onAccepted, onFinished,
 }) {
   const byId = id => document.getElementById(id);
   const form = byId("replyForm"), input = form.elements.text, submit = byId("sendApiButton");
   const panel = form.closest(".crm-thread-panel"), picker = form.querySelector(".composer-attachments");
   const feedback = byId("replyFeedback"), thumbs = byId("replyThumbnails"), body = byId("replyPreviewBody");
   const camera = byId("replyCamera"), recording = byId("replyRecording");
+  const quote = document.createElement("div");
+  quote.className = "composer-quote";
+  quote.hidden = true;
+  quote.innerHTML = `
+    <div id="composerQuoteText" role="status" aria-atomic="true">
+      <div><strong dir="auto"></strong><small hidden>Solo en el primer mensaje</small></div>
+      <span dir="auto"></span>
+    </div>
+    <button type="button" class="chat-icon-button" aria-label="Cancelar respuesta" title="Cancelar respuesta" data-cancel-reply>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+    </button>`;
+  recording.before(quote);
   const drafts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
   let previewed = null, thumbnailKey = "";
   const selected = draft => draft?.items[draft.index];
   const locked = draft => !draft || draft.sending || draft.disposed || draft.uncertain || capture;
   const canEdit = () => !locked(active) && active.conversation.id === getActiveConversation()?.id;
+
+  function renderQuote() {
+    const reply = active?.reply;
+    if (quote.hidden && !reply) return;
+    quote.hidden = !reply;
+    const sender = reply ? (reply.own ? "Tú" : getConversationDisplayName(active.conversation) || "Contacto") : "";
+    const summary = quote.querySelector("span");
+    const name = quote.querySelector("strong");
+    // Avoid re-announcing the same quote on every keystroke and polling tick.
+    if (name.textContent !== sender) name.textContent = sender;
+    if (summary.textContent !== (reply?.preview || "")) summary.textContent = reply?.preview || "";
+    if (!reply) {
+      input.removeAttribute("aria-describedby");
+      return;
+    }
+    quote.classList.toggle("is-own", reply.own);
+    quote.querySelector("button").disabled = Boolean(locked(active));
+    const first = active.items[0];
+    const separateText = first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
+    quote.querySelector("small").hidden = active.items.length < 2 && !separateText;
+    input.setAttribute("aria-describedby", "composerQuoteText");
+  }
+
+  function replyTo(message) {
+    if (!canEdit() || !message?.id || message.status === "failed" ||
+        message.conversationId !== active.conversation.id) return false;
+    const { channel } = active.conversation;
+    if (!["whatsapp", "messenger", "instagram"].includes(channel) || (message.channel && message.channel !== channel)) return false;
+    // Keep only a display summary in memory. The server resolves the original
+    // message from its ID, never from the client-supplied text or attachments.
+    active.reply = {
+      id: message.id, conversationId: message.conversationId, channel,
+      own: message.direction === "outbound", preview: previewMessage(message) || "Mensaje",
+    };
+    form.querySelectorAll("details").forEach(menu => { menu.open = false; });
+    const thread = byId("messageThread");
+    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 4;
+    renderQuote();
+    if (atBottom) thread.scrollTop = thread.scrollHeight;
+    input.focus({ preventScroll: true });
+    return true;
+  }
+
+  function cancelReply() {
+    active.reply = null;
+    renderQuote();
+    input.focus({ preventScroll: true });
+  }
+
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
+        !active?.reply || !canEdit() || form.querySelector("details[open]")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancelReply();
+  });
+
+  // The external wa.me link can only prefill the text. Keep the CRM draft intact.
+  byId("openWhatsAppDraft").addEventListener("click", event => {
+    if (active?.reply && (input.value.trim() || active.items.length) &&
+        !window.confirm("WhatsApp se abrirá sin la cita. Tu borrador se conservará aquí. ¿Continuar?")) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
 
   function dispose(item) {
     item.controller?.abort();
@@ -3908,6 +4607,7 @@ function createChatComposer({
       skip.type = "button";
       skip.dataset.skipUncertain = "";
       skip.textContent = active.uncertain.item ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      if (active.reply) skip.textContent = "Retirar mensaje y cita sin reenviarlos";
       feedback.append(" ", skip);
     }
   }
@@ -3922,6 +4622,7 @@ function createChatComposer({
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
     const pending = draft?.items.some(item => !item.prepared || item.error);
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
+    renderQuote();
     form.classList.toggle("is-sending", Boolean(draft?.sending));
     form.querySelector(".composer-pill").hidden = !draft || !!draft.uncertain || capture?.kind === "voice";
     picker.inert = disabled;
@@ -4134,7 +4835,7 @@ function createChatComposer({
       return;
     }
     leave();
-    if (active && !active.items.length && !active.text && !active.sending && !active.uncertain && !active.error && !active.stopping) {
+    if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
     }
     active = null;
@@ -4374,6 +5075,7 @@ function createChatComposer({
     if ("skipUncertain" in data && active?.uncertain && !active.sending) {
       if (active.uncertain.item) dispose(active.items.shift());
       else (active.items[0] || active).text = "";
+      active.reply = null;
       active.uncertain = null;
       active.notice = "";
       active.error = false;
@@ -4381,6 +5083,7 @@ function createChatComposer({
       return;
     }
     if (!canEdit()) return;
+    if ("cancelReply" in data) return cancelReply();
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
     if ("recordVoice" in data) return startCapture("voice");
@@ -4481,7 +5184,7 @@ function createChatComposer({
     }
   });
 
-  return { select, leave, reset, hasFiles: () => !!active?.items.length };
+  return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length };
 }
 
 </script>
@@ -6028,6 +6731,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
   threadMedia.leave();
+  messageActions.reset();
   chatComposer.reset();
   remoteConfig = {};
   remoteCoexistenceSetup = null;
@@ -7780,7 +8484,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -8319,7 +9023,16 @@ async function loadConversationMessages(conversationId, options = {}) {
     const params = new URLSearchParams({ limit: "200" });
     if (older && meta.nextBefore) params.set("before", meta.nextBefore);
     const remoteState = await api(`/api/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
+    if (conversationMessageState.get(conversationId) !== meta) return;
     state.messages = mergeRemoteRows(state.messages, remoteState.messages, ["at"]);
+    // A reaction may target a message earlier than the most recent history page.
+    if (remoteState.reactionsByMessage) {
+      for (const message of state.messages) {
+        if (message.conversationId !== conversationId) continue;
+        const update = remoteState.reactionsByMessage[message.id];
+        if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
+      }
+    }
     if (older || !meta.loaded || !meta.nextBefore) {
       meta.hasMore = Boolean(remoteState.hasMore);
       meta.nextBefore = remoteState.nextBefore || "";
@@ -8371,9 +9084,11 @@ function scheduleConversationSearch() {
 }
 
 function openInboxConversation(id) {
+  const refresh = activeConversationId !== id && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
   renderCrm();
+  if (refresh) loadConversationMessages(id, { force:true, silent:true }).catch(() => {});
   focusReplyComposer();
 }
 
@@ -8424,6 +9139,7 @@ function renderCrm() {
 
   const active = getActiveConversation();
   if (!active) {
+    messageActions.leave();
     crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
     thread.innerHTML = `<div class="chat-welcome">${crmIcon("channel")}<h2>Tus conversaciones, en un solo lugar</h2><p>Selecciona un chat para ver los mensajes de WhatsApp, Messenger o Instagram.</p></div>`;
@@ -8513,6 +9229,7 @@ function renderCrm() {
   updateCrmPanels();
 
   if (!messageLoad.loaded) {
+    messageActions.leave();
     thread.innerHTML = messageLoad.error
       ? `<div class="empty">${escapeHtml(messageLoad.error)}<br /><button class="secondary-button compact" data-retry-message-history type="button">Reintentar</button></div>`
       : `<div class="empty">Cargando mensajes...</div>`;
@@ -8547,13 +9264,16 @@ function renderCrm() {
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
+  messageActions.sync(active, messages);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
   }
   thread.dataset.followBottom = String(previousThreadConversationId !== activeConversationId || threadWasNearBottom);
   hydrateMediaAttachments(thread);
   threadMedia.observe();
-  if (thread.dataset.followBottom === "true") requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  if (thread.dataset.followBottom === "true") requestAnimationFrame(() => {
+    if (thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
+  });
   highlightThreadSearch(false);
 }
 
@@ -9241,10 +9961,13 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   if (!existing) return incoming;
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
-  if (incomingTime < existingTime) {
-    return { ...incoming, ...existing };
+  const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  // An in-flight history refresh may finish after the user changes an emoji.
+  if (existing.reactionVersion || incoming.reactionVersion) {
+    const newest = (existing.reactionVersion || 0) > (incoming.reactionVersion || 0) ? existing : incoming;
+    for (const field of ["reactionVersion", "reactions", "reactionError"]) merged[field] = newest[field];
   }
-  const merged = { ...existing, ...incoming };
+  if (incomingTime < existingTime) return merged;
   for (const field of ["customName", "avatarUrl", "profilePic", "picture", "tags"]) {
     if ((incoming[field] === "" || incoming[field] === undefined || incoming[field] === null) && existing[field] !== undefined) {
       merged[field] = existing[field];
@@ -9496,6 +10219,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
 const chatComposer = createChatComposer({
+  getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {
     applyRemoteState(delta);
@@ -9683,6 +10407,7 @@ document.addEventListener("click", event => {
   if (event.target.closest("[data-back-to-chats]")) {
     chatComposer.leave();
     threadMedia.leave();
+    messageActions.leave();
     crmMobileThreadOpen = false; crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-crm-export]")) document.getElementById("exportJson").click();

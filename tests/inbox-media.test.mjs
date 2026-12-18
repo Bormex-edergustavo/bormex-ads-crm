@@ -12,6 +12,8 @@ function harness(overrides={}) {
   const tables=Object.fromEntries(["conversations","messages","settings","sales","leads","spend","ads"].map(name=>[`bormex_${name}`,new Map()]));
   for(const channel of ['whatsapp','messenger','instagram'])tables.bormex_conversations.set(`${channel}_contact`,{id:`${channel}_contact`,channel,contactId:'contact',phone:'521234567890',name:'Prueba',tags:['keep'],unread:3,lastAt:'2026-10-27T12:00:00Z'});
   const faqSessions=new Map(),faqDispatches=new Map();
+  const reactionEvents=new Map(),failedReactions=new Set();
+  let reactionVersion=0;
   const calls=[];const errorLogs=[];const storedObjects=new Map();let handler,bucket=false,sequence=0;
   const response=(x,status=200,headers={})=>new Response(JSON.stringify(x),{status,headers:{'content-type':'application/json',...headers}});
   const fetch=async(input,options={})=>{
@@ -51,6 +53,36 @@ function harness(overrides={}) {
       if(name==='bormex_finish_ads_faq'){const d=faqDispatches.get(p.p_event_id);if(d){d.status=p.p_status;d.providerId=p.p_message_id;d.replyIds=p.p_reply_ids;if(['failed','uncertain'].includes(p.p_status))pause(d.conversationId);}return response({ok:true});}
       throw Error('Unknown FAQ RPC');
     }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_record_reactions'){
+      const {p_events,p_failed_ids}=JSON.parse(options.body);
+      assert.equal(method,'POST');
+      assert(Array.isArray(p_events)&&Array.isArray(p_failed_ids));
+      for(const row of p_events){
+        assert(row.eventId && row.targetId && row.conversationId && Number.isFinite(Date.parse(row.at)));
+        assert(['outbound','inbound'].includes(row.actor) && typeof row.emoji==='string');
+        if(!reactionEvents.has(row.eventId))reactionEvents.set(row.eventId,{...row,version:++reactionVersion});
+      }
+      for(const id of p_failed_ids){
+        const row=reactionEvents.get(id);
+        if(row?.actor==='outbound'&&!failedReactions.has(id)){failedReactions.add(id);row.version=++reactionVersion;}
+      }
+      return new Response(null,{status:204});
+    }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_chat_reactions'){
+      const {p_chat}=JSON.parse(options.body);
+      assert.equal(method,'POST');assert(p_chat);
+      const result=Object.create(null);
+      for(const row of [...reactionEvents.values()].filter(r=>r.conversationId===p_chat).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at))){
+        const state=result[row.targetId]??={reactions:{},reactionError:'',reactionVersion:0};
+        state.reactionVersion=Math.max(row.version,state.reactionVersion);
+        const failed=failedReactions.has(row.eventId);
+        if(row.actor==='outbound')state.reactionError=failed?'WhatsApp no entregó tu reacción.':'';
+        if(failed)continue;
+        if(row.emoji)state.reactions[row.actor]=row.emoji;
+        else delete state.reactions[row.actor];
+      }
+      return response(result);
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_store_whatsapp_messages'){
       const payload=JSON.parse(options.body);assert(Array.isArray(payload.p_messages));
       // SQL merge/race behavior is covered separately against Postgres.
@@ -60,7 +92,9 @@ function harness(overrides={}) {
     if(url.hostname==='storage.test'&&url.pathname.startsWith('/rest/v1/')){
       const table=tables[url.pathname.split('/').at(-1)];assert(table,'Unknown table');
       if(method==='POST'){for(const row of JSON.parse(options.body))table.set(row.id||row.key,row.data||row.value);return response({});}
-      const key=url.searchParams.get('id')||url.searchParams.get('key');let rows=[...table].filter(([k,v])=>!key||key.startsWith('in.')||key===`eq.${k}`);
+      const key=url.searchParams.get('id')||url.searchParams.get('key');
+      const ids=key?.startsWith('in.(')?new Set(JSON.parse('['+key.slice(4,-1)+']')):null;
+      let rows=[...table].filter(([k])=>!key||ids?.has(k)||key===`eq.${k}`);
       for(const [k,v]of url.searchParams)if(k.startsWith('data->>'))rows=rows.filter(([,r])=>v===`eq.${r[k.slice(7)]}`);
       if(url.searchParams.get('or')?.includes('adId.neq')) rows=rows.filter(([,r])=>r.adId||r.ad_id||r.metaAdId);
       const order=url.searchParams.get('order')||'';if(order.startsWith('data->>')){const [field,direction]=order.slice(7).split('.');rows.sort(([,a],[,b])=>String(a[field]||'').localeCompare(String(b[field]||''))*(direction==='desc'?-1:1));}
@@ -87,6 +121,11 @@ function harness(overrides={}) {
     if(['graph.facebook.com','graph.instagram.com'].includes(url.hostname)){
       if(url.pathname.endsWith('/messages')&&method==='POST'&&env.TEST_SEND_DENIED)return response({error:{code:10,message:'Application does not have permission for this action'}},403);
       if(url.pathname.endsWith('/messages')&&method==='POST'&&env.TEST_SEND_EMPTY)return response({});
+      if(url.pathname.endsWith('/messages')&&method==='POST'){
+        const body=JSON.parse(options.body);
+        if(body.sender_action)return response({recipient_id:body.recipient.id});
+        if(body.type==='reaction')return response({messages:[{id:'wamid.action'+(++sequence)}]});
+      }
       if(url.pathname.endsWith('/messages')&&method==='POST')return response({message_id:`mid${++sequence}`,messages:[{id:`mid${sequence}`} ]});
       if(url.pathname.endsWith('/media')&&method==='POST')return response({id:'wa-media-id'});
       if(url.pathname.endsWith('/subscribed_apps')&&method==='POST')return response({success:true});
@@ -106,7 +145,7 @@ function harness(overrides={}) {
   const upload=async(channel,type='image/png',name='foto.png',size=10)=>{
     const f=new FormData();f.set('channel',channel);f.set('conversationId',`${channel}_contact`);f.set('file',new File([new Uint8Array(size)],name,{type}));return request('/api/media/upload','POST',f);
   };
-  return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches};
+  return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches,reactionEvents};
 }
 await test("A media ticket can only read one attachment, cannot renew itself, and contains no panel login",async()=>{
   const h=harness();
@@ -814,6 +853,278 @@ await test("An archive error after Meta acceptance preserves the receipt and pre
   assert.equal(r.status,200);
   const result=await r.json();assert(result.messages[0].id);assert.match(result.historyError,/No lo reenvíes/);
   assert.equal(h.calls.filter(c=>c.url.endsWith("/messages")).length,1);
+});
+
+const reactionPath = '/api/messages/reaction';
+const ago = minutes => new Date(Date.now()-minutes*60000).toISOString();
+
+function actionHarness(channel='whatsapp', env={}) {
+  const h=harness(env);
+  const conversationId=channel+'_contact';
+  const chat=h.tables.bormex_conversations.get(conversationId);
+  const to=channel==='whatsapp'?chat.phone:chat.contactId;
+  if(channel==='whatsapp')chat.contactId=to;
+  const original={
+    id:channel==='whatsapp'?'wamid.original':'mid.original',conversationId,channel,
+    from:to,to:channel==='whatsapp'?'wa123':channel==='messenger'?'page123':'ig123',
+    at:ago(3),direction:'inbound',status:'received',text:'¿Tienen azul?',attachments:[],
+  };
+  h.tables.bormex_messages.set(original.id,original);
+  const send=extra=>h.request('/api/messages','POST',{conversationId,channel,to,text:'Sí',replyToId:original.id,...extra});
+  const react=(emoji,previousEmoji='',extra={})=>h.request(reactionPath,'POST',{conversationId,messageId:original.id,emoji,previousEmoji,...extra});
+  const history=limit=>h.request('/api/conversations/'+conversationId+'/messages?limit='+limit);
+  const sends=()=>h.calls.filter(call=>call.method==='POST'&&new URL(call.url).pathname.endsWith('/messages'));
+  return {...h,chat,original,send,react,history,sends};
+}
+
+async function accepted(result) {
+  assert.equal(result.status,200,await result.clone().text());
+  return result.json();
+}
+
+await test('A WhatsApp text or uploaded photo quotes the exact original with server-resolved context',async()=>{
+  const h=actionHarness();
+  const photo=await accepted(await h.upload('whatsapp'));
+  for(const [type,media] of [['text',{}],['image',{mediaId:photo.mediaId,mediaStoragePath:photo.storagePath}]]){
+    const result=await accepted(await h.send({...media,replyTo:{text:'Reemplazo del cliente'}}));
+    const payload=JSON.parse(h.sends().at(-1).options.body);
+    assert.equal(payload.type,type);
+    assert.deepEqual(payload.context,{message_id:h.original.id});
+    assert.equal(payload.to,h.chat.phone);
+    if(type==='image'){assert.equal(payload.image.id,photo.mediaId);assert.equal(payload.image.caption,'Sí');}
+    else assert.equal(payload.text.body,'Sí');
+    const [sent]=result.messages;
+    assert.equal(sent.replyToId,h.original.id);
+    assert.deepEqual(sent.replyTo,{id:h.original.id,direction:'inbound',text:h.original.text,type:''});
+    assert.equal(h.tables.bormex_messages.get(sent.id).replyToId,h.original.id);
+    assert(!JSON.stringify(sent).includes('Reemplazo del cliente'));
+  }
+  assert.equal(h.sends().length,2);
+});
+
+await test('Replies and reactions reject mismatched chats, channels and recipients before dispatch',async()=>{
+  const h=actionHarness();
+  const other={...h.chat,id:'whatsapp_other',phone:'529999999999',contactId:'529999999999'};
+  h.tables.bormex_conversations.set(other.id,other);
+  const rejected=async result=>assert.equal(result.status,400,await result.clone().text());
+  await rejected(await h.send({to:other.phone}));
+  await rejected(await h.send({conversationId:other.id,to:other.phone}));
+  await rejected(await h.send({channel:'messenger',to:'contact'}));
+  await rejected(await h.send({replyToId:'wamid.missing'}));
+  await rejected(await h.react('👍','',{conversationId:other.id}));
+  h.original.from=other.phone;
+  await rejected(await h.send());
+  await rejected(await h.react('👍'));
+  h.original.from=h.chat.phone;
+  h.original.channel='instagram';
+  await rejected(await h.send());
+  await rejected(await h.react('👍'));
+  assert.equal(h.sends().length,0);
+  assert.equal(h.reactionEvents.size,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+});
+
+await test('WhatsApp reactions set, change, reject stale edits and clear without creating messages',async()=>{
+  const h=actionHarness(),before=structuredClone(h.chat);
+  const steps=[['👍🏾',''],['❤️','👍🏾'],['','❤️']];
+  for(const [emoji,previous] of steps){
+    const delta=await accepted(await h.react(emoji,previous));
+    assert.equal(delta.partial,true);
+    assert.equal(delta.messages.length,1);
+    const [row]=delta.messages;
+    assert.equal(row.id,h.original.id);
+    assert.equal(row.text,h.original.text);
+    assert.deepEqual(row.reactions,emoji?{outbound:emoji}:{});
+    const payload=JSON.parse(h.sends().at(-1).options.body);
+    assert.equal(payload.to,h.chat.phone);
+    assert.equal(payload.type,'reaction');
+    assert.deepEqual(payload.reaction,{message_id:h.original.id,emoji});
+    assert(!payload.text && !payload.context);
+    const data=await accepted(await h.history(10));
+    assert.deepEqual(data.reactionsByMessage[h.original.id].reactions,row.reactions);
+    if(!previous){
+      assert.equal((await h.react('🎉','')).status,409);
+      await accepted(await h.react(emoji,emoji)); // An identical desired state needs no additional provider call.
+    }
+  }
+  assert.equal(h.sends().length,steps.length);
+  assert.deepEqual([...h.reactionEvents.values()].map(e=>[e.actor,e.targetId,e.emoji]),steps.map(([emoji])=>['outbound',h.original.id,emoji]));
+  assert.deepEqual(h.tables.bormex_conversations.get(h.chat.id),before);
+  assert.equal(h.tables.bormex_messages.size,1);
+  assert.equal(h.tables.bormex_leads.size,0);
+});
+
+await test('Reactions require CRM access, one emoji and a recent incoming WhatsApp message',async()=>{
+  const h=actionHarness();
+  assert.equal((await h.request(reactionPath,'POST',{},false)).status,401);
+  assert(h.c.isPathAllowed(reactionPath,'POST','sales'));
+  assert(!h.c.isPathAllowed(reactionPath,'POST','guest'));
+  for(const value of ['sí','<b>','👍👍','👍 ok','5',undefined,null]){
+    assert.equal((await h.react(value)).status,400,value);
+  }
+  h.original.at=ago(30*24*60+1);
+  assert.equal((await h.react('👍')).status,400);
+  h.original.at=ago(20);h.original.direction='outbound';h.original.to=h.chat.phone;
+  assert.equal((await h.react('👍')).status,400);
+  assert.equal(h.sends().length,0);
+  assert.equal(h.reactionEvents.size,0);
+  h.original.direction='inbound';h.original.at=ago(30*24*60-1);
+  await accepted(await h.react('👩‍💻'));
+});
+
+await test('A missing WhatsApp response ID never becomes a confirmed reaction',async()=>{
+  const h=actionHarness('whatsapp',{TEST_SEND_EMPTY:true});
+  assert.equal((await h.react('✅')).status,502);
+  assert.equal(h.sends().length,1);
+  assert.equal(h.reactionEvents.size,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+});
+
+await test('Older quotes hydrate from their own chat and expose only the preview fields',async()=>{
+  const h=actionHarness();
+  const fromOldPage={...h.original,id:'wamid.photo',text:'[image]',direction:'outbound',at:ago(50),
+    attachments:[{type:'image',url:'https://private.test/image',storagePath:'internal/private'}]};
+  const fromOtherChat={...h.original,id:'wamid.other',text:'Solo del otro chat',conversationId:'whatsapp_other'};
+  const fromOtherChannel={...h.original,id:'mid.other',text:'Solo de Messenger',channel:'messenger'};
+  const replies=[fromOldPage,fromOtherChat,fromOtherChannel].map((row,i)=>({
+    ...h.original,id:'wamid.response'+i,replyToId:row.id,at:ago(2-i),text:'Gracias',
+  }));
+  for(const row of [fromOldPage,fromOtherChat,fromOtherChannel,...replies])h.tables.bormex_messages.set(row.id,row);
+  const data=await accepted(await h.history(3));
+  assert(data.hasMore);
+  assert.deepEqual(data.messages.map(m=>m.id),replies.map(m=>m.id));
+  assert.deepEqual(data.messages[0].replyTo,{id:fromOldPage.id,direction:'outbound',text:'[image]',type:'image'});
+  for(const row of data.messages.slice(1))assert(!row.replyTo);
+  assert(!/private\.test|internal\/private|Solo del otro chat|Solo de Messenger/.test(JSON.stringify(data)));
+});
+
+for(const [channel,host,endpoint,emoji,providerEmoji] of [
+  ['messenger','graph.facebook.com','page123','🎉','🎉'],
+  ['instagram','graph.facebook.com','page123','❤️','love'],
+  ['instagram','graph.instagram.com','ig123','👍🏾','👍🏾'],
+]){
+  await test(channel+' via '+host+': native quote, reaction and removal use the correct account and recipient',async()=>{
+    const h=actionHarness(channel,host==='graph.instagram.com'?{INSTAGRAM_LOGIN_MODE:'instagram'}:{});
+    const quote=await accepted(await h.send());
+    assert.equal(quote.messages[0].replyToId,h.original.id);
+    if(providerEmoji==='love')assert.equal((await h.react('🎉')).status,400);
+    const added=await accepted(await h.react(emoji));
+    assert.deepEqual(added.messages[0].reactions,{outbound:emoji});
+    const cleared=await accepted(await h.react('',emoji));
+    assert.deepEqual(cleared.messages[0].reactions,{});
+    const sends=h.sends();
+    assert.equal(sends.length,3);
+    for(const call of sends){
+      const url=new URL(call.url);
+      assert.equal(url.hostname,host);
+      assert(url.pathname.endsWith('/'+endpoint+'/messages'));
+    }
+    const [message,add,clear]=sends.map(x=>JSON.parse(x.options.body));
+    const recipient={id:h.chat.contactId};
+    assert.deepEqual(message.recipient,recipient);
+    assert.deepEqual(message.message,{text:'Sí'});
+    assert.deepEqual(message.reply_to,{mid:h.original.id});
+    if(channel==='messenger')assert.equal(message.messaging_type,'RESPONSE');
+    assert.deepEqual(add,{recipient,sender_action:'react',payload:{message_id:h.original.id,reaction:providerEmoji}});
+    assert.deepEqual(clear,{recipient,sender_action:'unreact',payload:{message_id:h.original.id}});
+  });
+}
+
+await test('A signed WhatsApp response keeps context.id so an earlier message can be quoted',async()=>{
+  const h=faqHarness();
+  const original={id:'wamid.older',conversationId:h.faqCid,channel:'whatsapp',direction:'outbound',text:'El azul está listo',at:ago(10)};
+  h.tables.bormex_messages.set(original.id,original);
+  const body=h.faqPayload({id:'wamid.answer',referral:undefined,context:{id:original.id},text:{body:'Perfecto'}});
+  await accepted(await h.faqPost(body));
+  assert.equal(h.tables.bormex_messages.get('wamid.answer')?.replyToId,original.id);
+  const data=await accepted(await h.request('/api/conversations/'+h.faqCid+'/messages?limit=1'));
+  assert.deepEqual(data.messages[0].replyTo,{id:original.id,direction:'outbound',text:original.text,type:''});
+});
+
+await test('Only verified WhatsApp reactions update history, without leads, FAQ sends or unread messages',async()=>{
+  const h=faqHarness();
+  const chat={id:h.faqCid,channel:'whatsapp',contactId:h.faqPhone,phone:h.faqPhone,lastAt:ago(3),lastMessage:'Buen día',unread:1};
+  h.tables.bormex_conversations.set(chat.id,{...chat});
+  const original={id:'wamid.greeting',conversationId:chat.id,channel:'whatsapp',direction:'outbound',text:chat.lastMessage,at:chat.lastAt};
+  h.tables.bormex_messages.set(original.id,original);
+  const event=(id,emoji)=>h.faqPayload({id,type:'reaction',text:undefined,reaction:{message_id:original.id,emoji}});
+  const body=event('wamid.customer','😊');
+  await h.faqPost(body,false);
+  const wrongPhone=structuredClone(body);
+  wrongPhone.entry[0].changes[0].value.metadata.phone_number_id='unknown';
+  await h.faqPost(wrongPhone);
+  const wrongAccount=structuredClone(body);
+  wrongAccount.entry[0].id='unknown';
+  await h.faqPost(wrongAccount);
+  assert.equal(h.reactionEvents.size,0);
+  for(const item of [body,body,event('wamid.undo','')]){
+    const response=await accepted(await h.faqPost(item));
+    assert.equal(response.messages,0);
+    assert.equal(response.leads,0);
+    assert.equal(response.metaCapi.events,0);
+    const data=await accepted(await h.request('/api/conversations/'+chat.id+'/messages?limit=10'));
+    const expected=item===body?{inbound:'😊'}:{};
+    assert.deepEqual(data.reactionsByMessage[original.id].reactions,expected);
+    assert.deepEqual(data.messages[0].reactions,expected);
+  }
+  assert.equal(h.reactionEvents.size,2);
+  assert.equal(h.tables.bormex_leads.size,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+  assert.deepEqual(h.tables.bormex_conversations.get(chat.id),chat);
+  assert.equal(h.faqDispatches.size,0);
+  assert.equal(h.faqSends().length,0);
+});
+
+async function signedActionWebhook(h,path,body,secret){
+  const key=await webcrypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const bytes=await webcrypto.subtle.sign('HMAC',key,new TextEncoder().encode(JSON.stringify(body)));
+  return h.request(path,'POST',body,false,{'x-hub-signature-256':'sha256='+Buffer.from(bytes).toString('hex')});
+}
+
+await test('A verified failed WhatsApp delivery restores the prior reaction without retrying or touching the target text',async()=>{
+  const h=actionHarness('whatsapp',{WHATSAPP_SEND_APP_SECRET:'actions-test',WHATSAPP_BUSINESS_ACCOUNT_ID:'123456789012345'});
+  await accepted(await h.react('👍'));
+  const changed=await accepted(await h.react('❤️','👍'));
+  const id=[...h.reactionEvents.values()].at(-1).eventId;
+  const body={object:'whatsapp_business_account',entry:[{id:h.env.WHATSAPP_BUSINESS_ACCOUNT_ID,changes:[{field:'messages',value:{
+    metadata:{phone_number_id:'wa123'},statuses:[{id,status:'failed',timestamp:String(Math.floor(Date.now()/1000)),errors:[{code:131047}]}],
+  }}]}]};
+  await accepted(await h.request('/webhooks/whatsapp','POST',body,false));
+  assert.equal((await accepted(await h.history(1))).messages[0].reactions.outbound,'❤️');
+  await accepted(await signedActionWebhook(h,'/webhooks/whatsapp',body,h.env.WHATSAPP_SEND_APP_SECRET));
+  const data=await accepted(await h.history(1));
+  assert.equal(data.messages[0].text,h.original.text);
+  assert.equal(data.messages[0].reactions.outbound,'👍');
+  assert(data.messages[0].reactionVersion>changed.messages[0].reactionVersion);
+  assert.match(data.messages[0].reactionError,/no entregó/);
+  assert.equal(h.sends().length,2);
+  assert.equal(h.tables.bormex_messages.size,1);
+});
+
+await test('Signed social reactions use the account secret, keep both actors separate and never create chat messages',async()=>{
+  for(const [channel,account,object] of [['messenger','page123','page'],['instagram','ig123','instagram']]){
+    const h=actionHarness(channel,{MESSENGER_APP_SECRET:'page-secret',INSTAGRAM_APP_SECRET:'ig-secret'});
+    const secret=channel==='messenger'?h.env.MESSENGER_APP_SECRET:h.env.INSTAGRAM_APP_SECRET;
+    const original=h.original.id;
+    const inbound={sender:{id:'contact'},recipient:{id:account},timestamp:Date.now()-5000};
+    const wrap=(...messaging)=>({object,entry:[{id:account,messaging}]});
+    const event=wrap({...inbound,reaction:{mid:original,action:'react',reaction:'love'}});
+    const signed=body=>signedActionWebhook(h,'/webhooks/meta',body,secret);
+    await signedActionWebhook(h,'/webhooks/meta',event,'unrelated-secret');
+    assert.equal(h.reactionEvents.size,0);
+    await accepted(await signed(event));
+    await accepted(await signed(event));
+    assert.equal(h.reactionEvents.size,1);
+    const echo={sender:inbound.recipient,recipient:inbound.sender,timestamp:Date.now()-1000,reaction:{mid:original,action:'react',emoji:'👍'}};
+    await accepted(await signed(wrap(echo)));
+    assert.deepEqual((await accepted(await h.history(1))).messages[0].reactions,{inbound:'❤️',outbound:'👍'});
+    await accepted(await signed(wrap({...inbound,timestamp:Date.now(),reaction:{mid:original,action:'unreact'}})));
+    assert.deepEqual((await accepted(await h.history(1))).messages[0].reactions,{outbound:'👍'});
+    assert.equal(h.tables.bormex_messages.size,1);
+    assert.equal(h.sends().length,0);
+    const response=h.c.extractMetaMessagingEvents(wrap({...inbound,message:{mid:'mid.reply',text:'Perfecto',reply_to:{mid:original}}}));
+    assert.equal(response.messages[0].replyToId,original);
+  }
 });
 
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');

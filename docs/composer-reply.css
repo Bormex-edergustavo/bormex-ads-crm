@@ -1,0 +1,52 @@
+#crmView .composer-quote {
+  --quote-color: #6746a8;
+  --quote-border: #7c65c3;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin: 0 auto 7px;
+}
+
+#crmView .composer-quote.is-own { --quote-color: #006b55; --quote-border: #008069; }
+#crmView .has-selection .composer-quote { width: min(100%, 720px); }
+#crmView #composerQuoteText {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 12px;
+  border-inline-start: 4px solid var(--quote-border);
+  border-radius: 8px;
+  background: #e5e9ed;
+  color: #44545e;
+  font-size: 13px;
+  line-height: 18px;
+}
+#crmView #composerQuoteText > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#crmView #composerQuoteText :is(strong, span) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+#crmView #composerQuoteText strong { color: var(--quote-color); font-weight: 600; }
+#crmView #composerQuoteText small {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 11px;
+}
+#crmView .composer-quote button:focus-visible { outline: 2px solid #008069; }
+#crmView .composer-quote button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 380px) {
+  #crmView #composerQuoteText > div { flex-direction: column; gap: 0; }
+  #crmView #composerQuoteText strong { max-width: 100%; }
+  #crmView #composerQuoteText small { margin-left: 0; }
+}
+@media (max-height: 540px) {
+  #crmView .composer-quote { margin-bottom: 3px; }
+  #crmView #composerQuoteText { padding-block: 3px; line-height: 16px; }
+}

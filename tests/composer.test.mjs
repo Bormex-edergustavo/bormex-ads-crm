@@ -27,6 +27,128 @@ function fixture(types = ["image", "video", "document"]) {
   return { draft, uploads, messages, receipts, handlers, submit: () => sendReplyBatch(draft, handlers) };
 }
 
+function quote(draft, channel = "whatsapp") {
+  draft.conversation.channel = channel;
+  draft.conversation.contactId = "one";
+  draft.reply = {
+    id: channel === "whatsapp" ? "wamid.original" : "mid.original",
+    channel, conversationId: draft.conversation.id, preview: "No enviar este texto local",
+  };
+  return draft.reply;
+}
+
+test("A text reply sends only the original ID and keeps its draft on explicit rejection", async () => {
+  for (const channel of ["whatsapp", "messenger", "instagram"]) {
+    const { draft, handlers, submit, messages } = fixture([]);
+    const original = quote(draft, channel);
+    await submit();
+    assert.equal(messages.length, 0);
+    draft.text = "Respuesta";
+    const send = handlers.send;
+    handlers.send = payload => {
+      assert.equal(payload.replyToId, original.id);
+      throw Object.assign(new Error("rechazado"), { status: 400 });
+    };
+    await assert.rejects(submit, /rechazado/);
+    assert.equal(draft.reply, original);
+    assert.equal(draft.text, "Respuesta");
+    handlers.send = send;
+    await Promise.all([submit(), submit()]);
+    assert.equal(draft.reply, null);
+    draft.text = "Siguiente";
+    await submit();
+    assert.deepEqual(messages.map(m => m.replyToId), [original.id, undefined]);
+    assert.equal(messages[0].text, "Respuesta");
+    assert(!JSON.stringify(messages).includes(original.preview));
+    assert(!Object.hasOwn(messages[1], "replyToId"));
+  }
+});
+
+test("Quotes cannot cross conversations or channels, even before a media upload", async () => {
+  for (const mismatch of [{ id: "chat2" }, { channel: "messenger" }]) {
+    const { draft, submit, messages, uploads } = fixture(["image"]);
+    const original = quote(draft);
+    Object.assign(draft.conversation, mismatch);
+    await assert.rejects(submit, /cita/);
+    assert.equal(draft.reply, original);
+    assert.deepEqual([uploads.length, messages.length], [0, 0]);
+  }
+});
+
+test("A quoted media batch uses its first message only, even after a partial retry and a chat switch", async () => {
+  const { draft, uploads, messages, handlers, submit } = fixture();
+  const original = quote(draft);
+  const { upload, send } = handlers;
+  handlers.upload = item => {
+    draft.conversation = { id: "chat2", phone: "two", channel: "whatsapp" };
+    return upload(item);
+  };
+  handlers.send = payload => {
+    if (payload.mediaId === "file1") throw Object.assign(new Error("rechazado"), { uncertain: false });
+    return send(payload);
+  };
+  await assert.rejects(submit, /rechazado/);
+  assert.equal(draft.reply, null);
+  draft.conversation = { id: "chat1", phone: "one", channel: "whatsapp" };
+  Object.assign(handlers, { upload, send });
+  await submit();
+  assert.equal(uploads.length, 3);
+  assert.deepEqual(messages.map(m => m.replyToId), [original.id, undefined, undefined]);
+  assert.ok(messages.every(m => m.conversationId === "chat1" && m.to === "one"));
+});
+
+test("A voice reply quotes the audio, or its separate preceding comment if present", async () => {
+  for (const caption of ["", "Comentario"]) {
+    const { draft, messages, submit } = fixture(["audio"]);
+    const original = quote(draft);
+    Object.assign(draft.items[0], { voice: true, text: caption });
+    await submit();
+    assert.equal(messages.length, caption ? 2 : 1);
+    assert.equal(messages[0].replyToId, original.id);
+    assert.equal(messages.at(-1).voice, true);
+    if (caption) assert(!Object.hasOwn(messages[1], "replyToId"));
+    assert.equal(draft.reply, null);
+  }
+});
+
+test("An upload failure keeps the quote and an uncertain send freezes it without automatic retries", async () => {
+  const { draft, handlers, submit, uploads } = fixture(["image"]);
+  const original = quote(draft);
+  const upload = handlers.upload;
+  handlers.upload = () => { throw new Error("sin red"); };
+  await assert.rejects(submit, /sin red/);
+  assert.equal(draft.reply, original);
+  handlers.upload = upload;
+  let attempts = 0;
+  handlers.send = async payload => {
+    attempts++;
+    assert.equal(payload.replyToId, original.id);
+    return { messages: [{ id: "wrong", conversationId: "chat2" }] };
+  };
+  await assert.rejects(submit, /confirmación/);
+  assert.equal(draft.reply, original);
+  assert.equal(draft.uncertain.item, draft.items[0]);
+  await submit();
+  assert.deepEqual([attempts, uploads.length], [1, 1]);
+});
+
+test("A confirmed reply is retired before rendering, even if the history or UI fails", async () => {
+  const { draft, handlers, submit, messages } = fixture(["document"]);
+  const original = quote(draft);
+  draft.items[0].shareLink = true;
+  const send = handlers.send;
+  handlers.send = async payload => ({ ...await send(payload), historyError: "Sin guardar" });
+  handlers.accepted = () => {
+    assert.equal(draft.reply, null);
+    throw new Error("render");
+  };
+  await assert.rejects(submit, /render/);
+  await submit();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].replyToId, original.id);
+  assert.equal(messages[0].shareLink, true);
+});
+
 test("Each click uses one frozen recipient, including after switching chats", async () => {
   const { draft, uploads, messages, receipts, handlers, submit } = fixture();
   const upload = handlers.upload;
