@@ -27,9 +27,10 @@
     --crm-control: 180ms var(--crm-ease);
   }
 
-  /* The two layouts have different sidebars. Let the main content settle
-     without animating the width of the conversation history on every frame. */
-  body[data-view="crm"] .app-shell { transition: none; }
+  @keyframes sidebar-enter { from { transform: translateX(-100%); } }
+  @keyframes sidebar-shade { from { opacity: 0; } }
+  #sidebarDrawer[open] { animation: sidebar-enter 190ms var(--crm-ease, ease-out); }
+  #sidebarDrawer[open]::backdrop { animation: sidebar-shade 160ms ease-out; }
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item {
     transition: color var(--crm-control), background-color var(--crm-control),
       box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-control);

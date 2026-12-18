@@ -5,47 +5,51 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261218-profile-1" />
+    <link rel="stylesheet" href="styles.css?v=20261218-drawer-1" />
     <link rel="stylesheet" href="thread-media.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="message-tools.css?v=20261218-forward-1" />
     <link rel="stylesheet" href="message-actions.css?v=20261218-forward-1" />
     <link rel="stylesheet" href="composer-reply.css?v=20261218-forward-1" />
     <link rel="stylesheet" href="stages.css?v=20261218-forward-1" />
-    <link rel="stylesheet" href="crm-motion.css?v=20261218-profile-1" />
+    <link rel="stylesheet" href="crm-motion.css?v=20261218-drawer-1" />
     <link rel="stylesheet" href="reviews-motion.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="team.css?v=20261218-name-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
-      <aside class="sidebar">
-        <div class="brand">
+      <dialog id="sidebarDrawer" aria-label="Menú principal">
+        <aside class="sidebar">
+          <div class="brand">
             <span class="brand-mark">BX</span>
             <div>
               <strong>Bormex CRM</strong>
               <span>Ads + Inbox</span>
             </div>
-            <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Contraer menú" title="Contraer menú" aria-pressed="false">
-              <i class="sidebar-icon-expanded" data-lucide="panel-left-close"></i>
-              <i class="sidebar-icon-collapsed" data-lucide="panel-left-open"></i>
+            <button class="sidebar-toggle" type="button" data-close-sidebar aria-label="Cerrar menú" title="Cerrar menú" autofocus>
+              <i data-lucide="x"></i>
             </button>
           </div>
 
-        <nav class="nav" aria-label="Secciones">
-          <button class="nav-item active" data-view="crm" type="button" title="CRM" aria-label="CRM"><i data-lucide="messages-square"></i><span>CRM</span></button>
-          <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones" aria-label="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
-        </nav>
+          <nav class="nav" aria-label="Secciones">
+            <button class="nav-item active" data-view="crm" type="button" title="CRM" aria-label="CRM"><i data-lucide="messages-square"></i><span>CRM</span></button>
+            <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones" aria-label="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
+          </nav>
 
-        <div class="sidebar-footer">
-          <span class="sync-chip"><i data-lucide="database"></i><span id="storageStatus">Guardado local</span></span>
-          <button class="ghost-button" id="clearDemoData" type="button">Reiniciar datos</button>
-        </div>
-      </aside>
+          <div class="sidebar-footer">
+            <span class="sync-chip"><i data-lucide="database"></i><span id="storageStatus">Guardado local</span></span>
+            <button class="ghost-button" id="clearDemoData" type="button">Reiniciar datos</button>
+          </div>
+        </aside>
+      </dialog>
 
       <main class="main">
         <header class="topbar">
-          <div>
-            <p class="eyebrow">Seguimiento comercial</p>
-            <h1 id="viewTitle">CRM</h1>
+          <div class="page-heading">
+            <button type="button" class="sidebar-open" data-open-sidebar aria-haspopup="dialog" aria-controls="sidebarDrawer" aria-expanded="false" title="Abrir menú" aria-label="Abrir menú"><i data-lucide="menu"></i></button>
+            <div>
+              <p class="eyebrow">Seguimiento comercial</p>
+              <h1 id="viewTitle">CRM</h1>
+            </div>
           </div>
           <div class="topbar-actions">
             <span class="role-badge" id="roleBadge">Ads</span>
@@ -167,23 +171,26 @@
         </section>
 
         <section class="view active" id="crmView" aria-label="Bandeja de conversaciones">
-          <div id="stageBar" aria-label="Estatus de clientes" role="group" hidden>
-            <div class="stage-scroll">
-              <div id="stageFilters" aria-label="Filtrar chats por estatus" role="group"></div>
-              <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
-              <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-            </div>
-            <div class="team-shortcuts" role="group" aria-label="Solicitudes internas">
-              <button type="button" data-team-open="preview" title="Abrir Previas" aria-label="Abrir Previas" aria-haspopup="dialog">
-                <i data-lucide="image"></i><span>Previas</span><b data-team-count="preview" hidden></b>
+          <div class="crm-navigation">
+            <button type="button" class="sidebar-open" data-open-sidebar aria-haspopup="dialog" aria-controls="sidebarDrawer" aria-expanded="false" title="Abrir menú" aria-label="Abrir menú"><i data-lucide="menu"></i></button>
+            <div id="stageBar" aria-label="Estatus de clientes" role="group" hidden>
+              <div class="stage-scroll">
+                <div id="stageFilters" aria-label="Filtrar chats por estatus" role="group"></div>
+                <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+                <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+              </div>
+              <div class="team-shortcuts" role="group" aria-label="Solicitudes internas">
+                <button type="button" data-team-open="preview" title="Abrir Previas" aria-label="Abrir Previas" aria-haspopup="dialog">
+                  <i data-lucide="image"></i><span>Previas</span><b data-team-count="preview" hidden></b>
+                </button>
+                <button type="button" data-team-open="purchase" title="Abrir Compras" aria-label="Abrir Compras" aria-haspopup="dialog">
+                  <i data-lucide="shopping-bag"></i><span>Compras</span><b data-team-count="purchase" hidden></b>
+                </button>
+              </div>
+              <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
               </button>
-              <button type="button" data-team-open="purchase" title="Abrir Compras" aria-label="Abrir Compras" aria-haspopup="dialog">
-                <i data-lucide="shopping-bag"></i><span>Compras</span><b data-team-count="purchase" hidden></b>
-              </button>
             </div>
-            <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
-            </button>
           </div>
           <section id="stagePreview" role="dialog" aria-labelledby="stagePreviewTitle" hidden>
             <header>
@@ -716,7 +723,7 @@
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script src="crm-motion.js?v=20261218-profile-1"></script>
     <script src="team.js?v=20261218-name-1"></script>
-    <script src="app.js?v=20261218-forward-1"></script>
+    <script src="app.js?v=20261218-drawer-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

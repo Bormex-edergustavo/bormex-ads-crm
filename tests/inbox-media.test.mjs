@@ -290,6 +290,44 @@ await test("The sidebar only shows CRM and Confirmaciones while direct sale regi
     assert.equal(current,expected);
   }
 });
+await test("Sidebar opens on demand and closes after pointer inactivity without timing out keyboard users",()=>{
+  const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  assert.match(html,/<dialog id="sidebarDrawer" aria-label="Menú principal">/);
+  assert.equal((html.match(/data-open-sidebar /g)||[]).length,2);
+  const app=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const target=()=>({listeners:{},addEventListener(name,handler){this.listeners[name]=handler;},
+    setAttribute(name,value){this[name]=value;}});
+  const drawer={...target(),open:false,showModal(){this.open=true;},close(){this.open=false;}};
+  const buttons=[target(),target()];
+  const doc={...target(),getElementById:()=>drawer,querySelectorAll:()=>buttons,
+    documentElement:{classList:{toggle(){}}}};
+  let timer;
+  const sidebar=vm.runInNewContext(fn(app,"bindSidebar")+"\nbindSidebar()",{
+    document:doc,window:target(),setTimeout:(callback,ms)=>(timer={callback,ms}),
+    clearTimeout:()=>{timer=null;},
+  });
+  assert(!drawer.open);
+  buttons[0].listeners.click({detail:1});
+  assert(drawer.open);
+  assert.equal(buttons[0]["aria-expanded"],"true");
+  assert.equal(timer.ms,6000);
+  const first=timer;
+  drawer.listeners.pointermove();
+  assert.notEqual(timer,first);
+  timer.callback();
+  assert(!drawer.open);
+  assert.equal(buttons[0]["aria-expanded"],"false");
+  buttons[1].listeners.click({detail:0});
+  assert(drawer.open);
+  assert.equal(timer,null);
+  drawer.listeners.click({target:drawer});
+  assert(!drawer.open);
+  buttons[0].listeners.click({detail:1});
+  drawer.listeners.keydown({stopPropagation(){}});
+  assert.equal(timer,null);
+  sidebar.close();
+  assert(!drawer.open);
+});
 await test('Protected upload, media and inbox reject unauthenticated requests',async()=>{
   const h=harness();for(const [path,method]of [['/api/media/upload','POST'],['/api/media/message/id/0/photo.jpg','GET'],['/api/meta/inbox/sync','POST']])assert.equal((await h.request(path,method,undefined,false)).status,401);
 });

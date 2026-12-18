@@ -2,7 +2,6 @@ const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
 const GUEST_VIEW_KEY = "bormex_guest_view_v1";
-const SIDEBAR_COLLAPSED_KEY = "ventas_ads_sidebar_collapsed_v1";
 const API_BASE = getApiBase();
 const ADS_CONTROL_API_BASE = getAdsControlApiBase();
 const initialGuestView = sessionStorage.getItem(GUEST_VIEW_KEY);
@@ -87,21 +86,58 @@ const today = () => {
   return local.toISOString().slice(0, 10);
 };
 
-function applySidebarState() {
-  const shell = document.getElementById("appShell");
-  const toggle = document.getElementById("sidebarToggle");
-  if (!shell || !toggle) return;
-  const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
-  shell.classList.toggle("sidebar-collapsed", collapsed);
-  toggle.setAttribute("aria-pressed", collapsed ? "true" : "false");
-  toggle.setAttribute("aria-label", collapsed ? "Expandir menú" : "Contraer menú");
-  toggle.setAttribute("title", collapsed ? "Expandir menú" : "Contraer menú");
-}
-
-function toggleSidebar() {
-  const collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
-  localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "0" : "1");
-  applySidebarState();
+// A modal keeps the inbox at its full width and restores focus to the
+// opener without making the controls beneath the menu clickable.
+function bindSidebar() {
+  const drawer = document.getElementById("sidebarDrawer");
+  const buttons = document.querySelectorAll("[data-open-sidebar]");
+  let timeout, pointerMode = false;
+  function setExpanded(open) {
+    for (const button of buttons) button.setAttribute("aria-expanded", String(open));
+    document.documentElement.classList.toggle("sidebar-visible", open);
+  }
+  function close() {
+    clearTimeout(timeout);
+    if (drawer.open) drawer.close();
+    setExpanded(false);
+  }
+  function scheduleClose() {
+    clearTimeout(timeout);
+    if (drawer.open && pointerMode) timeout = setTimeout(close, 6000);
+  }
+  for (const button of buttons) {
+    button.addEventListener("click", event => {
+      if (drawer.open) return close();
+      window.crmStages?.closePreview();
+      pointerMode = event.detail > 0;
+      drawer.showModal();
+      setExpanded(true);
+      scheduleClose();
+    });
+  }
+  drawer.addEventListener("click", event => {
+    if (event.target === drawer || event.target.closest("[data-close-sidebar]")) close();
+  });
+  drawer.addEventListener("cancel", event => {
+    event.preventDefault();
+    close();
+  });
+  drawer.addEventListener("keydown", event => {
+    // Do not time out keyboard navigation or pass Escape to the open chat.
+    pointerMode = false;
+    clearTimeout(timeout);
+    event.stopPropagation();
+  });
+  drawer.addEventListener("pointerdown", () => {
+    pointerMode = true;
+    clearTimeout(timeout);
+  });
+  for (const type of ["pointermove", "pointerup", "pointercancel", "scroll"]) {
+    drawer.addEventListener(type, scheduleClose, {passive:true});
+  }
+  window.addEventListener("pagehide", close);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) close(); });
+  return { close };
 }
 
 function isSalesRole() {
@@ -321,6 +357,7 @@ function getAdsControlApiBase() {
 }
 
 function showAuthGate() {
+  sidebar.close();
   if (document.getElementById("authGate")) return;
   const gate = document.createElement("div");
   gate.className = "auth-gate";
@@ -2030,6 +2067,7 @@ function fillRules() {
 }
 
 function setView(view) {
+  sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
   if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageTools.close(); messageActions.leave(); }
@@ -2038,6 +2076,8 @@ function setView(view) {
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
   document.querySelectorAll(".nav-item").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
+    if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
   document.querySelectorAll(".view").forEach((section) => {
     section.classList.toggle("active", section.id === `${screen}View`);
@@ -3761,6 +3801,7 @@ function seedDemoData() {
   persistAndRender("Datos demo agregados");
 }
 
+const sidebar = bindSidebar();
 document.querySelectorAll(".nav-item").forEach((button) => {
   button.addEventListener("click", () => setView(button.dataset.view));
 });
@@ -3792,7 +3833,7 @@ document.querySelector('#saleForm input[name="adId"]').addEventListener("input",
 });
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
-document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
+
 const chatComposer = createChatComposer({
   apiBlob, normalizePhone, toast,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
@@ -4092,6 +4133,7 @@ document.getElementById("fillSaleExample").addEventListener("click", () => {
 });
 
 document.getElementById("clearDemoData").addEventListener("click", () => {
+  sidebar.close();
   if (!confirm("Esto borrara ventas, leads, gastos y reglas guardadas en este navegador. ¿Quieres continuar?")) {
     return;
   }
@@ -4117,7 +4159,6 @@ document.getElementById("logoutPanel").addEventListener("click", () => {
 
 document.getElementById("saleForm").elements.date.value = today();
 ensureDateFilters();
-applySidebarState();
 
 const reviewLink = ["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash);
 if (reviewLink) setView("reviews");
