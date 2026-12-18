@@ -200,6 +200,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   leadIndex = null;
   paymentReviews.lock();
   shippingPanel?.clear();
+  shippingScope = null;
   window.crmStages?.reset();
   window.crmTeam?.reset();
   resetConversationAvatars();
@@ -3363,60 +3364,238 @@ function showSaleAttribution(attribution, manual = false) {
     : "Meta no entregó un ID de anuncio para esta conversación. Puedes guardar la venta sin atribución o indicar un ID verificado.";
 }
 
-let shippingPanel;
+let shippingPanel, shippingScope;
+
+// A new dialog, even for the same contact, invalidates outstanding work.
+function shippingGuard(conversationId, valid = () => true) {
+  const scope = shippingScope;
+  function check() {
+    const chat = getActiveConversation();
+    if (!scope || scope !== shippingScope || scope.session !== remoteSession || !panelCode ||
+        scope.role !== accessRole || getActiveView() !== "crm" || scope.id !== conversationId ||
+        chat?.id !== conversationId || scope.channel !== chat.channel || scope.phone !== chat.phone ||
+        scope.contactId !== chat.contactId || scope.account !== chat.businessAccountId ||
+        !document.querySelector("#shippingDialog[open]") || !valid()) {
+      throw new Error("El chat o la sesión cambió. Vuelve a abrir Guías desde el contacto.");
+    }
+  }
+  check();
+  return check;
+}
+
+function shippingMessages(id, channel, older = []) {
+  const rows = new Map(), hidden = new Set();
+  for (const message of [...older, ...messageTools.history(id)]) {
+    if (!message?.id || message.conversationId !== id || message.direction !== "inbound" ||
+        (message.channel && message.channel !== channel)) continue;
+    if (message.hidden || message.revoked || messageTools.isHidden(message)) {
+      hidden.add(message.id);
+      rows.delete(message.id);
+      continue;
+    }
+    if (hidden.has(message.id) || typeof message.text !== "string" || !message.text.trim()) continue;
+    const {id:messageId, conversationId, direction, text, at, type} = message;
+    rows.set(messageId, {id:messageId, conversationId, direction, text, at, type});
+  }
+  return [...rows.values()].sort((a,b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
+}
+
+// Read only on demand. Do not move the thread, mark messages as read or
+// change its pagination. Each new search can retrieve three earlier pages.
+function shippingHistory(id, channel) {
+  let cursor, older = [];
+  return async valid => {
+    const check = shippingGuard(id, valid);
+    const meta = conversationMessageState.get(id);
+    let next = cursor ?? (meta?.loaded ? meta : {hasMore:true});
+    const batch = [];
+    for (let page = 0; next.hasMore && page < 3; page++) {
+      const params = new URLSearchParams({limit:"200"});
+      if (next.nextBefore) {
+        params.set("before", next.nextBefore);
+        if (next.nextBeforeId) params.set("beforeId", next.nextBeforeId);
+      }
+      const result = await api("/api/conversations/" + encodeURIComponent(id) + "/messages?" + params,
+        {cache:"no-store", redirect:"error"});
+      check();
+      if (result.conversationId !== id || !Array.isArray(result.messages)) throw new Error("No se pudo verificar el historial de este chat.");
+      batch.push(...result.messages);
+      const {hasMore, nextBefore, nextBeforeId} = result;
+      if (hasMore && (!nextBefore || (nextBefore === next.nextBefore && nextBeforeId === next.nextBeforeId))) {
+        throw new Error("No se pudo avanzar en el historial del chat.");
+      }
+      next = {hasMore, nextBefore, nextBeforeId};
+    }
+    cursor = next;
+    older = shippingMessages(id, channel, [...older, ...batch]);
+    return older;
+  };
+}
+
 function openShipping() {
   const chat = getActiveConversation();
   if (!chat || getActiveView() !== "crm" || !["ads", "sales"].includes(accessRole)) return;
   if (!serverAvailable || !window.BormexShipping) return toast("Vuelve a conectar el CRM para abrir Guías.");
   window.crmStages?.closePreview();
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
-  const id = chat.id;
+  const {id,channel} = chat;
+  shippingScope = {id, channel, phone:chat.phone, contactId:chat.contactId, account:chat.businessAccountId,
+    session:remoteSession, role:accessRole};
   shippingPanel ??= window.BormexShipping.create({
     api: (action, body) => {
-      if (body.conversationId !== getActiveConversation()?.id || !panelCode || getActiveView() !== "crm") {
-        throw new Error("El chat cambió. Abre de nuevo Guías.");
-      }
+      shippingGuard(body.conversationId);
       return api("/api/shipping", {method:"POST", body:JSON.stringify({...body, action}), redirect:"error"});
     },
     download: downloadShippingLabel,
+    share: shareShippingDraft,
+    print: printShippingLabel,
   });
   const name = getConversationDisplayName(chat);
   const phone = chat.channel === "whatsapp" ? chat.phone || chat.contactId :
     (chat.phone === chat.contactId ? "" : chat.phone);
   shippingPanel.open({
     conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
-    phone:phone || "",
-    messages:messageTools.history(id)
-      .filter(m => m.conversationId === id && m.direction === "inbound" && m.text && !messageTools.isHidden(m))
-      .map(({conversationId,direction,text,at}) => ({conversationId,direction,text,at})),
+    phone:phone || "", channel,
+    messages:shippingMessages(id,channel),
+    history:shippingHistory(id,channel),
   });
 }
 
 // Fetch the private PDF with the existing session. No login or provider URL in a link.
-async function downloadShippingLabel(conversationId, id) {
-  const session = remoteSession;
-  const valid = () => session === remoteSession && panelCode && getActiveView() === "crm" &&
-    getActiveConversation()?.id === conversationId && document.querySelector("#shippingDialog[open]");
-  if (!valid()) throw new Error("Vuelve a abrir el envío en su chat.");
+async function shippingPdf(conversationId, id, check) {
+  check();
+  if (!id) throw new Error("Selecciona una guía de este chat.");
   const res = await fetch(API_BASE + "/api/shipping", {
     method:"POST", cache:"no-store", redirect:"error",
     headers:{"content-type":"application/json", authorization:"Basic " + btoa("panel:" + panelCode)},
     body:JSON.stringify({action:"label",conversationId,id}),
   });
-  if (!res.ok || !res.headers.get("content-type")?.startsWith("application/pdf")) {
-    const error = await res.json().catch(() => null);
-    throw new Error(error?.error || "No se pudo descargar la guía.");
+  check();
+  if (!res.ok || !/^application\/pdf(?:;|$)/i.test(res.headers.get("content-type") || "")) {
+    throw new Error("No se pudo descargar la guía. Revisa la sesión y actualiza el envío.");
   }
   const pdf = await res.blob();
-  if (!valid()) return;
+  if (pdf.size > 16 * 1024 * 1024 || await pdf.slice(0,5).text() !== "%PDF-") throw new Error("El PDF de la guía no es válido.");
+  check();
+  return pdf;
+}
+
+function shippingFileName(value) {
+  return "Guia-" + String(value).replace(/[^a-z0-9_-]+/ig, "-").slice(0,80) + ".pdf";
+}
+
+async function downloadShippingLabel(conversationId, id, valid) {
+  const check = shippingGuard(conversationId,valid);
+  const pdf = await shippingPdf(conversationId,id,check);
+  check();
   const url = URL.createObjectURL(pdf);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "Guia-" + id + ".pdf";
+  link.download = shippingFileName(id);
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function shareShippingDraft(conversationId, {text = "", labelId, tracking = ""}, valid) {
+  const check = shippingGuard(conversationId,valid);
+  const scope = shippingScope;
+  const busy = "Ya hay un borrador, una cita o un envío en curso. Termínalo o retíralo antes de preparar otro.";
+  if (!chatComposer.canForwardTo(conversationId)) throw new Error(busy);
+  const files = [];
+  const textOnly = labelId && scope.channel === "instagram";
+  const number = String(tracking || "").trim();
+  if (textOnly) {
+    if (!number) throw new Error("Instagram no admite PDF en el CRM. Actualiza la guía para obtener el rastreo.");
+    text = "Tu número de rastreo es " + number + ".";
+  } else if (labelId) {
+    const pdf = await shippingPdf(conversationId,labelId,check);
+    check();
+    const file = new File([pdf], shippingFileName(number || labelId), {type:"application/pdf"});
+    const error = validateMediaUpload(file,"document",scope.channel);
+    if (error) throw new Error(error);
+    files.push(file);
+    if (number && !text.includes(number)) text = [text,"Tu número de rastreo es " + number + "."].filter(Boolean).join("\n");
+  }
+  if (!files.length && !text.trim()) throw new Error("Falta el texto para revisar en el chat.");
+  check();
+  // The composer owns all draft, reply, recording and send locks. It only
+  // stages the text and local file here, including when a service window expired.
+  if (!chatComposer.canForwardTo(conversationId) || !chatComposer.prepareForward(conversationId,{text,files})) {
+    throw new Error(busy);
+  }
+  requestAnimationFrame(() => {
+    if (scope !== shippingScope || scope.session !== remoteSession || getActiveView() !== "crm" ||
+        getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]")) return;
+    document.getElementById("replyForm")?.elements.text?.focus({preventScroll:true});
+    toast(textOnly ? "Instagram no admite PDF en el CRM. Revisa el rastreo y pulsa Enviar." :
+      "Borrador listo. Revísalo y pulsa Enviar en el chat.");
+  });
+}
+
+// The native PDF frame can be blank in WebKit. Print a separate local HTML
+// document containing only the rendered pages, at the size of the source PDF.
+async function printShippingLabel(conversationId,id,valid) {
+  const check = shippingGuard(conversationId,valid);
+  const pdf = await shippingPdf(conversationId,id,check);
+  check();
+  const dialog = document.querySelector("#shippingDialog[open]");
+  const frame = document.createElement("iframe");
+  frame.title = "Impresión de la guía";
+  frame.setAttribute("aria-hidden","true");
+  frame.tabIndex = -1;
+  frame.style.cssText = "position:fixed;left:-12000px;top:0;width:1000px;height:1200px;border:0;pointer-events:none";
+  let task, cleanup;
+  function dispose() {
+    clearTimeout(cleanup);
+    dialog.removeEventListener("close",dispose);
+    frame.remove();
+  }
+  try {
+    const [lib, bytes] = await Promise.all([import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), pdf.arrayBuffer()]);
+    check();
+    lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs",document.baseURI).href;
+    task = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
+    const doc = await task.promise;
+    check();
+    if (!doc.numPages) throw new Error();
+    // Bound total canvas memory when a carrier includes additional pages.
+    const maxSide = Math.min(2400, Math.sqrt(32_000_000 / doc.numPages));
+    document.body.append(frame);
+    dialog.addEventListener("close",dispose,{once:true});
+    const pageDoc = frame.contentDocument, style = pageDoc.createElement("style");
+    pageDoc.title = "Guía de envío";
+    pageDoc.head.append(style);
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      check();
+      const base = page.getViewport({scale:1});
+      if (i === 1) style.textContent = "@page{size:" + base.width + "pt " + base.height + "pt;margin:0}" +
+        "body{margin:0}canvas{display:block;max-width:100%}canvas+canvas{break-before:page;page-break-before:always}";
+      const viewport = page.getViewport({scale:Math.min(4,maxSide / Math.max(base.width,base.height))});
+      const canvas = pageDoc.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      canvas.style.width = base.width + "pt";
+      canvas.style.height = base.height + "pt";
+      await page.render({canvas,viewport,intent:"print",background:"white"}).promise;
+      check();
+      pageDoc.body.append(canvas);
+      page.cleanup();
+    }
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    check();
+    frame.contentWindow.addEventListener("afterprint",dispose,{once:true});
+    cleanup = setTimeout(dispose,120000);
+    frame.contentWindow.print();
+  } catch {
+    dispose();
+    check();
+    throw new Error("No se pudo abrir la impresión. Usa Descargar PDF e imprime el archivo.");
+  } finally {
+    task?.destroy().catch(() => {});
+  }
 }
 
 function reviewFromConversation() {

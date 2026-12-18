@@ -19,14 +19,32 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
       if(p_mode==='link') account=p_credentials;
       return ok(p_mode==='read'?account:{configured:!!account});
     }
-    if(p_action==='history')return ok({items:row?.ordered_at&&row.chat===p_chat?[row]:[]});
+    if(p_action==='history')return ok({items:row?.ordered_at&&row.chat===p_chat?[row]:[],
+      quotes:row?.status==='quoted'&&row.chat===p_chat?[row]:[]});
     if(p_action==='quote') {
-      row={id,chat:p_chat,draft:p.draft,status:'quoted',rates:p.rates};
-      return ok({id});
+      row={id,chat:p_chat,draft:p.draft,status:'quoted',rates:p.rates,options:[],choice:null,
+        created_at:new Date().toISOString(),revision:0,quotation:'private-provider-reference'};
+      return ok({id,item:row});
     }
     if(row?.chat!==p_chat||row.id!==p.id)return ok({missing:true});
+    if(['proposal','choose','read_quote','requote'].includes(p_action)){
+      if(row.revision!==p.revision||row.status!=='quoted')return ok({stale:true});
+      if(p_action==='proposal') {
+        const options=p.rateIds.map(id=>row.rates.find(x=>x.id===id));
+        if(options.some(x=>!x))return ok({invalid:true});
+        row.options=options;
+      }
+      if(p_action==='choose'){
+        const chosen=row.rates.find(x=>x.id===p.rateId);
+        if(!chosen)return ok({invalid:true});
+        row.choice=chosen;
+      }
+      if(p_action==='requote')Object.assign(row,{rates:p.rates,refreshed_at:new Date().toISOString()});
+      if(p_action!=='read_quote')row.revision++;
+    }
     if (p_action==='reserve') {
       if(row.status!=='quoted')return ok({existing:true,item:row});
+      if(row.revision!==p.revision)return ok({stale:true});
       if(p.rateId!==rate.id||p.amount!==rate.amount)return ok({invalid:true});
       Object.assign(row,{status:'buying',chosen:rate,ordered_at:new Date().toISOString()});
     }
@@ -63,7 +81,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     assert.doesNotMatch(JSON.stringify(data),/fake-credential|private-|label_url|clientSecret|clientId/);
     return {status:res.status,...data};
   }
-  return {call,get purchases(){return purchases;}, get verified(){return verified;}};
+  return {call,sky,get purchases(){return purchases;}, get verified(){return verified;}};
 }
 test('Only an authenticated administrator can link or buy. No fallback password.',async()=>{
   const f=fixture({linked:false});
@@ -114,6 +132,45 @@ test('Quoted package, explicit confirmation and exact price are required. Duplic
   assert.equal((await f.call('overview',{},'ads','b')).shipments.length,0);
   assert.equal((await f.call('label',{id},'ads','b')).status,404);
   assert.equal((await f.call('label',{id,url:'https://example.com'})).pdf,'%PDF-1.7 test %%EOF');
+});
+test('Saved quotes persist per chat with three ordered options, choice and unchanged draft on re-rating',async()=>{
+  const f=fixture();
+  const rates=[rate,{...rate,id:'other',amount:245},{...rate,id:'third',amount:299}];
+  f.sky.quote=async()=>({rates,quotationId:'private-reference'});
+  const quote=await f.call('quote',{draft},'sales');
+  assert.equal(quote.revision,0);
+  assert.equal(Date.parse(quote.expiresAt)-Date.parse(quote.createdAt),86400000);
+  const p={quoteId:id,revision:0,rateIds:['third','rate1','other']};
+  for(const ids of [['other','other'],['1','2','3','4'],null,[1]]){
+    assert.equal((await f.call('proposal',{...p,rateIds:ids})).status,400);
+  }
+  assert.equal((await f.call('proposal',{...p,rateIds:['bad']})).status,409);
+  assert.equal((await f.call('proposal',p,'sales','b')).status,404);
+  assert.equal((await f.call('proposal',p,'guest')).status,403);
+  const saved=await f.call('proposal',{...p,amount:1},'sales');
+  assert.deepEqual(saved.options.map(x=>x.amount),[299,219.84,245]);
+  assert.equal((await f.call('proposal',p)).status,409);
+  assert.equal((await f.call('choose',{quoteId:id,revision:1,rateId:'other'},'sales')).choice.amount,245);
+  assert.equal((await f.call('buy',buy)).status,409);
+  assert.equal((await f.call('overview',{},'ads','b')).quotes.length,0);
+  assert.equal((await f.call('overview')).quotes[0].choice.id,'other');
+  const attempt={quoteId:id,revision:2,draft:{...draft,folio:'bad'}};
+  f.sky.quote=async()=>({rates:[]});
+  assert.equal((await f.call('requote',attempt)).status,409);
+  assert.equal((await f.call('requote',attempt,'sales','b')).status,404);
+  f.sky.quote=async original=>{
+    assert.equal(original.folio,draft.folio);
+    return {rates:[rate,{...rate,id:'new',amount:310}],quotationId:'private-new'};
+  };
+  const fresh=await f.call('requote',attempt);
+  assert.equal(fresh.revision,3);
+  assert.equal(fresh.rates[1].amount,310);
+  assert.deepEqual(fresh.options,saved.options);
+  assert.equal(fresh.choice.amount,245);
+  assert.equal(f.purchases,0);
+  assert.equal((await f.call('buy',{...buy,revision:3})).shipment.status,'pending');
+  assert.equal((await f.call('choose',{quoteId:id,revision:3,rateId:'rate1'})).status,409);
+  assert.equal((await f.call('overview')).quotes.length,0);
 });
 for (const [fail,expected] of [['timeout','uncertain'],['rejected','failed'],['finish','buying']]) {
   test('Purchase is never repeated after '+fail,async()=>{

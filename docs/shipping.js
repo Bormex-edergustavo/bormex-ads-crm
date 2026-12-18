@@ -17,39 +17,49 @@ window.BormexShipping = (() => {
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
 
-  // Only suggest labelled fields from a single inbound message in this chat.
-  // Never combine addresses across orders or apply a suggestion automatically.
-  function suggest(context) {
-    const labels = new Map(Object.entries({
-      nombre:"name", "nombre completo":"name", destinatario:"name", recibe:"name", empresa:"company",
-      telefono:"phone", celular:"phone", tel:"phone", cel:"phone", correo:"email", "correo electronico":"email", email:"email",
-      calle:"street", "calle y numero":"street", direccion:"street", domicilio:"street", cp:"postalCode",
-      "codigo postal":"postalCode", estado:"state", municipio:"city", ciudad:"city", alcaldia:"city",
-      colonia:"colony", col:"colony", referencia:"reference", referencias:"reference"
-    }));
-    const messages = (context.messages || []).filter(m => m.conversationId === context.conversationId &&
-      m.direction === "inbound" && m.text && !m.deleted && !m.revoked)
-      .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
-    for (const m of messages.slice(0,100)) {
-      const fields = {};
-      for (const line of String(m.text).slice(0,3000).split(/\r?\n/)) {
-        const pair = line.replaceAll("*","").trim().match(/^([^:]{1,28}):\s*(.{1,150})$/);
-        if (!pair) continue;
-        const key = labels.get(pair[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f.]/g,"").trim());
-        if (!key) continue;
-        if (fields[key]) { fields.ambiguous = true; break; }
-        fields[key] = pair[2].trim();
-      }
-      if (!fields.ambiguous && Object.keys(fields).length >= 2 &&
-        (/^\d{5}$/.test(fields.postalCode) || (fields.street && fields.colony))) {
-        return {fields, when:date(m.at)};
-      }
-    }
+  function selectMessages(s,messages) {
+    s.messages = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
+    const candidate = s.messages.find(m => m.auto) ||
+      s.messages.find(m => m.fields.street || m.fields.postalCode || m.fields.colony) || s.messages[0];
+    s.source = candidate ? s.messages.indexOf(candidate) : 0;
+    return candidate;
   }
 
+  // Keep the original message visible next to the editable fields. The
+  // operator can change messages without affecting anything already typed.
+  function messagePanel(s) {
+    const m = s.messages[s.source];
+    const selector = s.messages.length > 1 ? `<select data-ship-source aria-label="Mensaje del cliente">
+      ${s.messages.map((row,i) => `<option value="${i}" ${i===s.source?"selected":""}>${esc(
+        (row.fields.street || row.fields.postalCode ? "Dirección · " : "") + row.when + " · " + row.text.replace(/\s+/g," ").slice(0,70)
+      )}</option>`).join("")}</select>` : "";
+    return `<div class="ship-row"><h4>Mensaje del cliente</h4>
+      ${s.history ? '<button type="button" data-ship="earlier" class="ship-text">Buscar anteriores</button>' : ""}</div>
+      ${selector}${m ? `<p class="ship-original" tabindex="0" dir="auto">${esc(m.text)}</p>
+        ${Object.keys(m.fields).length ? `<button type="button" data-ship="suggest">Usar datos de este mensaje</button>` :
+          '<small>Selecciona el texto para copiar los datos que necesites.</small>'}` :
+        '<p>No hay mensajes de texto recibidos a la vista.</p>'}`;
+  }
+
+  function shortReference(text) {
+    const first = text.split(/[,;]/)[0].trim();
+    if (first.length >= 12 && first.length <= 40) return first;
+    return text.slice(0,41).replace(/\s+\S*$/, "").slice(0,40).trim();
+  }
+
+  function referenceNote(value) {
+    return value.length > 40 ? `<div class="ship-note ship-attention">
+      La referencia tiene ${value.length} caracteres. Skydropx permite 40. Edítala o revisa esta versión breve.
+      <button type="button" data-ship="shorten">Usar «${esc(shortReference(value))}»</button></div>` : "";
+  }
+
+  // Ignore password managers' e-mail suggestions on this shared CRM.
+  function keyAutofill(name) {
+    return name.endsWith(".email") ? 'autocomplete="off" data-1p-ignore data-lpignore="true"' : "";
+  }
   function input(name, title, value, attrs = "", span = 2, optional = false) {
     return `<label class="ship-span-${span}"><span>${title}${optional ? " <small>(opcional)</small>" : ""}</span>
-      <input name="${name}" value="${esc(value)}" ${attrs} ${optional ? "" : "required"}></label>`;
+      <input name="${name}" ${keyAutofill(name)} value="${esc(value)}" ${attrs} ${optional ? "" : "required"}></label>`;
   }
 
   function addressInputs(key, a) {
@@ -85,20 +95,21 @@ window.BormexShipping = (() => {
   function newGuide(s) {
     const {from,to,parcel,folio} = s.draft;
     const {configured,canBuy} = s.overview;
-    const candidate = s.suggestion;
-    const note = s.restored ? "Retomaste un borrador de este chat." : s.overview.recipient ?
+    const note = s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
+      s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." : s.overview.recipient ?
       "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
     const originReady = from.street && from.name && from.postalCode;
     return `${connection(s)}
       ${configured && !canBuy ? '<div class="ship-note">Tu perfil permite cotizar. La compra requiere un perfil autorizado.</div>' : ""}
       <form id="shippingDraft" method="dialog" autocomplete="off" novalidate>
+        ${s.overview.quotes?.length ? `<div class="ship-note ship-row"><span>Última cotización · ${esc(date(s.overview.quotes[0].createdAt))}</span>
+          <button type="button" data-ship="resume" data-i="0" class="ship-primary">Retomar cotización</button></div>` : ""}
         <section class="ship-card">
           <h3>Destinatario</h3><p data-destination-note>${note}</p>
-          ${candidate ? `<details class="ship-suggest"><summary>Dirección encontrada en el chat</summary>
-            <p>${esc(candidate.when)}</p><p>${esc(join(Object.values(candidate.fields)))}</p>
-            <button type="button" data-ship="suggest">Reemplazar datos del destinatario</button>
-          </details>` : ""}
-          ${addressInputs("to",to)}
+          <div class="ship-recipient">
+            <aside class="ship-suggest">${messagePanel(s)}</aside>
+            <div class="ship-fields">${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div></div>
+          </div>
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
           <summary>Remitente ${originReady ? `<small>${esc(join([from.name,from.city,from.postalCode]))}</small>` : ""}</summary>
@@ -134,19 +145,85 @@ window.BormexShipping = (() => {
     return `Entrega estimada en ${esc(days)} ${Number(days) === 1 ? "día" : "días"}`;
   }
 
+  const expired = q => Date.parse(q.expiresAt) <= Date.now();
+  const route = d => `${esc(d.from.postalCode)} → ${esc(d.to.postalCode)} · ${esc(d.parcel.weight)} kg · ${esc(d.parcel.length)} × ${esc(d.parcel.width)} × ${esc(d.parcel.height)} cm`;
+  const rateTitle = r => esc(join([r.carrier,r.service]));
+  function quotes(s) {
+    return `<div class="ship-row"><h3>Cotizaciones de este chat</h3><button type="button" data-ship="quotes">Recargar</button></div>
+      ${s.overview.quotes.map((q,i) => `<section class="ship-card">
+        <div class="ship-row"><span class="ship-tag ${expired(q) ? "ship-attention":"ship-ok"}">${expired(q) ? "Actualizar tarifas" : q.choice ? "Opción elegida" : q.options.length ? "Propuesta guardada" : "Cotizada"}</span>
+          <time>${esc(date(q.createdAt))}</time></div>
+        <strong>${esc(q.draft.to.name)}${q.draft.folio ? " · Folio "+esc(q.draft.folio) : ""}</strong>
+        <p>${route(q.draft)} · ${esc(q.draft.to.city)}</p>
+        ${q.options.map((r,i) => `<div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>`).join("")}
+        ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}</div>` : ""}
+        <button type="button" data-ship="resume" data-i="${i}" class="ship-primary">Retomar cotización</button>
+      </section>`).join("") || '<p class="ship-card">Al cotizar se guardarán aquí los datos del envío y las tarifas.</p>'}`;
+  }
+
+  function matchingRate(r,rates) {
+    const exact = rates.findIndex(x => x.id === r.id);
+    if (exact !== -1) return exact;
+    const matches = rates.filter(x => x.carrier === r.carrier && x.service === r.service);
+    return matches.length === 1 ? rates.indexOf(matches[0]) : -1;
+  }
+
+  function offerText(options) {
+    return ["Te comparto las opciones de envío.", ...options.map((r,i) =>
+      `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}` + (r.days == null ? "" : " · "+delivery(r.days))),
+      "¿Cuál prefieres? La tarifa se confirma al comprar la guía."].join("\n");
+  }
+
+  function oldProposal(q) {
+    return q.options.some(r => !q.rates.some(x => x.id === r.id && x.amount === r.amount && x.days === r.days));
+  }
+
+  // Keep the numbering if every option can be matched one-to-one. Similar
+  // services from another carrier, or two matches, require manual selection.
+  function renewedOptions(q) {
+    const ids = q.options.map(r => q.rates[matchingRate(r,q.rates)]?.id);
+    return ids.length && ids.every(Boolean) && new Set(ids).size === ids.length ? ids : null;
+  }
+
+  function savedRate(r,q,label) {
+    const idx = matchingRate(r,q.rates);
+    const live = q.rates[idx];
+    const change = !live ? "Sin coincidencia única. Revisa las tarifas." :
+      live.amount !== r.amount || live.days !== r.days ? "Ahora "+price(live.amount)+" · "+delivery(live.days) : "";
+    return `<div class="ship-rate"><div><strong>${esc(label)} · ${rateTitle(r)}</strong><p>${price(r.amount)} · ${delivery(r.days)}</p>
+      ${change ? `<p class="ship-warn">${esc(change)}</p>` : ""}</div>
+      ${live && !expired(q) ? `<button type="button" data-ship="use-option" data-i="${idx}">${change ? "Revisar cambio" : "Elegir"}</button>` : ""}</div>`;
+  }
+
   function rates(s) {
-    const {from,to,parcel} = s.draft;
-    const offers = s.quote.rates;
+    const q = s.quote;
+    const stale = expired(q);
+    const previous = oldProposal(q);
     return `<section class="ship-card">
+      <div class="ship-row"><h3>${q.quoteId ? "Cotización guardada" : "Tarifas de Skydropx"}</h3>
+        ${q.quoteId ? '<button type="button" data-ship="requote">Actualizar tarifas</button>' : ""}</div>
+      <p>${esc(s.draft.to.name)} · ${route(s.draft)}</p>
+      ${stale ? '<p class="ship-note ship-attention">Actualiza las tarifas para continuar. Conservamos las direcciones, el paquete y las opciones originales.</p>' : ""}
+      ${q.choice ? savedRate(q.choice,q,"Elección guardada") : ""}
+      ${q.options.length ? `<h4>${previous ? "Propuesta anterior" : "Propuesta para el cliente"}</h4>
+        ${q.options.map((r,i) => savedRate(r,q,"Opción "+(i+1))).join("")}
+        ${previous && !stale ? `<p>Al seleccionar tarifas nuevas reemplazarás esta propuesta.</p>
+          ${renewedOptions(q) ? '<button type="button" data-ship="renew-options">Mantener opciones con tarifas actuales</button>' : ""}` : ""}` : ""}
+    </section>
+    <section class="ship-card">
       <h3>Tarifas de Skydropx</h3>
-      <p>${esc(from.postalCode)} → ${esc(to.postalCode)} · ${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
-      ${offers.length ? "" : "<p>No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete.</p>"}
-      ${offers.map((r,index) => `<div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
-        <p>${delivery(r.days)}</p></div>
-        <b>${price(r.amount)}</b>
-        ${s.overview.canBuy ? `<button type="button" data-ship="rate" data-i="${index}" aria-label="Elegir ${esc(r.carrier)} ${esc(r.service)} por ${price(r.amount)}">Elegir</button>` : ""}
-      </div>`).join("")}
-      ${s.overview.canBuy ? "" : "<p>Tu perfil solo permite cotizar.</p>"}
+      <p>${q.rates.length ? "Marca hasta tres opciones. Se guardan en el orden en que las elijas." : "No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete."}</p>
+      ${q.rates.map((r,index) => {
+        const pos = previous ? -1 : q.options.findIndex(x => x.id===r.id);
+        return `<div class="ship-rate"><div><strong>${rateTitle(r)}</strong>
+          <p>${delivery(r.days)}</p></div>
+          <b>${price(r.amount)}</b>
+          ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}" ${pos<0 && !previous && q.options.length>=3 ? "disabled" : ""}>
+            ${pos>=0 ? "✓ Opción "+(pos+1) : "+ Proponer"}</button>
+          <button type="button" data-ship="rate" data-i="${index}">Elegir</button>`}
+        </div>`;
+      }).join("")}
+      ${s.overview.canBuy ? "" : "<p>Puedes guardar la elección para que administración compre la guía.</p>"}
     </section>`;
   }
 
@@ -162,10 +239,11 @@ window.BormexShipping = (() => {
       <h3>Revisa tu envío${folio ? " · "+esc(folio) : ""}</h3>
       <div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
         <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
-      <p class="ship-warn">Al confirmar, Skydropx cobrará la guía sin protección adicional.</p>
+      ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
+      <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía sin protección adicional." : "Elección guardada. Administración podrá comprar la guía cuando reciban el pago."}</p>
       <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
       <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm · SAT ${esc(parcel.consignmentNote)} · Empaque ${esc(parcel.packageType)}</p>
-      <p>El CRM no enviará mensajes al cliente.</p>
+      <p>La guía se comparte por separado desde Historial.</p>
     </section>`;
   }
 
@@ -182,12 +260,17 @@ window.BormexShipping = (() => {
         ${["uncertain","buying"].includes(item.status) ? '<p class="ship-warn">Verifica el envío en Skydropx antes de comprar otra guía.</p>' : ""}
         <div class="ship-buttons">
           ${item.hasLabel ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
+          ${item.hasLabel ? `<button type="button" data-ship="print" data-i="${index}">Imprimir</button>` : ""}
+          ${s.channel === "instagram" ? item.tracking ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar rastreo</button>` : "" :
+            item.hasLabel ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar guía</button>` : ""}
           ${item.canRefresh ? `<button type="button" data-ship="refresh" data-i="${index}">Actualizar</button>` : ""}
+          ${item.retryDraft ? `<button type="button" data-ship="retry-quote" data-i="${index}">Recuperar datos</button>` : ""}
         </div>
+        ${item.hasLabel ? '<small>Revisa el mensaje en el chat y pulsa Enviar para compartirlo.</small>' : ""}
       </section>`).join("") || `<p class="ship-card">${s.unverified ? "El resultado de la compra está pendiente de verificación." : "Todavía no hay guías en este chat."}</p>`}`;
   }
 
-  function create({api,download}) {
+  function create({api,download,share,print}) {
     const dialog = document.createElement("dialog");
     dialog.id = "shippingDialog";
     dialog.setAttribute("aria-labelledby","shippingTitle");
@@ -227,13 +310,16 @@ window.BormexShipping = (() => {
 
     function render(s,view,notice="",error=false) {
       s.view = view;
-      const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) :
+      const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) : view === "quotes" ? quotes(s) :
         view === "review" ? review(s) : view === "history" ? history(s) :
         view === "error" ? '<button type="button" data-ship="retry">Volver a consultar</button>' : "";
       const footer = view === "new" ? `<span>Envío nacional · México</span><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
-        view === "rates" ? '<button type="button" data-ship="back">Editar datos</button>' :
+        view === "rates" ? `<button type="button" data-ship="back">Editar datos</button>
+          ${s.quote.quoteId ? `<button type="button" class="ship-primary" data-ship="share" ${!s.quote.options.length || oldProposal(s.quote) || expired(s.quote) ? "disabled" : ""}>Pasar al chat (${s.quote.options.length}/3)</button>` : ""}` :
         view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
-          <button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` : "";
+          ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` :
+          '<button type="button" class="ship-primary" data-ship="quotes">Ver cotizaciones</button>'}` : "";
+      dialog.classList.toggle("ship-wide",view==="new");
       dialog.innerHTML = `
         <header>
           <span class="ship-emblem">${packageIcon}</span>
@@ -242,7 +328,8 @@ window.BormexShipping = (() => {
           <button type="button" data-ship="close" aria-label="Cerrar" title="Cerrar">×</button>
         </header>
         ${s.overview ? `<div class="ship-nav" role="group" aria-label="Guías de Skydropx">
-          <button type="button" data-ship="new" aria-pressed="${view !== "history"}">Nueva guía</button>
+          <button type="button" data-ship="new" aria-pressed="${view === "new"}">Nueva guía</button>
+          <button type="button" data-ship="quotes" aria-pressed="${["rates","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
           <button type="button" data-ship="history" aria-pressed="${view === "history"}">Historial (${s.overview.shipments.length})</button>
         </div>` : ""}
         <div class="ship-scroll">${mode}</div>
@@ -282,7 +369,7 @@ window.BormexShipping = (() => {
     async function run(s,notice,task,success,fail) {
       if (s !== session || s.busy) return;
       s.busy = true;
-      const controls = [...dialog.querySelectorAll("button:enabled:not([data-ship=close]), input:enabled")];
+      const controls = [...dialog.querySelectorAll("button:enabled:not([data-ship=close]), input:enabled, select:enabled")];
       controls.forEach(el => el.disabled = true);
       dialog.setAttribute("aria-busy","true");
       feedback(notice);
@@ -311,7 +398,14 @@ window.BormexShipping = (() => {
       const wasBuying = buying.has(s.key);
       return run(s,"Consultando guías…",() => s.api("overview"), data => {
         s.overview = data;
-        s.draft ||= {to:address(data.recipient || s.contact),from:address(data.origin),parcel:{packageType:"4G"},folio:""};
+        data.quotes ||= [];
+        if (!s.draft) {
+          const m = s.messages[s.source];
+          const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
+          s.autoFilled = m?.auto && (!data.recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
+          s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
+            from:address(data.origin),parcel:{packageType:"4G"},folio:""};
+        }
         const pending = wasBuying || buying.has(s.key);
         s.unverified = pending;
         render(s,pending ? "history" : view,pending ? "Compra en curso. Vuelve a consultar el historial en unos segundos." : "");
@@ -325,13 +419,29 @@ window.BormexShipping = (() => {
       const key = JSON.stringify([role,conversationId]);
       const s = session = {
         key, conversationId, contact:{name,phone:phone(context.phone)},
-        draft:drafts.get(key), restored:drafts.has(key), suggestion:suggest(context),
+        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel, history:context.history,
         api:(action,fields) => api(action,{...fields,conversationId})
       };
       dialog.removeAttribute("aria-busy");
       render(s,"loading");
       dialog.showModal();
-      return load(s,"new");
+      selectMessages(s,context.messages || []);
+      return load(s,"new").then(() => {
+        if (s === session && !s.messages.length && s.history && s.view === "new") return earlier(s,true);
+      });
+    }
+
+    function earlier(s,automatic=false) {
+      readDraft(s);
+      return run(s,"Buscando mensajes del cliente…",() => s.history(() => s === session), rows => {
+        const count = s.messages.length;
+        const candidate = selectMessages(s,rows);
+        if (automatic && candidate?.auto && !s.restored && !s.dirty && !s.overview.recipient) {
+          s.draft.to = address({...s.contact,...candidate.fields});
+          s.autoFilled = true;
+        }
+        render(s,"new",count === rows.length ? "No se encontraron más mensajes de texto." : "");
+      });
     }
 
     function setAddress(group, fields) {
@@ -394,14 +504,50 @@ window.BormexShipping = (() => {
       const parcel = {...s.draft.parcel};
       for (const k of ["weight","length","width","height"]) parcel[k] = Number(parcel[k]);
       run(s,"Buscando tarifas en Skydropx…",() => s.api("quote",{draft:{...s.draft,parcel}}), data => {
-        s.quote = {...data,rates:data.rates.slice().sort((a,b) => a.amount-b.amount)};
+        setQuote(s,data);
         render(s,"rates");
       });
     }
 
+    function setQuote(s,data) {
+      const q = s.quote = {revision:0, options:[], choice:null, ...data, rates:data.rates.slice().sort((a,b) => a.amount-b.amount)};
+      if (q.draft) s.draft = structuredClone(q.draft);
+      if (!q.quoteId) return;
+      const index = s.overview.quotes.findIndex(x => x.quoteId === q.quoteId);
+      if (index < 0) s.overview.quotes.unshift(q);
+      else s.overview.quotes[index] = q;
+    }
+
+    function change(s,action,fields,after) {
+      const {quoteId,revision} = s.quote;
+      return run(s,action==="requote" ? "Consultando tarifas actuales…" : "Guardando…",
+        () => s.api(action,{quoteId,revision,...fields}), data => {
+          setQuote(s,data);
+          after();
+        });
+    }
+
+    function pick(s,i) {
+      const q = s.quote, r = q.rates[i];
+      if (!r || expired(q)) return render(s,"rates","Actualiza las tarifas para elegir una opción.",true);
+      const previous = q.options.find(x => matchingRate(x,q.rates) === Number(i)) || q.choice;
+      function show() {
+        s.rate = r;
+        s.previousRate = previous && matchingRate(previous,q.rates) === Number(i) ? previous : null;
+        render(s,"review","Elección guardada en Cotizaciones.");
+      }
+      if (q.choice?.id === r.id && q.choice.amount === r.amount) return show();
+      return change(s,"choose",{rateId:r.id},show);
+    }
+
+    function stage(s,fields) {
+      return run(s,"Preparando mensaje en este chat…",() => share(s.conversationId,fields,() => session===s),close);
+    }
+
     function purchase(s) {
       if (s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
-      const {quoteId} = s.quote;
+      if (expired(s.quote)) return render(s,"rates","Actualiza las tarifas antes de comprar.",true);
+      const {quoteId,revision} = s.quote;
       const {id:rateId,amount} = s.rate;
       buying.add(s.key);
       // Even if the dialog closes before a response, never offer the same
@@ -410,11 +556,13 @@ window.BormexShipping = (() => {
       s.quote = s.rate = null;
       run(s,"Procesando la compra. Consulta el historial si cierras esta ventana.",async () => {
         try {
-          return await s.api("buy",{quoteId,rateId,amount,confirm:true});
+          return await s.api("buy",{quoteId,revision,rateId,amount,confirm:true});
         } finally {
           buying.delete(s.key);
         }
       }, ({shipment}) => {
+        s.overview.quotes = s.overview.quotes.filter(q => q.quoteId !== quoteId);
+        s.autoFilled = false;
         s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
         if (shipment.status === "failed") {
           drafts.set(s.key,s.draft);
@@ -441,9 +589,17 @@ window.BormexShipping = (() => {
       if (event.repeat || event.target.name === "catalogQuery") event.preventDefault();
       if (!event.repeat && event.target.name === "catalogQuery" && session && !session.busy) lookup(session);
     });
+    dialog.addEventListener("change",event => {
+      const s = session;
+      if (!s || s.busy || !event.target.matches("[data-ship-source]")) return;
+      s.source = Number(event.target.value);
+      $(".ship-suggest").innerHTML = messagePanel(s);
+      $("[data-ship-source]")?.focus({preventScroll:true});
+    });
     dialog.addEventListener("input",event => {
       const field = event.target;
-      if (!session || !field.closest("#shippingDraft")) return;
+      if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
+      if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
       if (field.name === "catalogQuery") { $("[data-catalog-results]").replaceChildren(); return; }
       session.dirty = true;
       field.setCustomValidity("");
@@ -479,18 +635,44 @@ window.BormexShipping = (() => {
       switch (action) {
         case "retry": return load(s,"new");
         case "history":
+        case "quotes":
           readDraft(s);
-          return load(s,"history");
+          return load(s,action);
+        case "resume":
+          if (!s.overview.quotes[i] || buying.has(s.key)) return;
+          readDraft(s);
+          setQuote(s,s.overview.quotes[i]);
+          s.dirty = false;
+          s.autoFilled = false;
+          return render(s,"rates");
+        case "retry-quote":
+          if (!item?.retryDraft) return;
+          s.draft = structuredClone(item.retryDraft);
+          s.autoFilled = false;
+          s.restored = s.dirty = true;
+          return render(s,"new","Revisa los datos antes de volver a cotizar.");
         case "reload": return load(s,"history");
         case "new":
           if (s.view === "new") return;
           if (buying.has(s.key)) return feedback("Compra en curso. Vuelve a consultar el historial en unos segundos.");
           return render(s,"new");
-        case "suggest":
-          setAddress("to",{...s.contact,...s.suggestion.fields});
-          $(".ship-suggest").open = false;
-          $("[data-destination-note]").textContent = "Usamos la dirección del mensaje. Confirma los datos con el cliente.";
+        case "earlier": return earlier(s);
+        case "suggest": {
+          const fields = s.messages[s.source]?.fields;
+          if (!fields) return;
+          setAddress("to",{...s.contact,...fields});
+          $("[data-reference-note]").innerHTML = referenceNote(fields.reference || "");
+          s.autoFilled = true;
+          $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
           return;
+        }
+        case "shorten": {
+          const field = $("#shippingDraft").elements["to.reference"];
+          field.value = shortReference(field.value);
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+          field.focus();
+          return;
+        }
         case "origins": return loadOrigins(s,false);
         case "origin":
           if (!s.origins?.[i]) return;
@@ -510,9 +692,37 @@ window.BormexShipping = (() => {
           field.focus();
           return;
         }
+        case "option": {
+          const q = s.quote;
+          if (s.view!=="rates" || !q?.rates[i]) return;
+          if (expired(q)) return render(s,"rates","Actualiza las tarifas.",true);
+          const id = q.rates[i].id, ids = oldProposal(q) ? [] : q.options.map(r => r.id);
+          const rateIds = ids.includes(id) ? ids.filter(r => r!==id) : [...ids,id];
+          if (rateIds.length > 3) return;
+          const top = button.getBoundingClientRect().top;
+          return change(s,"proposal",{rateIds},() => {
+            render(s,"rates","Propuesta guardada. Pásala al chat y pulsa Enviar cuando esté lista.");
+            const next = dialog.querySelectorAll("[data-ship=option]")[i];
+            if (next) {
+              $(".ship-scroll").scrollTop += next.getBoundingClientRect().top - top;
+              next.focus({preventScroll:true});
+            }
+          });
+        }
+        case "renew-options": {
+          const rateIds = renewedOptions(s.quote);
+          if (!rateIds || expired(s.quote)) return render(s,"rates","Verifica las tarifas antes de actualizar la propuesta.",true);
+          return change(s,"proposal",{rateIds},() => render(s,"rates","Guardamos las mismas opciones en su orden original con las tarifas actuales."));
+        }
+        case "requote": return change(s,"requote",{},() => {
+          render(s,"rates","Tarifas actualizadas. Verifica el precio y el plazo antes de confirmar.");
+        });
+        case "share":
+          if (!s.quote.options.length || oldProposal(s.quote) || expired(s.quote)) return render(s,"rates","Actualiza la propuesta antes de compartirla.",true);
+          return stage(s,{text:offerText(s.quote.options)});
         case "rate":
-          s.rate = s.quote.rates[i];
-          return render(s,"review");
+        case "use-option":
+          return pick(s,i);
         case "back": return render(s,"new");
         case "rates": return render(s,"rates");
         case "buy": if (event.detail < 2) purchase(s); return;
@@ -523,7 +733,10 @@ window.BormexShipping = (() => {
             render(s,"history","Estado actualizado.");
             $(".ship-scroll").scrollTop = scroll;
           });
-        case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id),() => {});
+        case "send-label": return stage(s,{labelId:item.id,tracking:item.tracking});
+        case "print": return run(s,"Preparando impresión…",() => print(s.conversationId,item.id,() => session===s),
+          () => feedback("Si no se abrió la impresión, usa Descargar PDF."));
+        case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id,() => session===s),() => {});
       }
     });
     return {open,close,clear() { close(); drafts.clear(); }};

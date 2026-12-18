@@ -184,3 +184,45 @@
 #shippingDialog [data-origins] button:hover { background:#f2faf7; border-color:var(--ship-green); }
 #shippingDialog [data-origins] strong { font-size:14px; color:var(--ship-green); }
 #shippingDialog [data-origins] small { color:#50656d; font-size:12px; }
+
+/* Compare the received text and recipient without having to dismiss the form. */
+#shippingDialog .ship-nav { grid-template-columns: .92fr 1.24fr .94fr; }
+#shippingDialog .ship-nav button { padding: 6px 3px; min-width: 0; }
+#shippingDialog .ship-suggest { min-width: 0; overflow: clip; padding: 10px 14px 14px; border: 1px solid #cde9df; }
+#shippingDialog .ship-suggest h4 { font-size: 14px; }
+#shippingDialog .ship-suggest select {
+  display: block; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #26434a;
+  background: white; border: 1px solid #bdd8d1; border-radius: 8px; padding: 8px 5px; font-size: 13px;
+}
+#shippingDialog .ship-original {
+  font-size: 14px; color: #183839; line-height: 1.48; white-space: pre-wrap; user-select: text;
+  -webkit-user-select: text; max-height: min(34dvh,345px); overflow: auto; scrollbar-width: thin;
+}
+#shippingDialog .ship-fields { min-width: 0; }
+#shippingDialog .ship-recipient { display: grid; gap: 18px; align-items: start; grid-template-columns: minmax(0,1fr); }
+#shippingDialog [data-reference-note]:not(:empty) { margin-top: 10px; }
+#shippingDialog [data-reference-note] button { white-space: normal; margin-top: 7px; background: white; }
+#shippingDialog .ship-note.ship-attention { color: #78420d; background: #fff3e2; }
+#shippingDialog [data-ship=option][aria-pressed=true] { background: #006852; color: white; }
+#shippingDialog button:disabled { opacity: .55; cursor: default; }
+#shippingDialog .ship-card > small { display: block; }
+#shippingDialog .ship-card > strong { display: block; }
+#shippingDialog :is([data-ship=share],[data-ship=buy]) { min-width: 0; white-space: normal; }
+@media (min-width: 951px) {
+  #shippingDialog.ship-wide { width: min(1120px,calc(100vw - 50px)); }
+  #shippingDialog .ship-recipient { grid-template-columns: minmax(280px, .76fr) minmax(0, 1.24fr); }
+  #shippingDialog .ship-suggest { position: sticky; top: 0; }
+  #shippingDialog .ship-original { max-height: min(42dvh, 370px); }
+}
+@media (max-width: 620px) {
+  #shippingDialog .ship-nav button { font-size: 12px; }
+  #shippingDialog .ship-suggest { padding: 9px; }
+  #shippingDialog .ship-suggest select { font-size: 16px; }
+  #shippingDialog .ship-rate, #shippingDialog .ship-buttons { gap: 7px; }
+  #shippingDialog .ship-rate button { padding: 7px 9px; }
+  #shippingDialog .ship-rate b { margin-right: auto; }
+}
+@media (max-width: 380px) {
+  #shippingDialog .ship-nav button { font-size: 11px; }
+  #shippingDialog footer button { padding-inline: 7px; }
+}

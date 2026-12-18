@@ -44,6 +44,18 @@ function draftOf(input) {
   if (!/^\d{8}$/.test(consignmentNote) || !/^[A-Z0-9]+$/.test(packageType)) fail(400,"Revisa las claves de Carta Porte y empaque.");
   return {from,to,parcel:{weight,length,width,height,consignmentNote,packageType},folio:field(input.folio,60,"folio",true)};
 }
+function revision(value) {
+  if (!Number.isSafeInteger(value) || value < 0) fail(400,"Recarga las cotizaciones de este chat.");
+  return value;
+}
+function quoteSummary(row) {
+  const ratedAt = row.refreshed_at || row.created_at;
+  return {
+    quoteId:row.id, createdAt:row.created_at, ratedAt,
+    expiresAt:new Date(Date.parse(ratedAt) + 86400000).toISOString(),
+    draft:row.draft, rates:row.rates, options:row.options, choice:row.choice, revision:row.revision,
+  };
+}
 function summary(row) {
   const {carrier,service,amount,currency} = row.chosen;
   return {
@@ -52,6 +64,7 @@ function summary(row) {
     message:row.message || "", tracking:row.tracking || "",
     hasLabel:row.status !== "failed" && (row.has_label ?? Boolean(row.label_url)),
     canRefresh:row.can_refresh ?? Boolean(row.shipment),
+    retryDraft:row.status === "failed" ? row.retry_draft ?? row.draft : undefined,
   };
 }
 
@@ -79,7 +92,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
     const chat = field(body?.conversationId,512,"chat");
     const {action} = body;
     if (["buy","connect"].includes(action) && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!["overview","connect","origins","catalog","quote","buy","refresh","label"].includes(action)) fail(400,"Acción no disponible.");
+    if (!["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label"].includes(action)) fail(400,"Acción no disponible.");
     if ((await findChat(chat))?.id !== chat) fail(404,"El chat ya no está disponible.");
 
     async function rpc(kind, params) {
@@ -87,6 +100,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       if (!res.ok) fail(503,"No se pudo confirmar la operación en el CRM. Revisa el historial.");
       const data = await res.json();
       if (data?.missing) fail(404,"No se encontró la guía o cotización en este chat.");
+      if (data?.stale) fail(409,"La cotización cambió en otro equipo. Vuelve a abrirla en Cotizaciones o revisa el Historial.");
       if (data?.expired || data?.invalid) fail(409,"Los datos de la tarifa cambiaron o vencieron. Vuelve a cotizar.");
       if (data?.duplicate) fail(409,"Hay otra compra de este paquete. Revisa el historial antes de continuar.");
       if (data?.conflict) fail(409,"La cuenta ya está vinculada. Recarga Guías.");
@@ -103,6 +117,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       return json({
         configured, canBuy:admin && configured, canConfigure:admin && !configured,
         origin:history.origin, recipient:history.recipient, shipments:history.items.map(summary),
+        quotes:(history.quotes || []).map(quoteSummary),
       });
     }
     if (action === "overview") return await overview();
@@ -115,6 +130,19 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       await safeProvider(() => provider(credentials).verify());
       if (!(await account("link",credentials))?.configured) fail(503,"No se pudo guardar la conexión.");
       return await overview();
+    }
+    if (action === "proposal" || action === "choose") {
+      const params = {id:uuid(body.quoteId),revision:revision(body.revision)};
+      if (action === "proposal") {
+        if (!Array.isArray(body.rateIds) || body.rateIds.length > 3 || new Set(body.rateIds).size !== body.rateIds.length) {
+          fail(400,"Elige hasta tres tarifas distintas para el cliente.");
+        }
+        params.rateIds = body.rateIds.map(v => field(v,128,"tarifa"));
+      } else {
+        params.rateId = field(body.rateId,128,"tarifa");
+      }
+      const {item} = await ledger(action,params);
+      return json(quoteSummary(item));
     }
     const credentials = preset || await account("read");
     if (!credentials?.clientId || !credentials?.clientSecret) fail(409,"Vincula Skydropx para continuar.");
@@ -129,8 +157,18 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       const draft = draftOf(body.draft);
       const {rates,quotationId} = await safeProvider(() => sky.quote(draft));
       if (!rates.length) return json({rates:[],quoteId:null});
-      const {id} = await ledger("quote",{draft,rates,quotationId});
-      return json({quoteId:id,rates});
+      const {item} = await ledger("quote",{draft,rates,quotationId});
+      return json(quoteSummary(item));
+    }
+    if (action === "requote") {
+      const params = {id:uuid(body.quoteId),revision:revision(body.revision)};
+      const saved = await ledger("read_quote",params);
+      // Use the stored package even if the browser supplies new fields.
+      // Compare revision again after the provider returns.
+      const {rates,quotationId} = await safeProvider(() => sky.quote(saved.item.draft));
+      if (!rates.length) fail(409,"No hay tarifas nuevas. La cotización anterior sigue guardada.");
+      const {item} = await ledger("requote",{...params,rates,quotationId});
+      return json(quoteSummary(item));
     }
     if (action === "buy") {
       if (body.confirm !== true || !Number.isFinite(body.amount) || body.amount <= 0) fail(400,"Confirma la tarifa y el total antes de comprar.");
@@ -138,7 +176,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       // Resolve authentication before claiming a purchase. From reserve
       // through finish no execution path repeats the shipment POST.
       await safeProvider(() => sky.verify());
-      const {existing,item} = await ledger("reserve",{id,rateId,amount:body.amount});
+      const {existing,item} = await ledger("reserve",{id,rateId,amount:body.amount,revision:revision(body.revision ?? 0)});
       if (existing) return json({shipment:summary(item)});
       let result;
       try {

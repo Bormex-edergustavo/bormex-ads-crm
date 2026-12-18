@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+
+const app = readFileSync(new URL("../app.js",import.meta.url),"utf8");
+const section = app.slice(app.indexOf("let shippingPanel"),app.indexOf("function reviewFromConversation("))
+  .replace('import("./vendor/pdfjs-6.5.438/pdf.min.mjs")', "Promise.resolve(pdfjs)");
+const row = (id, fields = {}) => ({
+  id, conversationId:"chat", channel:"whatsapp", type:"text", direction:"inbound", text:"Texto " + id,
+  at:"2026-12-18T18:00:00.000Z", ...fields,
+});
+const pdf = "%PDF-1.4\n% Prueba\n%%EOF";
+const pdfResponse = () => new Response(pdf,{headers:{"content-type":"application/pdf"}});
+const label = {labelId:"guia-1",tracking:"001234"};
+const valid = () => true;
+
+function fixture(channel = "whatsapp") {
+  const frames = [], received = [], requests = [], messages = [], notices = [], downloads = [];
+  const chat = {id:"chat",name:"Ejemplo",phone:"5500000000",contactId:"contact",businessAccountId:"cuenta",channel};
+  let callbacks, context, visible = false, busy = false, focused = false, printed = 0, cleaned = false;
+  let printPages = [], renderCalls = [];
+  const dialog = { addEventListener() {}, removeEventListener() {} };
+  const ctx = {
+    API_BASE:"https://crm.test", accessRole:"ads", panelCode:"panel-simulado", serverAvailable:true, remoteSession:1,
+    window:{BormexShipping:{create: options => {
+      callbacks = options;
+      return {open: value => { context = value; visible = true; }};
+    }}},
+    document:{
+      baseURI:"https://crm.test/",
+      body:{append(){}},
+      querySelector: selector => visible && /dialog\[open\]/i.test(selector) ? dialog : null,
+      querySelectorAll: () => [],
+      getElementById: id => {
+        assert.equal(id,"replyForm");
+        return {elements:{text:{focus(){focused = true;}}}};
+      },
+      createElement(type) {
+        if (type === "a") return {click(){downloads.push(this.download);}, remove(){}};
+        assert.equal(type,"iframe");
+        return {setAttribute(){},style:{},remove(){cleaned = true;},
+          contentWindow:{print(){ printed++; }, addEventListener(){}},
+          contentDocument:{
+            createElement: () => ({style:{}}), head:{append(){}},body:{append(canvas){ printPages.push(canvas); }},
+          },
+        };
+      },
+    },
+    pdfjs:{GlobalWorkerOptions:{},getDocument:() => ({
+      promise:Promise.resolve({numPages:2,getPage:async number => ({
+        getViewport:({scale}) => ({width:288*scale,height:432*scale}),cleanup(){},
+        render({intent,canvas}) {renderCalls.push([number,intent,canvas.width]);return {promise:Promise.resolve()};},
+      })}),
+      async destroy(){},
+    })},
+    URL, URLSearchParams, File, Blob, btoa, setTimeout:()=>1, clearTimeout(){},
+    requestAnimationFrame:fn=>frames.push(fn),
+    getActiveView:()=>"crm", getActiveConversation:()=>chat, getConversationDisplayName:c=>c.name,
+    chatComposer:{
+      canForwardTo:id=>!busy && id===chat.id,
+      prepareForward(id,data){received.push({id,...data});busy=true;return true;},
+    },
+    validateMediaUpload:()=>"", toast:message=>notices.push(message), conversationMessageState:new Map(),
+    messageTools:{history:()=>messages, isHidden:m=>m.deleted || m.type==="revoke" || m.removed},
+    fetch:async (url,options)=>{requests.push({url,options});return pdfResponse();},
+    api:async () => assert.fail("Solicitud inesperada al CRM"),
+  };
+  runInNewContext(section,ctx);
+  ctx.openShipping();
+  return {ctx,callbacks,chat,received,requests,messages,notices,downloads,printPages,renderCalls,
+    get context(){return context;}, get focused(){return focused;}, get printed(){return printed;},
+    get cleaned(){return cleaned;}, busy(){busy=true;}, close(){visible=false;}, nextFrame(){frames.splice(0).forEach(fn=>fn());}};
+}
+
+test("El texto queda en el compositor del chat, listo para revisar y sin envío",async()=>{
+  const s = fixture();
+  await s.callbacks.share("chat",{text:"Propuesta de prueba"},valid);
+  assert.equal(s.received.length,1);
+  assert.equal(s.received[0].id,"chat");
+  assert.equal(s.received[0].text,"Propuesta de prueba");
+  assert.equal(s.received[0].files.length,0);
+  assert.equal(s.requests.length,0);
+  assert.equal(s.focused,false);
+  s.close();
+  s.nextFrame();
+  assert.equal(s.focused,true);
+  await assert.rejects(s.callbacks.share("chat",{text:"Otro"},valid),/sesión/);
+});
+
+for (const channel of ["whatsapp","messenger"]) {
+  test("La guía conserva el archivo y el rastreo en " + channel,async()=>{
+    const s = fixture(channel);
+    await s.callbacks.share("chat",label,valid);
+    assert.equal(s.requests.length,1);
+    const [{url,options}] = s.requests;
+    assert.equal(url,"https://crm.test/api/shipping");
+    assert.equal(options.method,"POST");
+    assert.equal(options.cache,"no-store");
+    assert.equal(options.redirect,"error");
+    assert.ok(options.headers.authorization.startsWith("Basic "));
+    assert.deepEqual(JSON.parse(options.body),{action:"label",conversationId:"chat",id:"guia-1"});
+    const [{files,text}] = s.received;
+    assert.equal(files.length,1);
+    assert.equal(files[0].type,"application/pdf");
+    assert.equal(files[0].name,"Guia-001234.pdf");
+    assert.equal(await files[0].text(),pdf);
+    assert.match(text,/001234/);
+    await assert.rejects(s.callbacks.share("chat",label,valid),/borrador/);
+    assert.equal(s.requests.length,1);
+  });
+}
+
+test("Instagram prepara únicamente rastreo, avisa y no descarga el PDF",async()=>{
+  const s = fixture("instagram");
+  await assert.rejects(s.callbacks.share("chat",{labelId:"guia-1"},valid),/rastreo/);
+  await s.callbacks.share("chat",{...label,text:"Adjunto PDF"},valid);
+  s.close();
+  s.nextFrame();
+  assert.match(s.received[0].text,/001234/);
+  assert.doesNotMatch(s.received[0].text,/PDF/);
+  assert.equal(s.received[0].files.length,0);
+  assert.match(s.notices[0],/Instagram no admite PDF/);
+  assert.equal(s.requests.length,0);
+});
+
+test("El bloqueo del compositor impide sustituir texto, adjuntos o citas incluso durante la descarga",async()=>{
+  const s = fixture();
+  s.ctx.fetch=async()=>{s.busy();return pdfResponse();};
+  await assert.rejects(s.callbacks.share("chat",label,valid),/borrador/);
+  await assert.rejects(s.callbacks.share("chat",{text:"Más"},valid),/borrador/);
+  assert.equal(s.received.length,0);
+});
+
+for (const [name,change] of [
+  ["cambio de chat",s=>s.chat.id="otro"], ["cambio de identidad",s=>s.chat.contactId="otro"],
+  ["cambio de canal",s=>s.chat.channel="messenger"], ["cambio de cuenta",s=>s.chat.businessAccountId="otra"],
+  ["cambio de rol",s=>s.ctx.accessRole="sales"], ["fin de sesión",s=>s.ctx.remoteSession++],
+  ["cierre del diálogo",s=>s.close()], ["reapertura en el mismo chat",s=>s.ctx.openShipping()],
+  ["operación invalidada",s=>s.cancel=true],
+]) {
+  test("Descarta el PDF al detectar " + name,async()=>{
+    const s = fixture();
+    s.ctx.fetch=async()=>{change(s);return pdfResponse();};
+    await assert.rejects(s.callbacks.share("chat",label,()=>!s.cancel),/sesión/);
+    assert.equal(s.received.length,0);
+    assert.equal(s.downloads.length,0);
+  });
+}
+
+test("Rechaza una guía ajena antes de solicitarla y descarta respuestas HTML",async()=>{
+  const s = fixture();
+  await assert.rejects(s.callbacks.share("otro",label,valid),/sesión/);
+  assert.equal(s.requests.length,0);
+  s.ctx.fetch=async()=>new Response("<html>enlace privado</html>",{headers:{"content-type":"application/pdf"}});
+  await assert.rejects(s.callbacks.share("chat",label,valid),/no es válido/);
+  assert.equal(s.received.length,0);
+});
+
+test("La descarga privada y la impresión comprueban el diálogo después de la descarga",async()=>{
+  const s = fixture();
+  await s.callbacks.download("chat",label.labelId,valid);
+  assert.deepEqual(s.downloads,["Guia-guia-1.pdf"]);
+  s.ctx.fetch=async()=>{s.close();return pdfResponse();};
+  await assert.rejects(s.callbacks.print("chat",label.labelId,valid),/sesión/);
+  assert.equal(s.printed,0);
+});
+
+test("Imprime todas las páginas en un documento aparte con las medidas originales",async()=>{
+  const s = fixture();
+  s.ctx.requestAnimationFrame=callback=>callback();
+  await s.callbacks.print("chat",label.labelId,valid);
+  assert.equal(s.printed,1);
+  assert.equal(s.printPages.length,2);
+  assert.deepEqual(s.renderCalls,[[1,"print",1152],[2,"print",1152]]);
+  assert.deepEqual(s.printPages[0].style,{width:"288pt",height:"432pt"});
+  assert.equal(s.received.length,0);
+  assert.equal(s.requests.length,1);
+});
+
+test("Ante un PDF ilegible ofrece descargarlo y evita abrir una impresión en blanco",async()=>{
+  const s = fixture();
+  s.ctx.pdfjs.getDocument=()=>{throw Error("error del visor");};
+  await assert.rejects(s.callbacks.print("chat",label.labelId,valid),/Descargar PDF/);
+  assert.equal(s.printed,0);
+  assert.equal(s.cleaned,true);
+});
+
+test("Historial de sólo lectura por fecha e ID, sin mezclar chats, ocultos o mensajes salientes",async()=>{
+  const s = fixture();
+  s.messages.push(row("m2"),row("m3",{deleted:true}),row("m4",{removed:true}),
+    row("m5",{direction:"outbound"}),row("m6",{channel:"instagram"}),row("m7",{type:"revoke"}));
+  s.ctx.openShipping();
+  const {context} = s;
+  assert.equal(context.channel,"whatsapp");
+  assert.deepEqual(Array.from(context.messages,m=>[m.id,m.type]),[["m2","text"]]);
+  const before = "2026-12-18T18:00:00.000Z";
+  const meta = {loaded:true,hasMore:true,nextBefore:before,nextBeforeId:"m2"};
+  s.ctx.conversationMessageState.set("chat",meta);
+  const calls = [];
+  s.ctx.api=async (path,options)=>{
+    const url = new URL(path,s.ctx.API_BASE);
+    assert.equal(url.pathname,"/api/conversations/chat/messages");
+    assert.equal(options.cache,"no-store");
+    assert.equal(options.redirect,"error");
+    calls.push([url.searchParams.get("before"),url.searchParams.get("beforeId")]);
+    return calls.length === 1 ?
+      {conversationId:"chat",messages:[row("m1"),row("m2"),row("m3"),row("otro",{conversationId:"otro"})],
+        hasMore:true,nextBefore:before,nextBeforeId:"m1"} :
+      {conversationId:"chat",messages:[row("m0")],hasMore:false};
+  };
+  const history = await context.history(valid);
+  assert.deepEqual(Array.from(history,m=>m.id),["m0","m1","m2"]);
+  assert.deepEqual(calls,[[before,"m2"],[before,"m1"]]);
+  assert.equal(meta.nextBeforeId,"m2");
+  assert.equal(s.messages.length,6);
+  await context.history(valid);
+  assert.equal(calls.length,2);
+});
+
+test("El historial descarta páginas de otro chat o una respuesta posterior al cierre",async()=>{
+  const s = fixture();
+  s.ctx.api=async()=>({conversationId:"otro",messages:[row("m1")]});
+  await assert.rejects(s.context.history(valid),/historial/);
+  s.ctx.api=async()=>{s.close();return {conversationId:"chat",messages:[row("m1")]};};
+  await assert.rejects(s.context.history(valid),/sesión/);
+});
