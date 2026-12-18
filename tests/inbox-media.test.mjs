@@ -113,6 +113,10 @@ function harness(overrides={}) {
       let rows=[...table].filter(([k])=>!key||ids?.has(k)||key===`eq.${k}`);
       for(const [k,v]of url.searchParams)if(k.startsWith('data->>'))rows=rows.filter(([,r])=>v===`eq.${r[k.slice(7)]}`);
       if(url.searchParams.get('or')?.includes('adId.neq')) rows=rows.filter(([,r])=>r.adId||r.ad_id||r.metaAdId);
+      if(url.searchParams.get('or')?.includes('deliveryError->>code.eq.131047')){
+        if(env.TEST_WINDOW_UNAVAILABLE)return response({},503);
+        rows=rows.filter(([,r])=>['inbound','in'].includes(r.direction)||(r.status==='failed'&&Number(r.deliveryError?.code)===131047));
+      }
       const order=url.searchParams.get('order')||'';if(order.startsWith('data->>')){const [field,direction]=order.slice(7).split(',')[0].split('.');rows.sort(([,a],[,b])=>String(a[field]||'').localeCompare(String(b[field]||''))*(direction==='desc'?-1:1));}
       const offset=Number(url.searchParams.get('offset')||0);const limit=Number(url.searchParams.get('limit')||rows.length);rows=rows.slice(offset,offset+limit);
       return response(rows.map(([id,data])=>url.pathname.endsWith('bormex_settings')?{key:id,value:data}:{id,data}));
@@ -135,6 +139,7 @@ function harness(overrides={}) {
       throw new Error('Unexpected runtime operation');
     }
     if(['graph.facebook.com','graph.instagram.com'].includes(url.hostname)){
+      if(url.pathname.endsWith('/messages')&&method==='POST'&&env.TEST_SEND_WINDOW)return response({error:{code:131047,message:'untrusted'}},400);
       if(url.pathname.endsWith('/messages')&&method==='POST'&&env.TEST_SEND_DENIED)return response({error:{code:10,message:'Application does not have permission for this action'}},403);
       if(url.pathname.endsWith('/messages')&&method==='POST'&&env.TEST_SEND_EMPTY)return response({});
       if(url.pathname.endsWith('/messages')&&method==='POST'){
@@ -897,7 +902,9 @@ await test('One durable commit after acceptance returns early delivery without r
   assert.equal(delta.messages[0].status,'delivered');
   assert.equal(delta.conversations[0].tags[0],'keep');
   const urls=h.calls.map(c=>new URL(c.url).pathname.split('/').at(-1));
-  assert.deepEqual(urls,['bormex_pause_ads_faq','messages','bormex_commit_sent_message']);
+  assert.deepEqual(urls,['bormex_messages','bormex_pause_ads_faq','messages','bormex_commit_sent_message']);
+  assert.equal(new URL(h.calls[0].url).searchParams.get('data->>conversationId'),'eq.whatsapp_contact');
+  assert.match(new URL(h.calls[0].url).searchParams.get('or'),/131047/);
 });
 
 const reactionPath = '/api/messages/reaction';
@@ -926,6 +933,113 @@ async function accepted(result) {
   assert.equal(result.status,200,await result.clone().text());
   return result.json();
 }
+
+await test("The WhatsApp window is private, scoped to the selected CRM chat and read-only", async()=>{
+  const h=harness({SALES_PANEL_PASSWORD:'test-sales'});
+  const path='/api/conversations/whatsapp_contact/window';
+  assert.equal((await h.request(path,'GET',null,false)).status,401);
+  assert.equal((await h.request(path+'?media_token='+btoa('panel:test-password'),'GET',null,false)).status,401);
+  assert(!h.c.isPathAllowed(path,'GET','guest'));
+  assert.equal((await h.request('/api/conversations/missing/window')).status,404);
+  assert.equal((await h.request('/api/conversations/messenger_contact/window')).status,400);
+  assert.equal((await h.request('/api/conversations/instagram_contact/window')).status,400);
+  const r=await h.request(path,'GET',null,true,{authorization:'Basic '+btoa('sales:test-sales')});
+  assert.equal(r.status,200);
+  assert.match(r.headers.get('cache-control'),/no-store/);
+  const {serverTime,...data}=await r.json();
+  assert(Math.abs(Date.now()-Date.parse(serverTime))<10000);
+  assert.deepEqual(data,{lastInboundAt:null,expiresAt:null,open:null});
+  const phone='525500000111',id='whatsapp_'+phone,at=ago(5);
+  h.tables.bormex_conversations.set(id,{id,channel:'whatsapp',phone});
+  h.tables.bormex_messages.set('msg',{conversationId:id,direction:'inbound',from:'5215500000111',at});
+  const result=await accepted(await h.request('/api/conversations/'+id+'/window'));
+  assert.equal(result.open,true);
+  assert.equal(result.lastInboundAt,at);
+  assert(!h.calls.some(c=>c.method!=='GET'));
+});
+
+await test("70h since the last customer message blocks media and text before Meta without changing unread, history or FAQ", async()=>{
+  const h=actionHarness();
+  const {original,chat}=h;
+  const path='/api/conversations/'+chat.id+'/window';
+  original.at=ago(70*60);
+  original.sourceField='history';
+  chat.lastAt=ago(1);
+  const add=(id,fields)=>h.tables.bormex_messages.set(id,{...original,at:ago(2),id,...fields});
+  for(let i=0;i<220;i++)add('out'+i,{direction:'outbound',from:'business',to:chat.phone,status:'sent'});
+  for(let i=0;i<10;i++)add('system'+i,{text:'[system]'});
+  add('reaction',{type:'reaction'});
+  add('oldReaction',{text:'Reaccionó 👍'});
+  add('echo',{sourceField:'smb_message_echoes'});
+  add('fromMe',{fromMe:true});
+  add('status',{type:'status'});
+  add('service',{type:'system'});
+  add('otherChat',{conversationId:'whatsapp_other'});
+  add('wrongChannel',{channel:'instagram'});
+  add('wrongSender',{from:'14155550000'});
+  const data=await accepted(await h.request(path));
+  assert.equal(data.lastInboundAt,original.at);
+  assert.equal(data.open,false);
+  assert.equal(Date.parse(data.expiresAt),Date.parse(original.at)+86400000);
+  const count=h.tables.bormex_messages.size;
+  const before=structuredClone(chat);
+  for(const extra of [{text:'seguimiento'},{text:'',mediaType:'image',mediaId:'fake'},{text:'',mediaType:'audio',mediaId:'fake',mediaMimeType:'audio/ogg',voice:true}]){
+    const r=await h.send(extra), problem=await r.json();
+    assert.equal(r.status,409);
+    assert.equal(problem.uncertain,false);
+    assert.equal(problem.code,131047);
+    assert.match(problem.error,/24 horas.*plantilla aprobada/i);
+  }
+  assert.deepEqual(h.tables.bormex_conversations.get(chat.id),before);
+  assert.equal(h.tables.bormex_messages.size,count);
+  assert(!h.calls.some(c=>c.method==='POST'));
+  assert.equal(h.sends().length,0);
+});
+
+await test("131047 closes only the affected window until a newer customer message, including legacy history",async()=>{
+  const h=actionHarness(),path='/api/conversations/'+h.chat.id+'/window';
+  const failure={id:'failed',conversationId:h.chat.id,to:h.chat.phone,channel:'whatsapp',status:'failed',
+    direction:'outbound',deliveryError:{code:131047},at:ago(2),failedAt:ago(0)};
+  h.tables.bormex_messages.set(failure.id,failure);
+  const get=async()=>accepted(await h.request(path));
+  assert.equal((await get()).open,false);
+  assert.equal((await h.send()).status,409);
+  h.tables.bormex_messages.delete(h.original.id);
+  const rejected=await get();
+  assert.equal(rejected.lastInboundAt,null);
+  assert.equal(rejected.open,false);
+  const fresh={id:'history',conversationId:h.chat.id,direction:'in',sourceField:'history',at:ago(1),text:'[image]'};
+  h.tables.bormex_messages.set(fresh.id,fresh);
+  assert.equal((await get()).open,true);
+  failure.at=ago(0);failure.deliveryError.code=131053;
+  assert.equal((await get()).open,true);
+  await accepted(await h.send({replyToId:undefined}));
+  assert.equal(h.sends().length,1);
+  const now=Date.now(), day=86400000;
+  assert.equal(h.c.whatsappWindowState(now-day,0,now).open,false);
+  assert.equal(h.c.whatsappWindowState(now-day+1,0,now).open,true);
+});
+
+await test("Inconclusive WhatsApp history stays unknown and Meta still decides, including a synchronous 131047",async()=>{
+  const h=actionHarness(),path='/api/conversations/'+h.chat.id+'/window';
+  h.original.at='unknown';
+  assert.equal((await accepted(await h.request(path))).open,null);
+  h.env.TEST_WINDOW_UNAVAILABLE=true;
+  h.original.at=ago(70*60);
+  assert.equal((await accepted(await h.request(path))).open,null);
+  await accepted(await h.send({replyToId:undefined}));
+  assert.equal(h.sends().length,1);
+  const denied=actionHarness('whatsapp',{TEST_SEND_WINDOW:true});
+  const r=await denied.send({text:'',mediaId:'asset',mediaType:'image'}),problem=await r.json();
+  assert.equal(r.status,409);
+  assert.equal(problem.uncertain,false);
+  assert.equal(problem.code,131047);
+  assert.match(problem.error,/24 horas.*plantilla aprobada/);
+  assert(!problem.error.includes('untrusted'));
+  assert.equal(denied.sends().length,1);
+  assert.equal(denied.tables.bormex_messages.size,1);
+  assert.equal(denied.chat.unread,3);
+});
 
 await test('A WhatsApp text or uploaded photo quotes the exact original with server-resolved context',async()=>{
   const h=actionHarness();

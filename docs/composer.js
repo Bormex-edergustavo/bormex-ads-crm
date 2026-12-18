@@ -116,6 +116,7 @@ function bindReplyKeyboard(input, submit, canEdit) {
 }
 
 function createChatComposer({
+  apiBlob, normalizePhone, toast,
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   getConversationDisplayName, previewMessage, onAccepted, onFinished,
 }) {
@@ -143,6 +144,17 @@ function createChatComposer({
   const locked = draft => !draft || draft.sending || draft.disposed || draft.uncertain || capture;
   const canEdit = () => !locked(active) && active.conversation.id === getActiveConversation()?.id;
 
+  const replyWindow = createReplyWindow({
+    api, apiBlob, getActiveConversation, refreshButtons: updateButtons, normalizePhone, toast,
+    restore(id, file, caption) {
+      if (!canEdit() || active.conversation.id !== id) return;
+      if (active.items.length || active.reply || active.text.trim()) {
+        return toast("Tienes un borrador. Termínalo o retíralo antes de recuperar la foto.");
+      }
+      active.text = caption;
+      addFiles(active, [file]);
+    },
+  });
   bindReplyKeyboard(input, submit, canEdit);
 
   function renderQuote() {
@@ -257,8 +269,9 @@ function createChatComposer({
     byId("recordVoice").hidden = !mic;
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
-    submit.disabled = disabled || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
-    const title = draft?.sending ? "Enviando…" : wa && !whatsappReady ? "WhatsApp sin conexión" :
+    replyWindow.updateShare(disabled ? null : selected(draft));
+    submit.disabled = disabled || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
+    const title = draft?.sending ? "Enviando…" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -456,6 +469,7 @@ function createChatComposer({
     whatsappReady = ready;
     if (active && active.conversation.id === conversation?.id) {
       active.conversation = conversation;
+      replyWindow.select(conversation);
       updateButtons();
       return;
     }
@@ -469,11 +483,13 @@ function createChatComposer({
       active.conversation = conversation;
       drafts.set(conversation.id, active);
     }
+    replyWindow.select(conversation);
     refresh();
   }
 
   function leave() {
     viewVersion++;
+    replyWindow.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
       capture.keep = true;
@@ -773,6 +789,18 @@ function createChatComposer({
     event.preventDefault();
     if (!canEdit() || submit.disabled || submit.hidden) return;
     const draft = active, view = viewVersion;
+    // If the user sends immediately after opening the chat, finish the first
+    // check before uploading. Never submit a different draft after the await.
+    if (replyWindow.pending) {
+      if (draft.checking) return;
+      const value = input.value, items = draft.items.slice(), reply = draft.reply;
+      draft.checking = true;
+      try { await replyWindow.pending; } finally { draft.checking = false; }
+      if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
+          value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
+          items.some((item, i) => item !== draft.items[i])) return;
+    }
+    if (replyWindow.closed) return;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
@@ -818,7 +846,9 @@ function createChatComposer({
         }, 3500);
       }
     } catch (error) {
-      const pending = draft.items.length ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const expired = Number(error.code) === 131047;
+      if (expired) replyWindow.reject(draft.conversation.id);
+      const pending = draft.items.length && !expired ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
       const reason = error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
       const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
@@ -837,5 +867,198 @@ function createChatComposer({
     }
   });
 
-  return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length };
+  return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
+    observeWindow: replyWindow.observe, recoveryActions: replyWindow.actions };
+}
+
+// Only a customer message renews the service window. The server checks the
+// full history again at send time, including when this tab has been suspended.
+function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons, restore, toast, normalizePhone }) {
+  const notice = document.querySelector("[data-wa-window]");
+  const thread = document.getElementById("messageThread");
+  const native = notice.querySelector("[data-wa-native]");
+  const share = notice.querySelector("[data-wa-share]");
+  const check = notice.querySelector("[data-wa-check]");
+  const hint = notice.querySelector("[data-wa-hint]");
+  let session = null;
+  let expiryTimer, request, transfer;
+  const active = s => s && session === s && getActiveConversation()?.id === s.id;
+
+  function paint(s) {
+    if (!active(s)) return;
+    const follow = thread.dataset.followBottom === "true";
+    notice.hidden = !s.closed;
+    if (s.closed) {
+      const until = Date.parse(s.expiresAt);
+      const date = Number.isFinite(until) && until <= Date.now() ? new Date(until).toLocaleString("es-MX",
+        { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "";
+      s.hint = "Espera otro mensaje del cliente o usa una plantilla aprobada." + (date ? " Venció el " + date + "." : "");
+    }
+    refreshButtons();
+    if (follow && thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
+  }
+
+  function reject(id) {
+    const s = session;
+    if (!s || s.id !== id) return;
+    request?.abort();
+    clearTimeout(expiryTimer);
+    s.closed = true;
+    s.pending = null;
+    check.disabled = false;
+    paint(s);
+  }
+
+  function verify() {
+    const s = session;
+    if (!active(s)) return;
+    request?.abort();
+    const current = request = new AbortController();
+    const timeout = setTimeout(() => current.abort(), 6000);
+    check.disabled = true;
+    s.pending = api("/api/conversations/" + encodeURIComponent(s.id) + "/window", { signal: current.signal })
+      .then(info => {
+        if (!active(s) || request !== current || current.signal.aborted) return;
+        if (typeof info.open !== "boolean") return;
+        clearTimeout(expiryTimer);
+        s.expiresAt = info.expiresAt;
+        s.closed = !info.open;
+        const ms = Date.parse(info.expiresAt) - Date.parse(info.serverTime);
+        if (info.open && Number.isFinite(ms)) {
+          expiryTimer = setTimeout(() => {
+            if (!active(s)) return;
+            s.closed = true;
+            paint(s);
+            verify();
+          }, Math.min(86460000, Math.max(1000, ms)));
+        }
+        paint(s);
+      })
+      .catch(() => {
+        // On an inconclusive read keep any prior rejection. The send endpoint
+        // remains the authority when there is no reliable evidence either way.
+        if (active(s) && request === current && s.closed) hint.textContent = "No se pudo comprobar el plazo. Pulsa Actualizar.";
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (session === s && request === current) {
+          check.disabled = false;
+          s.pending = null;
+        }
+      });
+  }
+
+  function select(chat) {
+    const id = chat?.channel === "whatsapp" ? chat.id : "";
+    if (id && session?.id === id) return;
+    clearTimeout(expiryTimer);
+    request?.abort();
+    transfer?.abort();
+    transfer = null;
+    share.onclick = null;
+    session = null;
+    notice.hidden = true;
+    native.removeAttribute("href");
+    if (!id) return;
+    session = { id, closed: false, pending: null, latest: null };
+    const phone = normalizePhone(chat.phone || chat.contactId);
+    native.hidden = !/^\d{7,15}$/.test(phone);
+    if (!native.hidden) native.href = "https://wa.me/" + phone;
+    verify();
+  }
+
+  const expired = m => m.direction === "outbound" && m.status === "failed" && Number(m.deliveryError?.code) === 131047;
+  function observe(messages) {
+    const s = session;
+    if (!active(s)) return;
+    s.messages = messages;
+    const event = messages.findLast(m => m.direction === "inbound" || expired(m));
+    if (!event || event.id === s.latest) return;
+    const first = !s.latest;
+    s.latest = event.id;
+    if (expired(event)) {
+      // Show a recorded rejection immediately, even if the request is offline.
+      s.closed = true;
+      paint(s);
+    }
+    if (!first || (s.closed && !s.pending)) verify();
+  }
+
+  function actions(message) {
+    const photo = message.attachments?.[0];
+    if (message.channel !== "whatsapp" || !expired(message) || photo?.type !== "image" || !photo.storagePath) return "";
+    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar foto</button>
+      <button type="button" data-wa-save>Guardar foto</button></div>`;
+  }
+
+  thread.addEventListener("click", async event => {
+    const button = event.target.closest("[data-wa-restore],[data-wa-save]");
+    if (!button) return;
+    event.preventDefault();
+    const s = session;
+    if (!active(s) || transfer) return;
+    const bubble = button.closest("[data-thread-key]");
+    const id = bubble?.dataset.threadKey?.slice(4);
+    const message = s.messages?.find(m => m.id === id && m.conversationId === s.id);
+    if (!message || !actions(message)) return;
+    const download = button.hasAttribute("data-wa-save");
+    const current = transfer = new AbortController();
+    button.disabled = true;
+    try {
+      const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/foto.jpg", { signal: current.signal });
+      if (!active(s) || current.signal.aborted || !bubble.isConnected) return;
+      const type = blob.type.split(";")[0].toLowerCase();
+      const ext = { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
+      if (!blob.size || !ext) throw new Error();
+      const photo = message.attachments[0];
+      const name = (photo.filename || "foto").replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
+      if (download) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        return;
+      }
+      const caption = /^\[(image|photo)\]$/i.test(message.text || "") ? "" : message.text || photo.caption || "";
+      restore(s.id, new File([blob], name, { type }), caption);
+    } catch {
+      if (active(s) && !current.signal.aborted) toast("No se pudo recuperar la foto. Vuelve a intentarlo.");
+    } finally {
+      if (transfer === current) transfer = null;
+      button.disabled = false;
+    }
+  });
+
+  function updateShare(item) {
+    const file = item?.prepared;
+    let available = false;
+    if (session?.closed && file && navigator.share && navigator.canShare && item.type === "image") {
+      try { available = navigator.canShare({ files: [file] }); } catch {}
+    }
+    if (session?.closed) {
+      const text = item?.type === "image"
+        ? available ? "Pulsa Compartir foto y elige WhatsApp y el contacto. El CRM conservará el borrador."
+          : "Guarda la foto y adjúntala en WhatsApp o espera a que el cliente escriba."
+        : session.hint;
+      if (text && hint.textContent !== text) hint.textContent = text;
+    }
+    share.hidden = !available;
+    share.onclick = !available ? null : async () => {
+      // User chooses the app and recipient. Never mark a system share as delivered.
+      try { await navigator.share({ files: [file] }); }
+      catch (error) { if (error.name !== "AbortError") toast("Guarda la foto y adjúntala en WhatsApp."); }
+    };
+  }
+
+  check.addEventListener("click", verify);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
+  return {
+    select, actions, reject, updateShare,
+    observe,
+    get pending() { return session?.pending; },
+    get closed() { return !!session?.closed; },
+  };
 }

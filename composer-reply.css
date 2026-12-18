@@ -50,3 +50,33 @@
   #crmView .composer-quote { margin-bottom: 3px; }
   #crmView #composerQuoteText { padding-block: 3px; line-height: 16px; }
 }
+
+/* Keep a closed WhatsApp reply window visible when preparing a file, too. */
+#crmView [data-wa-window] {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; flex: none;
+  margin: 0 0 8px; padding: 9px 12px; color: #674415; background: #fff7dd;
+  font-size: 13px; line-height: 1.4; border: 1px solid #eddfb6; border-radius: 12px;
+}
+#crmView [data-wa-window] > div { flex: 1 1 250px; min-width: 0; }
+#crmView [data-wa-window] strong { display: block; font-size: 13px; color: #51360e; }
+#crmView [data-wa-window] :is(a,button), #crmView .wa-recovery button {
+  display: inline-flex; justify-content: center; align-items: center; font-size: 13px;
+  font-weight: 600; min-height: 34px; background: #fff; padding: 6px 10px;
+  color: #006955; border: 1px solid #00695526; box-shadow: none; border-radius: 18px;
+  text-decoration: none; white-space: nowrap;
+}
+#crmView [data-wa-window] [data-wa-share], #crmView .wa-recovery [data-wa-restore] { background:#00735e; color:#fff; }
+#crmView [data-wa-window] [data-wa-check] { background: transparent; padding: 4px 6px; border: 0; }
+#crmView [data-wa-window] button:hover, #crmView [data-wa-window] a:hover, #crmView .wa-recovery button:hover { filter: brightness(.94); }
+#crmView [data-wa-window][hidden], #crmView [data-wa-window] [hidden] { display: none !important; }
+#crmView .wa-recovery { display:flex; flex-wrap:wrap; gap:6px; padding:5px 3px; }
+#crmView .message-bubble:has(.wa-recovery) { max-width: min(355px, 88%); }
+#crmView .message-bubble:has(.wa-recovery) .message-delivery-error { font-size: 13px; }
+@media (max-width: 610px) {
+  #crmView [data-wa-window] { gap: 4px; font-size: 12px; padding: 6px 8px; }
+  #crmView [data-wa-window] :is(a,button), #crmView .wa-recovery button { font-size: 12px; min-height: 32px; padding: 5px 8px; }
+}
+@media (max-height: 530px) {
+  #crmView [data-wa-hint] { display:none; }
+  #crmView [data-wa-window] { padding-block: 4px; max-height: 25dvh; overflow:auto; }
+}

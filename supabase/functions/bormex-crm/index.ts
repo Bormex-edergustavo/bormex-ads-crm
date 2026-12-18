@@ -637,6 +637,11 @@ Deno.serve(async (req) => {
     const socialAvatar = pathname.match(/^\/api\/media\/profile\/([^/]+)$/);
     if (socialAvatar && req.method === "GET") return await readSocialAvatar(decodeURIComponent(socialAvatar[1]));
 
+    const windowMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/window$/);
+    if (windowMatch && req.method === "GET") {
+      return await readWhatsAppWindow(decodeURIComponent(windowMatch[1]));
+    }
+
     const conversationMessagesMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
     if (conversationMessagesMatch && req.method === "GET") {
       const conversationId = decodeURIComponent(conversationMessagesMatch[1]);
@@ -944,6 +949,7 @@ Deno.serve(async (req) => {
     console.error(error);
     const status = error instanceof HttpError ? error.status : 500;
     return json({ error: error instanceof Error ? error.message : "Error interno",
+      ...(error instanceof HttpError && error.code ? { code:error.code } : {}),
       ...(error instanceof HttpError && error.uncertain !== undefined ? { uncertain: error.uncertain } : {}) }, status);
   }
 });
@@ -952,10 +958,12 @@ class HttpError extends Error {
   status: number;
 
   uncertain?: boolean;
-  constructor(status: number, message: string, uncertain?: boolean) {
+  code?: number;
+  constructor(status: number, message: string, uncertain?: boolean, code?: number) {
     super(message);
     this.status = status;
     this.uncertain = uncertain;
+    this.code = code;
   }
 }
 
@@ -1038,7 +1046,8 @@ function isPublicPath(pathname: string) {
 function getAccessRole(req: Request, pathname = "") {
   const team = pathname === "/api/team" || pathname.startsWith("/api/team/");
   const password = Deno.env.get("PANEL_PASSWORD") || "";
-  if (!password) return team ? "" : "ads";
+  const windowCheck = /^\/api\/conversations\/[^/]+\/window$/.test(pathname);
+  if (!password) return team || windowCheck ? "" : "ads";
   const header = req.headers.get("authorization") || "";
   let encodedCredentials = header.startsWith("Basic ") ? header.slice(6) : "";
   if (!encodedCredentials && req.method === "GET" && /^\/api\/media\/(whatsapp|message|file)\//.test(pathname)) {
@@ -1052,7 +1061,7 @@ function getAccessRole(req: Request, pathname = "") {
     return "";
   }
   const separator = decoded.indexOf(":");
-  if (team && separator < 0) return "";
+  if ((team || windowCheck) && separator < 0) return "";
   const username = decoded.slice(0, separator);
   const incomingPassword = decoded.slice(separator + 1);
   const expectedUser = Deno.env.get("PANEL_USERNAME") || "";
@@ -1077,7 +1086,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (pathname === "/api/stages" && ["GET", "POST"].includes(method)) return true;
   if (pathname === "/api/stages/chats" && method === "GET") return true;
   if (method === "GET" && pathname === "/api/conversations/search") return true;
-  if (method === "GET" && /^\/api\/conversations\/[^/]+\/messages$/.test(pathname)) return true;
+  if (method === "GET" && /^\/api\/conversations\/[^/]+\/(messages|window)$/.test(pathname)) return true;
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
   if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
@@ -2401,6 +2410,81 @@ async function reactToMessage(body: any) {
   }
 }
 
+const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+const WHATSAPP_WINDOW_ERROR = "WhatsApp cerró el plazo de 24 horas para responder. Espera un mensaje nuevo del cliente o usa una plantilla aprobada.";
+
+function whatsappWindowState(inbound = 0, rejected = 0, now = Date.now()) {
+  const expiry = inbound + WHATSAPP_WINDOW_MS;
+  return {
+    lastInboundAt: inbound ? new Date(inbound).toISOString() : null,
+    expiresAt: inbound ? new Date(expiry).toISOString() : null,
+    open: rejected > inbound ? false : inbound ? now < expiry : null,
+    serverTime: new Date(now).toISOString(),
+  };
+}
+
+async function whatsappWindowHistory(conversationId: string, recipient: string) {
+  // Use the conversation/time index. Only incoming messages or an explicit
+  // 131047 can affect the window. Never infer it from previews or unread counts.
+  const pageSize = 8;
+  const params = new URLSearchParams({
+    select: "data",
+    "data->>conversationId": "eq." + conversationId,
+    or: "(data->>direction.eq.inbound,data->>direction.eq.in,and(data->>status.eq.failed,data->deliveryError->>code.eq.131047))",
+    order: "data->>at.desc,id.desc",
+    limit: String(pageSize),
+  });
+  let rejected = 0;
+  try {
+    const signal = AbortSignal.timeout(2500);
+    for (let offset = 0; ; offset += pageSize) {
+      if (offset) params.set("offset",String(offset));
+      const response = await supabaseFetch("/rest/v1/bormex_messages?" + params, { signal });
+      if (!response.ok) throw new Error();
+      const rows = await response.json();
+      for (const { data: m } of rows) {
+        if (!m || m.conversationId !== conversationId || (m.channel && m.channel !== "whatsapp")) continue;
+        const inbound = ["inbound","in"].includes(m.direction);
+        const phone = inbound ? m.from : m.to;
+        if (phone && normalizeWhatsAppEventPhone(phone) !== recipient) continue;
+        if (m.windowEligible === false || m.reaction || ["reaction","system","status"].includes(m.type) ||
+            /^\[(reaction|system|status)\]$/i.test(m.text) || /^Reaccionó\s+\p{Extended_Pictographic}/u.test(m.text)) continue;
+        // Compare message times, not the arrival of a delayed failure receipt.
+        const at = Date.parse(m.at || (!inbound && m.failedAt) || "");
+        if (!Number.isFinite(at) || at <= 0 || at > Date.now()+60000) continue;
+        if (inbound) {
+          if (m.status === "failed" || m.is_echo || m.echo || m.fromMe || m.from_me ||
+              /echo|system|status|smb_app_state_sync/i.test(m.sourceField || "")) continue;
+          return { inbound:at, rejected };
+        }
+        if (["outbound","out"].includes(m.direction) && m.status === "failed" && Number(m.deliveryError?.code) === 131047) {
+          rejected = Math.max(rejected,at);
+        }
+      }
+      if (rows.length < pageSize) return { inbound:0, rejected };
+    }
+  } catch {
+    // Incomplete history is not proof that the customer service window closed.
+    return { inbound:0, rejected:0 };
+  }
+}
+
+async function readWhatsAppWindow(id: string) {
+  if (!validActionId(id)) throw new HttpError(400,"Selecciona una conversación válida.");
+  // The canonical ID already carries the normalized recipient, so the common
+  // case needs only one network round trip. Always verify the stored chat.
+  const number = /^whatsapp_(\d{7,15})$/.exec(id)?.[1];
+  const candidate = number && normalizeWhatsAppEventPhone(number);
+  const history = candidate ? whatsappWindowHistory(id,candidate) : null;
+  const chat = await readItemById("conversations",id);
+  if (!chat || chat.id !== id) throw new HttpError(404,"No se encontró la conversación.");
+  const phone = normalizeWhatsAppEventPhone(chat.phone || chat.contactId);
+  if (chat.channel !== "whatsapp" || !/^\d{7,15}$/.test(phone)) throw new HttpError(400,"Selecciona una conversación de WhatsApp.");
+  const { inbound,rejected } = await (history && candidate === phone ? history : whatsappWindowHistory(id,phone));
+  const response = json(whatsappWindowState(inbound,rejected));
+  response.headers.set("cache-control","private, no-store");
+  return response;
+}
 
 async function sendCrmMessage(body: any) {
   const channel = String(body.channel || "").trim();
@@ -2412,6 +2496,9 @@ async function sendCrmMessage(body: any) {
   if (shareLink && (!media.storagePath || channel !== "whatsapp" || media.id || media.url || body.voice)) {
     throw new HttpError(400, "Selecciona el documento que quieres compartir.");
   }
+  // Overlap the indexed lookup with file validation and quote resolution.
+  const windowHistory = channel === "whatsapp" && to && validActionId(conversationId) && (media.storagePath || body.replyToId)
+    ? whatsappWindowHistory(conversationId,to) : null;
   if (media.storagePath) {
     const stored = await readCrmUpload(media.storagePath);
     if (shareLink !== Boolean(stored.shareLink) || stored.purpose === "ads_faq") {
@@ -2464,6 +2551,8 @@ async function sendCrmMessage(body: any) {
   }
   let providerMessageId: string = crypto.randomUUID();
   if (channel === "whatsapp") {
+    const { inbound,rejected } = await (windowHistory || whatsappWindowHistory(conversationId,to));
+    if (whatsappWindowState(inbound,rejected).open === false) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
     await pauseAdsFaq(conversationId);
     providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId);
   }
@@ -2584,6 +2673,7 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
       subcode: Number(payload.error?.error_subcode) || null,
       type: String(payload.error?.type || ""), traceId: String(payload.error?.fbtrace_id || ""),
     }));
+    if (Number(payload.error?.code) === 131047) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
     const denied = [10, 200].includes(Number(payload.error?.code)) || (Number(payload.error?.code) === 100 && Number(payload.error?.error_subcode) === 33) || /necessary permissions/i.test(String(payload.error?.message || ""));
     throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }), response.status >= 500 || response.status === 408);
   }
@@ -2990,6 +3080,7 @@ async function readWhatsAppFile(mediaId: string, req: Request, filename: string,
 }
 
 function formatWhatsAppSendError(payload: any, context: { to?: string; media?: { type?: string; filename?: string; mimeType?: string } } = {}) {
+  if (Number(payload?.error?.code) === 131047) return WHATSAPP_WINDOW_ERROR;
   const message = String(payload?.error?.message || "");
   if (Number(payload?.error?.code) === 100 && Number(payload?.error?.error_subcode) === 33) return "(#100/33) Meta no permite acceder al número de WhatsApp emisor con la credencial seleccionada. Hay que revisar su acceso a la cuenta de Bormex.";
   if (/appsecret_proof/i.test(message)) return "WhatsApp necesita completar su conexión segura para enviar mensajes y archivos. La recepción sigue disponible.";
@@ -3793,6 +3884,8 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           at,
           status: isEcho ? "sent" : "received",
           sourceField: field,
+          ...(!isEcho && (["system","status"].includes(message.type) || !(Number(message.timestamp)>0))
+            ? {windowEligible:false} : {}),
           attachments: extractMessageAttachments(message),
           ...attribution,
         });

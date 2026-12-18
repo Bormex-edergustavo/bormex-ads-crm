@@ -221,6 +221,7 @@ async function api(path, options = {}) {
     const error = new Error(payload.error || "No se pudo conectar");
     error.status = response.status;
     error.uncertain = payload.uncertain;
+    error.code = payload.code;
     throw error;
   }
   hideAuthGate();
@@ -2731,6 +2732,7 @@ function renderCrm({ listOnly = false } = {}) {
   const messages = [...(state.messages || [])]
     .filter((message) => message.conversationId === activeConversationId)
     .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
+  chatComposer.observeWindow(messages);
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
   if (nameChanged || !header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
@@ -2803,6 +2805,7 @@ function renderCrm({ listOnly = false } = {}) {
         ${renderMessageAttachments(message.attachments, message)}
         ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
+        ${chatComposer.recoveryActions(message)}
         <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${escapeHtml(Number.isFinite(date.getTime()) ? messageTimeFormat.format(date) : "")}</time>${receipt}</div>
       </div>`;
     }).join("")
@@ -3775,6 +3778,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
 const chatComposer = createChatComposer({
+  apiBlob, normalizePhone, toast,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {

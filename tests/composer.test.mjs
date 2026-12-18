@@ -385,3 +385,71 @@ test("A plain text draft is only cleared when accepted", async () => {
   assert.equal(messages.length, 1);
   assert.equal(messages[0].text, "Hola");
 });
+
+function windowFixture(api) {
+  const node = () => ({dataset:{}, addEventListener() {}, removeAttribute(key) { delete this[key]; }});
+  const controls = new Map();
+  const notice = { ...node(), querySelector(selector) {
+    if (!controls.has(selector)) controls.set(selector,node());
+    return controls.get(selector);
+  }};
+  const document = { ...node(), querySelector:()=>notice, getElementById:node };
+  const create = runInNewContext(source + "\ncreateReplyWindow", {
+    document, AbortController, setTimeout, clearTimeout, navigator:{},
+  });
+  let chat;
+  const windowGuard = create({
+    api, getActiveConversation:()=>chat, normalizePhone:phone=>phone, refreshButtons:()=>{},
+  });
+  return {notice, windowGuard, select(id,channel="whatsapp") {
+    chat = {id,channel,phone:"520000000000"};
+    windowGuard.select(chat);
+  }};
+}
+
+test("A late 24-hour check cannot disable a different chat or expose an old phone number",async()=>{
+  let release;
+  const first = new Promise(resolve=>{ release=resolve; });
+  const {notice,windowGuard,select} = windowFixture(path => path.includes("/first/") ? first : Promise.resolve({open:null}));
+  select("first");
+  const previous = windowGuard.pending;
+  select("second");
+  await windowGuard.pending;
+  release({open:false});
+  await previous;
+  assert.equal(windowGuard.closed,false);
+  assert.equal(notice.hidden,true);
+  windowGuard.reject("first");
+  assert.equal(windowGuard.closed,false);
+  select("social","instagram");
+  assert.equal(notice.querySelector("[data-wa-native]").href,undefined);
+});
+
+test("A failed photo stays recoverable but a new reply never sends it automatically",async()=>{
+  let open=false;
+  const paths=[];
+  const {notice,windowGuard,select} = windowFixture(async path => {
+    paths.push(path);
+    return {open};
+  });
+  select("one");
+  const photo={id:"failed",channel:"whatsapp",direction:"outbound",status:"failed",
+    deliveryError:{code:"131047"},attachments:[{type:"image",storagePath:"private-path"}]};
+  windowGuard.observe([photo]);
+  await windowGuard.pending;
+  assert.equal(windowGuard.closed,true);
+  assert.equal(notice.hidden,false);
+  const actions=windowGuard.actions(photo);
+  assert.match(actions,/data-wa-restore/);
+  assert.match(actions,/data-wa-save/);
+  assert(!actions.includes("private-path"));
+  assert.equal(windowGuard.actions({...photo,status:"sent"}),"");
+  assert.equal(windowGuard.actions({...photo,channel:"instagram"}),"");
+  open=true;
+  windowGuard.observe([photo,{id:"new",direction:"inbound"}]);
+  await windowGuard.pending;
+  assert.equal(notice.hidden,true);
+  assert.equal(windowGuard.closed,false);
+  assert.deepEqual(paths,["/api/conversations/one/window","/api/conversations/one/window"]);
+  select(null,"");
+});
