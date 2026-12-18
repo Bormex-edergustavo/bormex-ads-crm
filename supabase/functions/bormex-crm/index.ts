@@ -510,6 +510,22 @@ Deno.serve(async (req) => {
       return json(configPayload(accessRole));
     }
 
+    if (pathname === "/api/inbox/changes" && req.method === "POST") {
+      // Read-only with a stable URL so browsers can reuse the CORS preflight.
+      const body = await readJson(req);
+      const since = normalizeSyncCursor(body.since);
+      const chat = body.conversationId ?? "";
+      if (!since || (chat !== "" && !validActionId(chat))) throw new HttpError(400, "Consulta de bandeja inválida.");
+      const changes = await inboxRpc("bormex_inbox_changes", { p_since: since, p_chat: chat });
+      if (changes.conversationId !== chat || !Array.isArray(changes.messages) ||
+          changes.messages.some((m: any) => m.conversationId !== chat)) throw new HttpError(502, "No se pudo actualizar este chat.");
+      await hydrateQuotes(changes.messages, chat);
+      for (const row of changes.messages) {
+        if (Object.hasOwn(changes.reactionsByMessage || {}, row.id)) Object.assign(row, changes.reactionsByMessage[row.id]);
+      }
+      return json(await withMediaTickets(changes));
+    }
+
     if (pathname === "/api/state" && req.method === "GET") {
       const compact = url.searchParams.get("compact") === "1";
       const since = compact ? normalizeSyncCursor(url.searchParams.get("since")) : "";
@@ -652,18 +668,20 @@ Deno.serve(async (req) => {
       const message = await sendCrmMessage(body);
       // Once the provider accepts the message, never tell the sender to resend
       // because of a later write/read error in the CRM. Keep the provider ID.
-      const writes = await Promise.allSettled([
-        upsertItems("conversations", [message.conversation]),
-        upsertItems("messages", [message.record]),
-      ]);
-      if (writes.some(result => result.status === "rejected")) {
-        console.error("crm_accepted_history_incomplete", writes.map(result => result.status));
+      try {
+        const saved = await inboxRpc("bormex_commit_sent_message", {
+          p_chat: message.conversation, p_message: message.record,
+        });
+        if (saved?.record?.id !== message.record.id || saved?.conversation?.id !== message.conversation.id) {
+          throw new Error("Incomplete commit");
+        }
+        message.record = saved.record;
+        message.conversation = saved.conversation;
+      } catch {
+        console.error("crm_accepted_history_incomplete");
         return json({ ...messageDeltaState(message, accessRole),
           historyError: "El canal aceptó el mensaje, pero no se guardó todo el historial. No lo reenvíes." });
       }
-      try {
-        message.record = await readItemById("messages", String(message.record.id)) || message.record;
-      } catch { console.error("crm_accepted_status_refresh_failed"); }
       const delta = messageDeltaState(message, accessRole);
       if (message.replyTo && message.record.replyToId === message.replyTo.id) {
         Object.assign(delta.messages[0], { replyTo: message.replyTo });
@@ -857,10 +875,13 @@ Deno.serve(async (req) => {
       const whatsappSignatureVerified = await verifyWhatsAppReceiptSignature(req, rawBody);
       const payload = extractWhatsAppEvents(body, whatsappSignatureVerified);
       const receipts = whatsappSignatureVerified ? extractWhatsAppReceipts(body) : [];
-      await upsertItems("leads", payload.leads);
-      await upsertItems("conversations", payload.conversations);
-      await upsertItems("messages", payload.messages);
-      await storeWhatsAppMessages(receipts, true);
+      // The inbox should not have to wait for lead attribution or a preview update.
+      await Promise.all([
+        upsertItems("messages", payload.messages),
+        upsertItems("conversations", payload.conversations),
+        upsertItems("leads", payload.leads),
+        storeWhatsAppMessages(receipts, true),
+      ]);
       await storeReactionEvents(payload.reactionEvents, receipts);
       let adsFaq: any = { skipped: "not_processed" };
       const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified).catch(() => {
@@ -891,9 +912,11 @@ Deno.serve(async (req) => {
           }
         }
       }
-      await enrichMetaConversationProfiles(payload.conversations);
-      await upsertItems("conversations", payload.conversations);
-      await upsertItems("messages", payload.messages);
+      await Promise.all([
+        upsertItems("messages", payload.messages),
+        enrichMetaConversationProfiles(payload.conversations)
+          .then(() => upsertItems("conversations", payload.conversations)),
+      ]);
       await rememberWebhookEvent("meta", body, { leads: [], ...payload });
       await setSetting("lastWebhookAt", new Date().toISOString());
       return json({ ok: true, messages: payload.messages.length });
@@ -1029,7 +1052,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
   if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
-  if (method === "POST" && ["/api/messages", "/api/messages/reaction"].includes(pathname)) return true;
+  if (method === "POST" && ["/api/messages", "/api/messages/reaction", "/api/inbox/changes"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/media/whatsapp") return true;
   if (method === "POST" && ["/api/media/upload", "/api/media/upload/session", "/api/media/upload/part", "/api/media/upload/finish", "/api/media/upload/cancel"].includes(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/message/")) return true;
@@ -1101,6 +1124,14 @@ async function readDb() {
     lastAdsRange: settings.lastAdsRange || null,
     lastWebhookAt: settings.lastWebhookAt || null,
   };
+}
+
+async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message", body: Record<string, unknown>) {
+  const response = await supabaseFetch("/rest/v1/rpc/" + name, {
+    method: "POST", body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudo actualizar la bandeja.");
+  return await response.json();
 }
 
 async function readCompactDb(role: string, since = "") {
@@ -5214,6 +5245,7 @@ function text(payload: string, status = 200, headers: HeadersInit = {}) {
 }
 
 function cors(response: Response) {
+  if (response.status === 204) response.headers.set("access-control-max-age", "600");
   response.headers.set("access-control-allow-origin", "*");
   response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret");
   response.headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");

@@ -1,4 +1,4 @@
-// Each click owns a fixed recipient and an ordered list. Never retry /messages in
+// Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
 async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   const { id, channel, phone, contactId, name, customName } = draft.conversation;
@@ -75,6 +75,46 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   }
 }
 
+function bindReplyKeyboard(input, submit, canEdit) {
+  let composing = false, enter = "";
+  function send() {
+    if (!canEdit() || submit.disabled || submit.hidden) return;
+    if (input.form.requestSubmit) input.form.requestSubmit(submit);
+    else submit.click();
+  }
+  submit.setAttribute("aria-keyshortcuts", "Enter");
+  input.setAttribute("enterkeyhint", "send");
+  input.title = "Enter para enviar · Shift + Enter para un salto de línea";
+  input.addEventListener("compositionstart", () => { composing = true; });
+  input.addEventListener("compositionend", () => { composing = false; });
+  input.addEventListener("blur", () => { composing = false; enter = ""; });
+  input.addEventListener("input", () => { enter = ""; });
+  input.addEventListener("keyup", event => {
+    if (event.key === "Enter") enter = "";
+  });
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    // Safari can finish composition immediately before the committing Enter.
+    if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
+      enter = "native";
+      return;
+    }
+    event.preventDefault();
+    if (event.repeat || enter === "send") return;
+    enter = "send";
+    send();
+  });
+  // Some phone keyboards insert a line break without a corresponding keydown.
+  // Keep modified Enter native and never handle the same keystroke twice.
+  input.addEventListener("beforeinput", event => {
+    if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
+    if (!event.cancelable || event.defaultPrevented || event.isComposing || composing || enter === "native") return;
+    event.preventDefault();
+    if (!enter) send();
+  });
+}
+
 function createChatComposer({
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   getConversationDisplayName, previewMessage, onAccepted, onFinished,
@@ -98,10 +138,12 @@ function createChatComposer({
   recording.before(quote);
   const drafts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
-  let previewed = null, thumbnailKey = "";
+  let previewed = null, thumbnailKey = "", viewVersion = 0;
   const selected = draft => draft?.items[draft.index];
   const locked = draft => !draft || draft.sending || draft.disposed || draft.uncertain || capture;
   const canEdit = () => !locked(active) && active.conversation.id === getActiveConversation()?.id;
+
+  bindReplyKeyboard(input, submit, canEdit);
 
   function renderQuote() {
     const reply = active?.reply;
@@ -216,7 +258,7 @@ function createChatComposer({
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
     submit.disabled = disabled || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
-    const title = wa && !whatsappReady ? "WhatsApp sin conexión" :
+    const title = draft?.sending ? "Enviando…" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -431,6 +473,7 @@ function createChatComposer({
   }
 
   function leave() {
+    viewVersion++;
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
       capture.keep = true;
@@ -446,6 +489,7 @@ function createChatComposer({
     leave();
     for (const draft of drafts.values()) {
       draft.disposed = true;
+      clearTimeout(draft.feedbackTimer);
       draft.items.forEach(dispose);
     }
     drafts.clear();
@@ -728,27 +772,48 @@ function createChatComposer({
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!canEdit() || submit.disabled || submit.hidden) return;
-    const draft = active;
+    const draft = active, view = viewVersion;
+    const restoreFocus = [input, submit, document.body].includes(document.activeElement);
+    clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
-    let historyError = "";
+    let historyError = "", progressItem = null;
     try {
       await sendReplyBatch(draft, {
         upload: (item, onProgress, recipient) => uploadFile(draft, item, onProgress, recipient),
-        send: payload => api("/api/messages", { method: "POST", body: JSON.stringify(payload) }),
+        async send(payload) {
+          const timer = setTimeout(() => {
+            if (!draft.disposed && draft.sending) setFeedback(draft, "Esperando confirmación del canal…");
+          }, 4000);
+          try {
+            return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
+          } finally {
+            clearTimeout(timer);
+          }
+        },
         accepted(delta, item) {
           if (item) dispose(item);
           if (delta.historyError) historyError = "Un mensaje fue aceptado, pero no se guardó en el historial. No lo reenvíes.";
           onAccepted(delta);
         },
         progress(text) {
-          setFeedback(draft, text);
-          refresh(draft);
+          draft.notice = text;
+          draft.error = false;
+          if (draft !== active) return;
+          // Avoid measuring the text box and rebuilding previews before the POST
+          // or on every chunk. Only a new file or a consumed caption needs it.
+          const item = selected(draft);
+          if (item && (item !== progressItem || item.text !== input.value)) refresh(draft);
+          else {
+            showFeedback();
+            if (!item) updateButtons();
+          }
+          progressItem = item;
         },
       });
       const result = draft.accepted === 1 ? "Mensaje aceptado por el canal." : `${draft.accepted} mensajes aceptados por el canal.`;
       setFeedback(draft, historyError || result, !!historyError);
       if (!historyError) {
-        setTimeout(() => {
+        draft.feedbackTimer = setTimeout(() => {
           if (!draft.disposed && draft.notice === result) setFeedback(draft);
         }, 3500);
       }
@@ -762,6 +827,11 @@ function createChatComposer({
     } finally {
       if (!draft.disposed) {
         refresh(draft);
+        if (restoreFocus && view === viewVersion && active === draft && canEdit() &&
+            (document.activeElement === submit || document.activeElement === document.body) &&
+            document.hasFocus() && input.getClientRects().length) {
+          input.focus({ preventScroll: true });
+        }
         if (draft.accepted || draft.uncertain) onFinished();
       }
     }

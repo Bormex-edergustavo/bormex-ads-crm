@@ -83,6 +83,22 @@ function harness(overrides={}) {
       }
       return response(result);
     }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_inbox_changes'){
+      const {p_chat}=JSON.parse(options.body);
+      return response({partial:true,serverTime:new Date().toISOString(),conversationId:p_chat,
+        conversations:[...tables.bormex_conversations.values()],reactionsByMessage:{},
+        messages:[...tables.bormex_messages.values()].filter(m=>m.conversationId===p_chat)});
+    }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_commit_sent_message'){
+      if(env.TEST_ARCHIVE_ERROR)return response({},503);
+      const {p_message:record,p_chat:preview}=JSON.parse(options.body);
+      const conversation={...tables.bormex_conversations.get(preview.id),...preview};
+      delete conversation.unreadReset;
+      if(env.TEST_EARLY_RECEIPT)record.status='delivered';
+      tables.bormex_messages.set(record.id,record);
+      tables.bormex_conversations.set(preview.id,conversation);
+      return response({record,conversation});
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_store_whatsapp_messages'){
       const payload=JSON.parse(options.body);assert(Array.isArray(payload.p_messages));
       // SQL merge/race behavior is covered separately against Postgres.
@@ -846,13 +862,42 @@ await test("Sending an unlisted document by link requires two explicit choices a
   assert.equal(result.messages[0].attachments[0].shareLink,true);
 });
 await test("An archive error after Meta acceptance preserves the receipt and prevents a retry",async()=>{
-  const h=harness();
-  const original=h.c.upsertItems;
-  h.c.upsertItems=async (collection,...args)=>{if(collection==="messages")throw Error("test write failure");return original(collection,...args);};
+  const h=harness({TEST_ARCHIVE_ERROR:true});
   const r=await h.request("/api/messages","POST",{channel:"whatsapp",conversationId:"whatsapp_contact",to:"521234567890",text:"comprobar"});
   assert.equal(r.status,200);
   const result=await r.json();assert(result.messages[0].id);assert.match(result.historyError,/No lo reenvíes/);
   assert.equal(h.calls.filter(c=>c.url.endsWith("/messages")).length,1);
+});
+
+await test('Live inbox reads only the active thread, hydrates quotes and signs media without loading the rest of the CRM',async()=>{
+  const h=harness();
+  const path='/api/inbox/changes', chat='whatsapp_contact', body={conversationId:chat,since:new Date().toISOString()};
+  const original={conversationId:chat,id:'wamid.1',channel:'whatsapp',direction:'inbound',text:'pedido'};
+  h.tables.bormex_messages.set(original.id, original);
+  h.tables.bormex_messages.set('wamid.2',{...original,id:'wamid.2',replyToId:original.id,attachments:[{type:'image',id:'123'}]});
+  h.tables.bormex_messages.set('wamid.3',{...original,id:'wamid.3',conversationId:'another'});
+  assert.equal((await h.request(path,'POST',body,false)).status,401);
+  assert.equal((await h.request(path,'POST',{...body,since:'x'})).status,400);
+  assert.equal((await h.request(path,'POST',{...body,conversationId:{}})).status,400);
+  assert(h.c.isPathAllowed(path,'POST','sales'));
+  assert(!h.c.isPathAllowed(path,'POST','guest'));
+  assert.equal(h.calls.length,0);
+  const data=await (await h.request(path,'POST',body)).json();
+  assert.equal(data.messages.length,2);
+  assert.equal(data.messages[1].replyTo.text,'pedido');
+  assert(data.messages[1].attachments[0].ticket);
+  assert.equal(h.calls.length,1);
+  assert(h.calls[0].url.endsWith('/rpc/bormex_inbox_changes'));
+  assert.equal((await h.request(path,'OPTIONS',null,false)).headers.get('access-control-max-age'),'600');
+});
+await test('One durable commit after acceptance returns early delivery without rereading the thread',async()=>{
+  const h=harness({TEST_EARLY_RECEIPT:true});
+  const response=await h.request('/api/messages','POST',{channel:'whatsapp',conversationId:'whatsapp_contact',to:'521234567890',text:'dos'});
+  const delta=await response.json();
+  assert.equal(delta.messages[0].status,'delivered');
+  assert.equal(delta.conversations[0].tags[0],'keep');
+  const urls=h.calls.map(c=>new URL(c.url).pathname.split('/').at(-1));
+  assert.deepEqual(urls,['bormex_pause_ads_faq','messages','bormex_commit_sent_message']);
 });
 
 const reactionPath = '/api/messages/reaction';

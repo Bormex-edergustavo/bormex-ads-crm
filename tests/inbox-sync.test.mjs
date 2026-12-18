@@ -1,0 +1,305 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+const stamp = seconds => new Date(Date.UTC(2026, 11, 18, 12, 0, seconds)).toISOString();
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+// Run the actual classic-script functions without booting the panel or contacting its API.
+function load(names, context = {}) {
+  const functions = names.map(name => {
+    const match = source.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^\\}`, "m"));
+    assert.ok(match, `Missing app.js function ${name}`);
+    return match[0];
+  });
+  runInNewContext(functions.join("\n"), context);
+  return context;
+}
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+// An outstanding fetch must not block the clock. Resolve requests in any order,
+// including after an abort, to exercise stale responses queued by the browser.
+function clock() {
+  let now = Date.parse(stamp(0)), sequence = 0;
+  const tasks = new Map();
+  const timers = {
+    setTimeout(callback, delay = 0) {
+      tasks.set(++sequence, { at: now + delay, callback });
+      return sequence;
+    },
+    clearTimeout(id) { tasks.delete(id); },
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    },
+  };
+  async function advance(ms = 0) {
+    const end = now + ms;
+    await settle();
+    for (let i = 0; i < 100; i++) {
+      const next = [...tasks].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) { now = end; return; }
+      const [id, { at, callback }] = next;
+      tasks.delete(id);
+      now = at;
+      callback();
+      await settle();
+    }
+    assert.fail("Polling loop did not yield");
+  }
+  return { advance, timers };
+}
+
+const message = (id, conversationId = "a") => ({
+  id, conversationId, channel: "whatsapp", direction: "inbound", text: "Hola", at: stamp(0),
+});
+const conversation = { id: "a", lastAt: stamp(0), lastMessage: "Hola" };
+
+async function inbox(t) {
+  const { timers, advance } = clock();
+  const { createInboxSync } = load(["createInboxSync"], { ...timers, window: timers, AbortController });
+  const h = { chat: "a", visible: true, calls: [], applied: [], recoveries: 0, advance };
+  h.sync = createInboxSync({
+    active: () => h.chat,
+    visible: () => h.visible,
+    fetchChanges({ since, conversationId }, signal) {
+      const fetch = deferred();
+      h.calls.push({
+        since, conversationId, signal, reject: fetch.reject,
+        finish(seconds, { messages = [], conversations = [], version = seconds, ...extra } = {}) {
+          const versions = rows => Object.fromEntries(rows.map(row => [row.id, stamp(version)]));
+          fetch.resolve({
+            serverTime: stamp(seconds), conversationId, messages, conversations, reactionsByMessage: {},
+            versions: { messages: versions(messages), conversations: versions(conversations) }, ...extra,
+          });
+        },
+      });
+      return fetch.promise;
+    },
+    apply: delta => { h.applied.push(delta); },
+    recover: () => { h.recoveries++; },
+  });
+  t.after(() => h.sync.reset());
+  h.sync.start(stamp(0));
+  await advance();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].conversationId, "a");
+  return h;
+}
+
+test("The preview can arrive before the message without losing that message on the next poll", async t => {
+  const h = await inbox(t);
+  h.calls[0].finish(1, { conversations: [conversation] });
+  await h.advance(1999);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.applied[0].conversations[0].lastMessage, "Hola");
+  await h.advance(1);
+  assert.equal(h.calls[1].since, stamp(1));
+  h.calls[1].finish(3, { messages: [message("one")] });
+  await h.advance();
+  assert.equal(h.applied.at(-1).messages[0].id, "one");
+});
+
+test("Repeated starts and wake-ups during a fetch queue at most one immediate refresh", async t => {
+  const h = await inbox(t);
+  h.sync.start(stamp(20));
+  h.sync.wake();
+  h.sync.wake();
+  await h.advance(100);
+  assert.equal(h.calls.length, 1);
+  h.calls[0].finish(1);
+  await h.advance(100);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1].since, stamp(1));
+  h.calls[1].finish(2);
+  await h.advance(100);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.applied.length, 0);
+});
+
+test("An overlapping delta does not redraw duplicate versions but a newer receipt still applies", async t => {
+  const h = await inbox(t);
+  const sent = { ...message("one"), direction: "outbound", status: "sent" };
+  const rows = { messages: [sent], conversations: [conversation], version: 1 };
+  h.calls[0].finish(1, rows);
+  await h.advance(2000);
+  h.calls[1].finish(3, rows);
+  await h.advance(2000);
+  assert.equal(h.applied.length, 1);
+  h.calls[2].finish(5, { messages: [{ ...sent, status: "read" }] });
+  await h.advance();
+  assert.equal(h.applied.length, 2);
+  assert.equal(h.applied[1].messages[0].status, "read");
+});
+
+test("Switching chats during a fetch retries from the same cursor and discards the stale result", async t => {
+  const h = await inbox(t);
+  h.chat = "b";
+  h.sync.wake();
+  h.calls[0].finish(1, { messages: [message("old")] });
+  await h.advance(100);
+  assert.equal(h.applied.length, 0);
+  assert.equal(h.calls[1].conversationId, "b");
+  assert.equal(h.calls[1].since, h.calls[0].since);
+  h.calls[1].finish(2, { messages: [message("new", "b")] });
+  await h.advance();
+  assert.equal(h.applied[0].messages[0].id, "new");
+});
+
+test("Only the active chat's messages appear and a reaction can change without a new message", async t => {
+  const h = await inbox(t);
+  const reactionsByMessage = { one: { reactionVersion: 1, reactions: { inbound: "👍" } } };
+  h.calls[0].finish(1, { messages: [message("one"), message("two", "b")], reactionsByMessage });
+  await h.advance(2000);
+  assert.deepEqual(Array.from(h.applied[0].messages, row => row.id), ["one"]);
+  assert.equal(h.applied[0].reactionsByMessage.one.reactions.inbound, "👍");
+  h.calls[1].finish(3, { reactionsByMessage });
+  await h.advance(2000);
+  assert.equal(h.applied.length, 1);
+  h.calls[2].finish(5, { reactionsByMessage: { one: { reactionVersion: 2, reactions: {} } } });
+  await h.advance();
+  assert.equal(h.applied[1].messages.length, 0);
+  assert.equal(h.applied[1].reactionsByMessage.one.reactionVersion, 2);
+});
+
+test("Returning to the inbox fetches immediately from the last visible cursor", async t => {
+  const h = await inbox(t);
+  h.calls[0].finish(1);
+  await h.advance();
+  h.visible = false;
+  await h.advance(8000);
+  assert.equal(h.calls.length, 1);
+  h.visible = true;
+  h.sync.wake();
+  await h.advance(100);
+  assert.equal(h.calls[1].since, stamp(1));
+  h.calls[1].finish(9, { messages: [message("while-away")] });
+  await h.advance();
+  assert.equal(h.applied[0].messages[0].id, "while-away");
+});
+
+test("A response received after leaving the CRM is still fetched when returning", async t => {
+  const h = await inbox(t);
+  h.visible = false;
+  h.calls[0].finish(1, { messages: [message("delayed")] });
+  await h.advance(3000);
+  assert.equal(h.applied.length, 0);
+  assert.equal(h.calls.length, 1);
+  h.visible = true;
+  h.sync.wake();
+  await h.advance();
+  assert.equal(h.calls[1].since, h.calls[0].since);
+  h.calls[1].finish(4, { messages: [message("delayed")], version: 1 });
+  await h.advance();
+  assert.equal(h.applied[0].messages[0].id, "delayed");
+});
+
+test("A failed request retries from the last successful cursor", async t => {
+  const h = await inbox(t);
+  h.calls[0].finish(1);
+  await h.advance(2000);
+  h.calls[1].reject(new Error("offline"));
+  await h.advance(10000);
+  assert.equal(h.recoveries, 1);
+  assert.equal(h.calls[2].since, stamp(1));
+  h.calls[2].finish(13, { messages: [message("recovered")] });
+  await h.advance();
+  assert.equal(h.applied.at(-1).messages[0].id, "recovered");
+});
+
+test("An invalid cursor or mismatched response cannot consume the next delta", async t => {
+  const h = await inbox(t);
+  h.calls[0].finish(1, { serverTime: "invalid", messages: [message("bad-time")] });
+  await h.advance(2000);
+  h.calls[1].finish(3, { conversationId: "b", messages: [message("bad-chat")] });
+  await h.advance(4000);
+  assert.equal(h.applied.length, 0);
+  assert.equal(h.calls[2].since, h.calls[0].since);
+  h.calls[2].finish(7, { messages: [message("valid")] });
+  await h.advance();
+  assert.equal(h.applied[0].messages[0].id, "valid");
+});
+
+test("An overflow triggers inbox recovery", async t => {
+  const h = await inbox(t);
+  h.calls[0].finish(1, { overflow: true });
+  await h.advance();
+  assert.equal(h.recoveries, 1);
+});
+
+test("A session reset invalidates in-flight results, timers and the version cache", async t => {
+  const h = await inbox(t);
+  const rows = { messages: [message("same")], version: 1 };
+  h.calls[0].finish(1, rows);
+  await h.advance(2000);
+  h.sync.reset();
+  assert.equal(h.calls[1].signal.aborted, true);
+  h.sync.start(stamp(5));
+  await h.advance();
+  h.calls[1].finish(9, { messages: [message("wrong-session")] });
+  await h.advance();
+  assert.equal(h.calls[2].since, stamp(5));
+  assert.equal(h.applied.length, 1);
+  h.calls[2].finish(6, rows);
+  await h.advance();
+  assert.equal(h.applied.length, 2);
+  assert.equal(h.applied[1].messages[0].id, "same");
+  h.sync.reset();
+  await h.advance(10000);
+  assert.equal(h.calls.length, 3);
+});
+
+const mergeNames = ["mergeRemoteRows", "mergeRemoteRow", "newestRecordTime"];
+
+test("A slow history response cannot downgrade a read receipt to sent", () => {
+  const { mergeRemoteRow } = load(mergeNames);
+  const sent = { ...message("one"), direction: "outbound", status: "sent", sentAt: stamp(1) };
+  const read = { ...sent, status: "read", readAt: stamp(5) };
+  const merged = mergeRemoteRow(read, sent, ["at"]);
+  assert.equal(merged.status, "read");
+  assert.equal(merged.readAt, stamp(5));
+  assert.equal(mergeRemoteRow(sent, read, ["at"]).status, "read");
+  const failed = { ...sent, status: "failed", deliveryError: { message: "Error" } };
+  assert.equal(mergeRemoteRow(read, failed, ["at"]).deliveryError, undefined);
+});
+
+test("A forced refresh while paging older messages is retried once and preserves pagination", async () => {
+  const { advance, timers } = clock();
+  const calls = [];
+  const h = load([...mergeNames, "getConversationMessageState", "loadConversationMessages", "pruneConversationMessageCache"], {
+    ...timers, window: timers, URLSearchParams, state: { messages: [] }, conversationMessageState: new Map(),
+    activeConversationId: "a", getActiveView: () => "crm", renderCrm() {},
+    api(path) {
+      const pending = deferred();
+      calls.push({ path, ...pending });
+      return pending.promise;
+    },
+  });
+  const meta = h.getConversationMessageState("a");
+  Object.assign(meta, { loaded: true, hasMore: true, nextBefore: stamp(-1) });
+  const loads = [
+    h.loadConversationMessages("a", { older: true }),
+    h.loadConversationMessages("a", { force: true, silent: true }),
+    h.loadConversationMessages("a", { force: true, silent: true }),
+  ];
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].path, /before=/);
+  calls[0].resolve({ messages: [{ ...message("old"), at: stamp(-2) }], hasMore: true, nextBefore: stamp(-2) });
+  await advance(100);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[1].path, /before=/);
+  calls[1].resolve({ messages: [message("new")], hasMore: true, nextBefore: stamp(0) });
+  await advance(100);
+  await Promise.all(loads);
+  assert.equal(calls.length, 2);
+  assert.equal(meta.loading, false);
+  assert.equal(meta.nextBefore, stamp(-2));
+  assert.deepEqual(Array.from(h.state.messages, row => row.id).sort(), ["new", "old"]);
+});

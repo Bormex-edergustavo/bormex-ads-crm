@@ -51,6 +51,7 @@ let serverAvailable = false;
 let activeConversationId = "";
 let remoteConfig = {};
 let remoteRequestVersion = 0;
+let remoteSession = 0;
 let syncInFlight = null;
 let syncQueued = false;
 let saleSaveInFlight = false;
@@ -159,6 +160,10 @@ function wait(ms) {
 }
 
 function resetRemoteSessionState({ clearData = false } = {}) {
+  remoteSession++;
+  remoteRequestVersion++;
+  inboxSync.reset();
+  leadIndex = null;
   paymentReviews.lock();
   window.crmStages?.reset();
   resetConversationAvatars();
@@ -182,6 +187,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
 }
 
 async function api(path, options = {}) {
+  const session = remoteSession;
   const headers = {
     "content-type": "application/json",
     ...(options.headers || {}),
@@ -198,6 +204,7 @@ async function api(path, options = {}) {
   const payload = contentType.includes("application/json")
     ? await response.json()
     : { error: await response.text() };
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   if (response.status === 401) {
     panelCode = "";
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -343,6 +350,116 @@ function hideAuthGate() {
   document.getElementById("appShell").inert = false;
 }
 
+// Runs independently of the slower state refresh. Only the visible inbox polls.
+// Each request has a fixed chat and session. A skipped result never moves the cursor.
+function createInboxSync({ fetchChanges, active, visible, apply, recover }) {
+  let cursor = "", timer, current, queued = false, failures = 0, lastSuccess = 0;
+  const seen = new Map();
+  function schedule(delay) {
+    clearTimeout(timer);
+    if (cursor && visible()) timer = setTimeout(poll, delay);
+  }
+  function wake() {
+    if (current) queued = true;
+    else schedule(0);
+  }
+  function reset() {
+    clearTimeout(timer);
+    cursor = "";
+    lastSuccess = failures = 0;
+    queued = false;
+    seen.clear();
+    current?.abort();
+    current = null;
+  }
+  async function poll() {
+    if (current || !cursor || !visible()) return;
+    const conversationId = active() || "";
+    const started = Date.now();
+    const request = new AbortController();
+    current = request;
+    const timeout = setTimeout(() => request.abort(), 8000);
+    try {
+      const result = await fetchChanges({ since: cursor, conversationId }, request.signal);
+      if (current !== request || !visible()) return;
+      if ((active() || "") !== conversationId) { queued = true; return; }
+      if (!Number.isFinite(Date.parse(result?.serverTime)) ||
+          (result.conversationId !== undefined && result.conversationId !== conversationId)) {
+        throw new Error("Respuesta de bandeja incompleta");
+      }
+      const versions = [];
+      const fresh = (type, id, stamp) => {
+        if (!stamp) return true;
+        const key = type + ":" + id;
+        if (seen.get(key) === stamp) return false;
+        versions.push([key, stamp]);
+        return true;
+      };
+      const conversations = (result.conversations || []).filter(row =>
+        fresh("chat", row.id, result.versions?.conversations?.[row.id]));
+      const messages = (result.messages || []).filter(row => row.conversationId === conversationId &&
+        fresh("message", row.id, result.versions?.messages?.[row.id]));
+      const reactionsByMessage = Object.fromEntries(Object.entries(result.reactionsByMessage || {})
+        .filter(([id, value]) => fresh("reaction", id, value.reactionVersion)));
+      if (conversations.length || messages.length || Object.keys(reactionsByMessage).length) {
+        apply({ partial: true, conversationId, conversations, messages, reactionsByMessage });
+      }
+      if (result.overflow) recover();
+      for (const [key, version] of versions) seen.set(key, version);
+      while (seen.size > 2500) seen.delete(seen.keys().next().value);
+      cursor = result.serverTime;
+      lastSuccess = Date.now();
+      failures = 0;
+    } catch {
+      if (current !== request) return;
+      failures++;
+      if (failures === 1 && visible()) recover();
+    } finally {
+      clearTimeout(timeout);
+      if (current === request) {
+        current = null;
+        const delay = failures ? Math.min(15000, 2000 * 2 ** (failures - 1)) : Math.max(300, 2000 - (Date.now() - started));
+        schedule(queued ? 0 : delay);
+        queued = false;
+      }
+    }
+  }
+  return {
+    start(since) {
+      if (cursor || !since) return;
+      cursor = since;
+      wake();
+    },
+    wake, reset,
+    healthy() { return Boolean(lastSuccess && !failures && Date.now() - lastSuccess < 10000); },
+  };
+}
+
+const inboxSync = createInboxSync({
+  active: () => activeConversationId,
+  visible: () => !document.hidden && getActiveView() === "crm" && accessRole !== "guest" && Boolean(panelCode),
+  fetchChanges: (body, signal) => api("/api/inbox/changes", {
+    method: "POST", body: JSON.stringify(body), signal,
+  }),
+  apply(delta) {
+    mergeRemoteState(delta);
+    for (const message of state.messages) {
+      if (message.conversationId !== delta.conversationId) continue;
+      const update = delta.reactionsByMessage[message.id];
+      if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
+    }
+    const listOnly = !delta.messages.length && !Object.keys(delta.reactionsByMessage).length &&
+      !delta.conversations.some(row => row.id === activeConversationId);
+    renderCrm({ listOnly });
+  },
+  recover() {
+    if (activeConversationId) loadConversationMessages(activeConversationId, { force:true, silent:true });
+    // The regular state refresh remains available even if the fast route is down.
+    if (!syncInFlight) scheduleFreshSync(0);
+  },
+});
+
+
 async function syncFromServer() {
   if (accessRole === "guest") return false;
   // The hosted panel requires a code. A same-origin local server can allow anonymous sync.
@@ -366,12 +483,13 @@ async function syncFromServer() {
     accessRole = config.role || accessRole;
     mergeRemoteState(remoteState);
     lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
+    inboxSync.start(lastCompactSyncAt);
     if (getActiveView() === "crm") window.crmStages?.refresh();
     renderConnectionStatus(config, remoteState, remoteCoexistenceSetup);
     saveState();
     const activeConversationChanged = Array.isArray(remoteState.conversations)
       && remoteState.conversations.some((conversation) => conversation.id === activeConversationId);
-    if (getActiveView() === "crm" && activeConversationId && activeConversationChanged) {
+    if (getActiveView() === "crm" && activeConversationId && activeConversationChanged && !inboxSync.healthy()) {
       loadConversationMessages(activeConversationId, { force: true, silent: true }).catch(() => {});
     }
     if (coexistenceRequest) {
@@ -390,7 +508,7 @@ async function syncFromServer() {
   try {
     changed = Boolean(await syncInFlight);
   } catch {
-    if (requestVersion !== remoteRequestVersion) return;
+    if (requestVersion !== remoteRequestVersion || inboxSync.healthy()) return;
     serverAvailable = false;
     remoteConfig = {};
     remoteCoexistenceSetup = null;
@@ -849,10 +967,19 @@ function getSaleAttribution(sale) {
   return findKnownAttributionForSale(sale);
 }
 
+// Keep the full attribution rules without scanning every lead for each visible chat.
+let leadIndex;
 function findLeadForPhone(phoneValue) {
-  const phone = normalizePhone(phoneValue);
-  return [...state.leads]
-    .filter((lead) => normalizePhone(lead.phone) === phone)
+  if (leadIndex?.source !== state.leads || leadIndex.size !== state.leads.length) {
+    const phones = new Map();
+    for (const lead of state.leads) {
+      const key = normalizePhone(lead.phone);
+      if (!phones.has(key)) phones.set(key, []);
+      phones.get(key).push(lead);
+    }
+    leadIndex = { source:state.leads, size:state.leads.length, phones };
+  }
+  return (leadIndex.phones.get(normalizePhone(phoneValue)) || [])
     .sort((a, b) => Number(Boolean(extractStoredAttribution(b, "lead")?.adId)) - Number(Boolean(extractStoredAttribution(a, "lead")?.adId)) || new Date(b.date) - new Date(a.date))[0];
 }
 
@@ -1939,7 +2066,11 @@ function setView(view) {
     settings: "Datos",
   }[view];
   if (view === "reviews") paymentReviews.open();
-  if (!guest && view === "crm" && serverAvailable) window.crmStages?.refresh();
+  if (!guest && view === "crm" && serverAvailable) {
+    window.crmStages?.refresh();
+    inboxSync.wake();
+    if (activeConversationId) loadConversationMessages(activeConversationId, { force:true, silent:true });
+  }
   renderActiveView(view);
 }
 
@@ -2449,9 +2580,14 @@ async function loadConversationMessages(conversationId, options = {}) {
   const meta = getConversationMessageState(conversationId);
   const older = Boolean(options.older);
   const force = Boolean(options.force);
-  if (meta.loading || (!older && meta.loaded && !force) || (older && (!meta.loaded || !meta.hasMore))) return;
+  if (meta.loading) {
+    if (force) meta.refreshPending = true;
+    return;
+  }
+  if ((!older && meta.loaded && !force) || (older && (!meta.loaded || !meta.hasMore))) return;
 
   meta.loading = true;
+  meta.refreshPending = false;
   meta.error = "";
   meta.lastAccess = Date.now();
   try {
@@ -2479,7 +2615,13 @@ async function loadConversationMessages(conversationId, options = {}) {
     console.error("No se pudo cargar el historial de la conversación", error);
   } finally {
     meta.loading = false;
-    if (activeConversationId === conversationId && getActiveView() === "crm") renderCrm();
+    if (conversationMessageState.get(conversationId) === meta && activeConversationId === conversationId && getActiveView() === "crm") {
+      renderCrm();
+      if (meta.refreshPending) {
+        meta.refreshPending = false;
+        await loadConversationMessages(conversationId, { force:true, silent:true });
+      }
+    }
   }
 }
 
@@ -2518,16 +2660,27 @@ function scheduleConversationSearch() {
   }, 350);
 }
 
+function redrawAfterDrag() {
+  requestAnimationFrame(() => {
+    if (accessRole !== "guest" && getActiveView() === "crm") renderCrm();
+  });
+}
+
 function openInboxConversation(id) {
-  const refresh = activeConversationId !== id && conversationMessageState.get(id)?.loaded;
+  const changed = activeConversationId !== id;
+  const refresh = changed && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
   renderCrm();
+  if (changed) inboxSync.wake();
   if (refresh) loadConversationMessages(id, { force:true, silent:true }).catch(() => {});
   focusReplyComposer();
 }
 
-function renderCrm() {
+const messageDayFormat = new Intl.DateTimeFormat("es-MX", { year:"numeric", month:"long", day:"numeric" });
+const messageTimeFormat = new Intl.DateTimeFormat("es-MX", { hour:"2-digit", minute:"2-digit" });
+
+function renderCrm({ listOnly = false } = {}) {
   document.querySelectorAll("[data-read-filter]").forEach(button => {
     const selected = button.dataset.readFilter === document.getElementById("crmUnreadFilter").value;
     button.classList.toggle("active", selected);
@@ -2546,7 +2699,9 @@ function renderCrm() {
   // Filtering changes the list, never the recipient of an open chat or its draft.
   if (!activeConversationId && conversations.length && (!window.crmStages || window.crmStages.autoSelect)) activeConversationId = conversations[0].id;
   const footer = window.crmStages?.render() || "";
-  if (!conversations.length) {
+  if (document.getElementById("stageBar")?.classList.contains("is-dragging")) {
+    document.addEventListener("dragend", redrawAfterDrag, { once:true });
+  } else if (!conversations.length) {
     const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
     list.innerHTML = footer || `<div class="empty">${empty}</div>`;
   } else {
@@ -2572,6 +2727,7 @@ function renderCrm() {
       .join("") + footer;
   }
 
+  if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
     messageActions.leave();
@@ -2682,7 +2838,7 @@ function renderCrm() {
   const threadHtml = historyControl + (messages.length
     ? messages.map(message => {
       const date = new Date(message.at || Date.now());
-      const day = date.toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric" });
+      const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
       const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
       previousDay = day;
       const outbound = message.direction === "outbound";
@@ -2693,7 +2849,7 @@ function renderCrm() {
         ${renderMessageAttachments(message.attachments, message)}
         ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
-        <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</time>${receipt}</div>
+        <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${escapeHtml(Number.isFinite(date.getTime()) ? messageTimeFormat.format(date) : "")}</time>${receipt}</div>
       </div>`;
     }).join("")
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
@@ -2743,7 +2899,11 @@ function updateReplyActions(conversation) {
 }
 
 function focusReplyComposer() {
+  const target = activeConversationId;
+  const focused = document.activeElement;
   requestAnimationFrame(() => {
+    if (activeConversationId !== target || getActiveView() !== "crm" ||
+        (document.activeElement !== focused && document.activeElement !== document.body)) return;
     const form = document.getElementById("replyForm");
     if (!form || form.classList.contains("disabled")) return;
     form.elements.text?.focus({ preventScroll: true });
@@ -3398,6 +3558,13 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   const incomingTime = newestRecordTime(incoming, dateFields);
   const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
   // An in-flight history refresh may finish after the user changes an emoji.
+  if (existing.direction === "outbound" && incoming.direction === "outbound") {
+    // A late POST response or old history page cannot undo a newer WhatsApp receipt.
+    const rank = { sent: 1, failed: 2, delivered: 3, read: 4 };
+    const best = rank[existing.status] > rank[incoming.status] ? existing : incoming;
+    if (best.status) merged.status = best.status;
+    if (["read","delivered"].includes(merged.status)) delete merged.deliveryError;
+  }
   if (existing.reactionVersion || incoming.reactionVersion) {
     const newest = (existing.reactionVersion || 0) > (incoming.reactionVersion || 0) ? existing : incoming;
     for (const field of ["reactionVersion", "reactions", "reactionError"]) merged[field] = newest[field];
@@ -3661,8 +3828,7 @@ const chatComposer = createChatComposer({
     if (getActiveView() === "crm") renderCrm();
   },
   onFinished() {
-    scheduleFreshSync(1200);
-    scheduleFreshSync(4500);
+    inboxSync.wake();
   },
 });
 document.getElementById("statusFilter").addEventListener("change", renderPerformance);
@@ -4006,8 +4172,12 @@ if (!panelCode && accessRole !== "guest") showAuthGate();
 syncFromServer().then((changed) => {
   if (changed) render();
 });
+document.addEventListener("visibilitychange", inboxSync.wake);
+window.addEventListener("online", inboxSync.wake);
+window.addEventListener("focus", inboxSync.wake);
+window.addEventListener("pageshow", inboxSync.wake);
 setInterval(() => {
-  syncFromServer().then((changed) => {
+  if (!document.hidden) syncFromServer().then((changed) => {
     if (changed) render();
   });
 }, 30000);

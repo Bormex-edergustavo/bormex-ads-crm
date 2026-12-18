@@ -5,6 +5,95 @@ import assert from "node:assert/strict";
 
 const source = await readFile(new URL("../composer.js", import.meta.url), "utf8");
 const sendReplyBatch = runInNewContext(source + "\nsendReplyBatch");
+const bindReplyKeyboard = runInNewContext(source + "\nbindReplyKeyboard");
+
+function keyboard(onSubmit = () => {}) {
+  const input = new EventTarget();
+  const submit = { disabled: false, hidden: false };
+  input.setAttribute = submit.setAttribute = function (key, value) { this[key] = value; };
+  const state = { input, submit, locked: false, submissions: [] };
+  input.form = {
+    requestSubmit(button) {
+      assert.equal(button, submit);
+      state.submissions.push(onSubmit());
+    },
+  };
+  bindReplyKeyboard(input, submit, () => !state.locked);
+  state.fire = (type, props = {}) => {
+    const event = new Event(type, { cancelable: props.cancelable !== false });
+    for (const [name, value] of Object.entries(props)) {
+      if (name === "defaultPrevented") event.preventDefault();
+      else if (name !== "cancelable") event[name] = value;
+    }
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  state.enter = (props = {}) => state.fire("keydown", { key: "Enter", ...props });
+  state.release = () => state.fire("keyup", { key: "Enter" });
+  state.line = (props = {}) => state.fire("beforeinput", { inputType: "insertLineBreak", ...props });
+  return state;
+}
+
+test("Enter submits once, including when the keyboard also reports beforeinput or repeats", () => {
+  const k = keyboard();
+  assert.equal(k.input.enterkeyhint, "send");
+  assert.equal(k.submit["aria-keyshortcuts"], "Enter");
+  assert(k.enter());
+  assert(k.line());
+  assert(k.enter({ repeat: true }));
+  assert(k.enter());
+  assert.equal(k.submissions.length, 1);
+  k.release();
+  assert(k.enter({ code: "NumpadEnter" }));
+  assert.equal(k.submissions.length, 2);
+});
+
+test("Shift + Enter keeps the native newline, including its follow-up beforeinput", () => {
+  const k = keyboard();
+  for (const key of ["shiftKey", "metaKey", "ctrlKey", "altKey"]) {
+    assert.equal(k.enter({ [key]: true }), false);
+    assert.equal(k.line(), false);
+    k.release();
+  }
+  assert.equal(k.fire("keydown", { key: "a" }), false);
+  assert.equal(k.line({ inputType: "insertFromPaste" }), false);
+  assert.equal(k.submissions.length, 0);
+});
+
+test("IME confirmation, keyCode 229 and already-handled keys never submit", () => {
+  const k = keyboard();
+  k.fire("compositionstart");
+  assert.equal(k.enter(), false);
+  assert.equal(k.line(), false);
+  k.fire("compositionend");
+  k.release();
+  for (const event of [{ keyCode: 229 }, { isComposing: true }, { defaultPrevented: true }]) {
+    k.enter(event);
+    assert.equal(k.line(), false);
+    k.release();
+  }
+  assert.equal(k.submissions.length, 0);
+  k.enter();
+  assert.equal(k.submissions.length, 1);
+});
+
+test("Virtual keyboards can submit without keydown but never through a locked or hidden button", () => {
+  const k = keyboard();
+  assert.equal(k.line({ cancelable: false }), false);
+  assert.equal(k.line({ isComposing: true }), false);
+  k.line({ defaultPrevented: true });
+  for (const [object, flag] of [[k.submit, "disabled"], [k.submit, "hidden"], [k, "locked"]]) {
+    object[flag] = true;
+    k.enter();
+    k.release();
+    k.line();
+    object[flag] = false;
+  }
+  assert.equal(k.submissions.length, 0);
+  assert(k.line());
+  assert(k.line({ inputType: "insertParagraph" }));
+  assert.equal(k.submissions.length, 2);
+});
 
 function fixture(types = ["image", "video", "document"]) {
   const uploads = [], messages = [], receipts = [];
@@ -36,6 +125,34 @@ function quote(draft, channel = "whatsapp") {
   };
   return draft.reply;
 }
+
+test("Keyboard and button share the same send lock and require text or a ready attachment", async () => {
+  const { draft, messages, submit } = fixture([]);
+  const original = quote(draft);
+  const k = keyboard(submit);
+  draft.text = "  \n ";
+  k.enter();
+  k.release();
+  assert.equal(messages.length, 0);
+  assert.equal(draft.reply, original);
+  draft.text = "Línea uno\nLínea dos";
+  k.enter();
+  k.release();
+  k.enter();
+  await Promise.all([...k.submissions, submit()]);
+  assert.deepEqual(messages.map(m => m.text), ["Línea uno\nLínea dos"]);
+  assert.equal(messages[0].replyToId, original.id);
+  k.release();
+  draft.items.push({ type: "image", text: "" });
+  k.enter();
+  k.release();
+  assert.equal(messages.length, 1);
+  draft.items[0].prepared = { name: "foto" };
+  k.line();
+  await Promise.all(k.submissions);
+  assert.equal(messages[1].mediaId, "foto");
+  assert.equal(messages.length, 2);
+});
 
 test("A text reply sends only the original ID and keeps its draft on explicit rejection", async () => {
   for (const channel of ["whatsapp", "messenger", "instagram"]) {
