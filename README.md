@@ -210,3 +210,36 @@ Despues de completar Coexistence, ejecuta `POST /api/meta/coexistence/sync` desd
 
 - Reemplazar el token temporal de Graph Explorer por un token permanente de System User en Meta Business Manager.
 - Activar Conversions API cuando ya haya volumen suficiente de ventas registradas.
+
+## Guías por conversación
+
+El camión del chat y **Guías de envío con Skydropx** en la ficha abren
+el mismo panel para WhatsApp, Messenger e Instagram. Los borradores son
+locales a la sesión. Las sugerencias de domicilio requieren selección del
+operador. Verificar el nombre del destinatario, teléfono, domicilio, contenido
+y medidas antes de confirmar. La referencia de pedido es opcional.
+
+En administración, vincular una sola vez la aplicación de producción de
+Skydropx desde Conexiones → API, con permiso Default. Solo usar el formulario
+del CRM autenticado. El servidor comprueba las credenciales y las conserva
+en Vault. Para rotarlas, actualizar la entrada bormex_crm_skydropx_production
+en Vault manteniendo las propiedades clientId y clientSecret de la misma
+cuenta. Alternativamente, los secretos de Edge SKYDROPX_CLIENT_ID y
+SKYDROPX_CLIENT_SECRET juntos tienen prioridad. Nunca incluir sus valores
+en el sitio estático, el historial, los registros ni los archivos de pruebas.
+
+- Administración puede cotizar y autorizar la compra. Ventas con contraseña
+  configurada puede cotizar y consultar guías. El acceso público y la clave
+  de reserva no otorgan acceso a los envíos.
+- Envío nacional mexicano a domicilio de un bulto, en MXN y sin seguro
+  adicional. La cotización se congela en el servidor. Cambiar los datos
+  requiere cotizar otra vez. La compra sólo acepta el ID de esa cotización
+  y del servicio, el importe exacto y la confirmación.
+- La reserva atómica antecede al único POST de compra. Si la respuesta es
+  incierta, comprobar en Mis envíos y en los movimientos de Skydropx antes
+  de intentar otra compra. Para una guía en proceso usar Actualizar. El
+  historial presenta las últimas 100 compras del chat. La descarga es
+  privada. No se envían mensajes ni se modifican ventas o estatus del chat.
+- Desplegar la migración bormex_shipping antes de bormex-crm con index.ts,
+  shipping.mjs y skydropx.mjs. Verificar con npm run check, npm test y
+  npm run build:static. Las pruebas de compra usan únicamente dobles locales.

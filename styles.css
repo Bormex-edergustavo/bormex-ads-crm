@@ -2503,3 +2503,21 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 #crmView .contact-name-form label { font-size: 13px; font-weight: 600; color: #008069; }
 #crmView .contact-name-form input:focus { border-color: #008069; box-shadow: 0 0 0 2px #0080691a; outline: none; }
 #crmView .contact-name-form button:disabled { opacity: .67; cursor: wait; }
+
+/* Keep the carrier action beside the ticket even when the contact panel is open. */
+#crmView #chatShipping { color:#007a62; }
+#crmView #chatShipping span { display:none; }
+#crmView #contactShipping { margin-bottom:8px; color:#006e59; background:#e2f6ee; }
+@media (min-width: 1200px) {
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping {
+    width:auto; height:34px; gap:7px; padding:0 11px; border-radius:10px;
+    background:#dff4ec; font-size:13px; font-weight:600;
+  }
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping span { display:block; }
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping:hover { background:#cef0e4; }
+}
+#crmView .contact-info-open .thread-header-actions { gap:1px; }
+@media (max-width: 390px) {
+  #crmView .thread-header-actions .chat-icon-button { width:30px; }
+  #crmView .thread-header-actions .chat-icon-button svg { width:21px; height:21px; }
+}

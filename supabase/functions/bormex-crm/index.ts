@@ -1,3 +1,5 @@
+import { shippingRoute } from "./shipping.mjs";
+
 type DbState = {
   conversations: any[];
   messages: any[];
@@ -499,6 +501,13 @@ Deno.serve(async (req) => {
         return teamJson({ error: "Acceso no permitido para este usuario." }, 403);
       }
       return text("Acceso no permitido para este usuario", 403);
+    }
+
+    if (pathname === "/api/shipping") {
+      return cors(await shippingRoute(req, accessRole, {
+        db:supabaseFetch, findChat:(id:string) => readItemById("conversations",id),
+        env:(key:string) => Deno.env.get(key),
+      }));
     }
 
     if (renew) return json({ ticket: await mediaTicket(scope) });
@@ -1065,7 +1074,7 @@ function isPublicPath(pathname: string) {
 }
 
 function getAccessRole(req: Request, pathname = "") {
-  const team = pathname === "/api/team" || pathname.startsWith("/api/team/");
+  const team = pathname === "/api/shipping" || pathname === "/api/team" || pathname.startsWith("/api/team/");
   const password = Deno.env.get("PANEL_PASSWORD") || "";
   const windowCheck = /^\/api\/conversations\/[^/]+\/window$/.test(pathname);
   const catalog = pathname === "/api/whatsapp/media-templates";
@@ -1096,6 +1105,7 @@ function getAccessRole(req: Request, pathname = "") {
 }
 
 function isPathAllowed(pathname: string, method: string, role: string) {
+  if (pathname === "/api/shipping") return method === "POST" && ["ads","sales"].includes(role);
   if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
     return ["ads","sales"].includes(role) &&
       (method === "GET" || (method === "POST" && pathname === "/api/team"));

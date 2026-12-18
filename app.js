@@ -199,6 +199,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   inboxSync.reset();
   leadIndex = null;
   paymentReviews.lock();
+  shippingPanel?.clear();
   window.crmStages?.reset();
   window.crmTeam?.reset();
   resetConversationAvatars();
@@ -2062,6 +2063,7 @@ function fillRules() {
 }
 
 function setView(view, reviewChat) {
+  if (view !== "crm") shippingPanel?.close();
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -2125,6 +2127,7 @@ function getChannelLabel(channel) {
 
 function crmIcon(name) {
   const paths = {
+    shipping: '<path d="M2 17V5a1 1 0 0 1 1-1h11v13H8M2 17h2m10-9h4l4 5v4h-2m-4 0h-2M18 8v5h4"/><circle cx="6" cy="17" r="2.3"/><circle cx="18" cy="17" r="2.3"/>',
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
     preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
     purchase: '<path d="m3 6 3-3h12l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6h18M8 10a4 4 0 0 0 8 0"/>',
@@ -2701,7 +2704,7 @@ document.addEventListener("click", event => {
 
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
-  if (changed) messageTools.close();
+  if (changed) { messageTools.close(); shippingPanel?.close(); }
   const refresh = changed && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
@@ -2798,6 +2801,7 @@ function renderCrm({ listOnly = false } = {}) {
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
         </details>
+        <button id="chatShipping" class="chat-icon-button" data-open-shipping type="button" title="Guías de envío con Skydropx" aria-label="Guías de envío con Skydropx" aria-haspopup="dialog">${crmIcon("shipping")}<span>Guías</span></button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -2820,6 +2824,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
         ${teamRequestButtons()}
+        <button id="contactShipping" class="contact-sale-button" data-open-shipping type="button" aria-haspopup="dialog">${crmIcon("shipping")} Guías de envío con Skydropx</button>
         <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta o complemento</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
@@ -3356,6 +3361,62 @@ function showSaleAttribution(attribution, manual = false) {
   status.textContent = attribution?.adId
     ? `${manual ? "ID indicado manualmente" : "Anuncio detectado"}: ${attribution.adId}${attribution.ad ? ` · ${attribution.ad}` : ""}`
     : "Meta no entregó un ID de anuncio para esta conversación. Puedes guardar la venta sin atribución o indicar un ID verificado.";
+}
+
+let shippingPanel;
+function openShipping() {
+  const chat = getActiveConversation();
+  if (!chat || getActiveView() !== "crm" || !["ads", "sales"].includes(accessRole)) return;
+  if (!serverAvailable || !window.BormexShipping) return toast("Vuelve a conectar el CRM para abrir Guías.");
+  window.crmStages?.closePreview();
+  document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
+  const id = chat.id;
+  shippingPanel ??= window.BormexShipping.create({
+    api: (action, body) => {
+      if (body.conversationId !== getActiveConversation()?.id || !panelCode || getActiveView() !== "crm") {
+        throw new Error("El chat cambió. Abre de nuevo Guías.");
+      }
+      return api("/api/shipping", {method:"POST", body:JSON.stringify({...body, action}), redirect:"error"});
+    },
+    download: downloadShippingLabel,
+  });
+  const name = getConversationDisplayName(chat);
+  const phone = chat.channel === "whatsapp" ? chat.phone || chat.contactId :
+    (chat.phone === chat.contactId ? "" : chat.phone);
+  shippingPanel.open({
+    conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
+    phone:phone || "",
+    messages:messageTools.history(id)
+      .filter(m => m.conversationId === id && m.direction === "inbound" && m.text && !messageTools.isHidden(m))
+      .map(({conversationId,direction,text,at}) => ({conversationId,direction,text,at})),
+  });
+}
+
+// Fetch the private PDF with the existing session. No login or provider URL in a link.
+async function downloadShippingLabel(conversationId, id) {
+  const session = remoteSession;
+  const valid = () => session === remoteSession && panelCode && getActiveView() === "crm" &&
+    getActiveConversation()?.id === conversationId && document.querySelector("#shippingDialog[open]");
+  if (!valid()) throw new Error("Vuelve a abrir el envío en su chat.");
+  const res = await fetch(API_BASE + "/api/shipping", {
+    method:"POST", cache:"no-store", redirect:"error",
+    headers:{"content-type":"application/json", authorization:"Basic " + btoa("panel:" + panelCode)},
+    body:JSON.stringify({action:"label",conversationId,id}),
+  });
+  if (!res.ok || !res.headers.get("content-type")?.startsWith("application/pdf")) {
+    const error = await res.json().catch(() => null);
+    throw new Error(error?.error || "No se pudo descargar la guía.");
+  }
+  const pdf = await res.blob();
+  if (!valid()) return;
+  const url = URL.createObjectURL(pdf);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "Guia-" + id + ".pdf";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function reviewFromConversation() {
@@ -3920,6 +3981,10 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  if (event.target.closest("[data-open-shipping]")) {
+    openShipping();
+    return;
+  }
   const openSaleButton = event.target.closest("[data-open-sale-from-conversation]");
   if (openSaleButton) {
     reviewFromConversation();
@@ -4036,7 +4101,7 @@ document.addEventListener("click", event => {
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || getActiveView() !== "crm") return;
+  if (event.key !== "Escape" || getActiveView() !== "crm" || document.querySelector("#shippingDialog[open]")) return;
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
   crmContactInfoOpen = false; updateCrmPanels();
   document.getElementById("threadSearchBar").hidden = true;

@@ -2512,6 +2512,24 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 #crmView .contact-name-form input:focus { border-color: #008069; box-shadow: 0 0 0 2px #0080691a; outline: none; }
 #crmView .contact-name-form button:disabled { opacity: .67; cursor: wait; }
 
+/* Keep the carrier action beside the ticket even when the contact panel is open. */
+#crmView #chatShipping { color:#007a62; }
+#crmView #chatShipping span { display:none; }
+#crmView #contactShipping { margin-bottom:8px; color:#006e59; background:#e2f6ee; }
+@media (min-width: 1200px) {
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping {
+    width:auto; height:34px; gap:7px; padding:0 11px; border-radius:10px;
+    background:#dff4ec; font-size:13px; font-weight:600;
+  }
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping span { display:block; }
+  #crmView .crm-shell:not(.contact-info-open) #chatShipping:hover { background:#cef0e4; }
+}
+#crmView .contact-info-open .thread-header-actions { gap:1px; }
+@media (max-width: 390px) {
+  #crmView .thread-header-actions .chat-icon-button { width:30px; }
+  #crmView .thread-header-actions .chat-icon-button svg { width:21px; height:21px; }
+}
+
 </style>
     <style>
 /* One compact recovery control per failed attachment, independent of its caption. */
@@ -4173,6 +4191,187 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   #teamDialog .team-signature input { min-width: 0; width: 100%; }
   #teamViewer header { padding: 9px; gap: 5px; }
   #teamViewer a[data-team-open-pdf] { padding-inline: 8px; }
+}
+
+</style>
+    <style>
+#shippingDialog {
+  --ship-green: #00745f;
+  --ship-dark: #005d4b;
+  --ship-muted: #506672;
+  --ship-tint: #e6f6f1;
+  --ship-border: #d9e4e6;
+  --ship-pad: 20px;
+  width: min(740px, calc(100vw - 40px));
+  max-width: 100vw;
+  max-height: min(91dvh, 940px);
+  padding: 0;
+  margin: auto;
+  border: 0;
+  border-radius: 22px;
+  color: #15282d;
+  background: white;
+  box-shadow: 0 22px 90px #0f25334d;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#shippingDialog[open] { display: flex; flex-direction: column; }
+#shippingDialog::backdrop { background: #0b212b80; }
+#shippingDialog :is(h2,h3,h4,p) { padding: 0; margin: 0; }
+#shippingDialog :is(h2,h3) { color: #15282d; font-weight: 680; letter-spacing: -.025em; }
+#shippingDialog h2 { font-size: 20px; line-height: 1.25; outline: none; }
+#shippingDialog h3 { font-size: 17px; }
+#shippingDialog h4 { font-size: 13px; color: var(--ship-green); }
+#shippingDialog :is(p,time) { color: var(--ship-muted); font-size: 13px; }
+#shippingDialog small { color: var(--ship-muted); font-weight: 450; font-size: 12px; }
+#shippingDialog a { color: var(--ship-dark); font-weight: 650; text-underline-offset: 2px; }
+#shippingDialog header, #shippingDialog footer, #shippingDialog .ship-row, #shippingDialog .ship-rate,
+#shippingDialog .ship-buttons {
+  display: flex; align-items: center; gap: 10px; justify-content: space-between; flex: none;
+}
+#shippingDialog header { padding: 17px var(--ship-pad) 14px; gap: 12px; }
+#shippingDialog header div { min-width: 0; flex: 1; }
+#shippingDialog #shippingContact {
+  display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  margin-top: 3px; line-height: 1.25;
+}
+#shippingDialog .ship-emblem {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+  background: var(--ship-tint); color: var(--ship-green); flex: none;
+}
+#shippingDialog button {
+  min-height: 40px; padding: 8px 14px; border: 0; border-radius: 11px;
+  color: var(--ship-dark); background: var(--ship-tint); font-size: 13px; font-weight: 650;
+  line-height: 1.3; font-variant-numeric: tabular-nums;
+}
+#shippingDialog .ship-primary { color: white; background: var(--ship-green); }
+#shippingDialog button.ship-text { background: transparent; min-height: 34px; padding: 4px; margin-left: -4px; }
+#shippingDialog [data-ship=close] {
+  flex: none; border-radius: 50%; width: 40px; padding: 0; font-size: 25px; line-height: 1;
+  font-weight: 400; background: #f0f4f5; color: var(--ship-muted);
+}
+#shippingDialog .ship-nav {
+  display: grid; grid-template-columns: 1fr 1fr; flex: none; padding: 4px; margin: 0 var(--ship-pad) 14px;
+  border-radius: 13px; background: #eef3f4;
+}
+#shippingDialog .ship-nav button { background: transparent; color: var(--ship-muted); min-height: 34px; }
+#shippingDialog .ship-nav button[aria-pressed=true] {
+  background: white; color: var(--ship-dark); box-shadow: 0 1px 4px #0c313422;
+}
+#shippingDialog .ship-scroll {
+  min-height: 0; padding: 16px var(--ship-pad); background: #f4f7f7;
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-block: 16px;
+  border-block: 1px solid #e4ecee;
+}
+#shippingDialog .ship-scroll:empty, #shippingDialog [role=status]:empty, #shippingDialog .ship-buttons:empty { display: none; }
+#shippingDialog :is(.ship-scroll, #shippingDraft) > * + * { margin-top: 14px; }
+#shippingDialog .ship-card {
+  min-width: 0; padding: 17px; border-radius: 15px; border: 1px solid #dee7e8;
+  background: white; box-shadow: 0 1px 3px #13293709;
+}
+#shippingDialog .ship-card > * + * { margin-top: 12px; }
+#shippingDialog .ship-card > :is(h3,h4) + p { margin-top: 4px; }
+#shippingDialog .ship-connect { border-color: #a5d8ca; }
+#shippingDialog .ship-connect button { width: 100%; }
+#shippingDialog summary { font-size: 16px; font-weight: 650; cursor: pointer; color: var(--ship-dark); }
+#shippingDialog summary small { margin-left: 8px; font-size: 13px; }
+#shippingDialog .ship-suggest { border-radius: 10px; padding: 10px 12px; background: #f2f9f7; }
+#shippingDialog .ship-suggest summary { font-size: 13px; }
+#shippingDialog .ship-suggest > * + * { margin-top: 8px; }
+#shippingDialog .ship-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+#shippingDialog .ship-span-2 { grid-column: span 2; }
+#shippingDialog .ship-span-3 { grid-column: span 3; }
+#shippingDialog .ship-span-4 { grid-column: 1 / -1; }
+#shippingDialog label {
+  display: grid; gap: 5px; min-width: 0; color: #354e58; font-size: 13px; font-weight: 600;
+}
+#shippingDialog input {
+  min-width: 0; min-height: 40px; width: 100%; border: 1px solid #c9d6d9; border-radius: 9px;
+  font-size: 14px; line-height: 1.4; font-weight: 450; padding: 8px 10px;
+  color: #15282d; background: white; box-shadow: none;
+}
+#shippingDialog input::placeholder { color: #6c7f88; font-weight: 400; }
+#shippingDialog input:focus { outline: 0; border-color: var(--ship-green); box-shadow: 0 0 0 3px #00876c20; }
+#shippingDialog input:user-invalid { border-color: #bb4b38; }
+#shippingDialog :is(button,summary,a):focus-visible { outline: 2px solid var(--ship-green); outline-offset: 2px; }
+#shippingDialog .ship-options:not(:empty) {
+  display: grid; gap: 6px; max-height: min(30dvh,220px); overflow-y: auto; padding: 5px; margin-top: 6px;
+}
+#shippingDialog .ship-options button { text-align: left; background: white; border: 1px solid var(--ship-border); }
+#shippingDialog [data-catalog] { padding: 12px; border-radius: 13px; background: #f2f9f7; }
+#shippingDialog [data-catalog] .ship-row { align-items: end; flex-wrap: nowrap; }
+#shippingDialog [data-catalog] label { flex: 1; }
+#shippingDialog [data-box-hint] { padding-left: 6px; }
+#shippingDialog :is(.ship-rate,.ship-row,.ship-buttons) { flex-wrap: wrap; }
+#shippingDialog .ship-rate { border-top: 1px solid var(--ship-border); padding-top: 13px; }
+#shippingDialog .ship-rate > div { min-width: 130px; flex: 1; }
+#shippingDialog .ship-rate b { font-size: 15px; }
+#shippingDialog :is(.ship-rate,.ship-row) b { font-variant-numeric: tabular-nums; }
+#shippingDialog .ship-check {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding-block: 14px;
+  border-block: 1px solid var(--ship-border);
+}
+#shippingDialog .ship-check :is(p,h4) { margin-block: 3px; }
+#shippingDialog .ship-tag {
+  font-size: 12px; font-weight: 650; border-radius: 20px; padding: 5px 10px;
+  background: #ebf3ff; color: #12477b;
+}
+#shippingDialog .ship-ok { background: var(--ship-tint); color: var(--ship-dark); }
+#shippingDialog .ship-attention, #shippingDialog .ship-warn { color: #894610; }
+#shippingDialog .ship-attention { background: #fff1df; }
+#shippingDialog .ship-tracking { margin-left: 5px; font-size: 15px; user-select: all; color: #15282d; }
+#shippingDialog .ship-buttons { justify-content: flex-start; }
+#shippingDialog .ship-note, #shippingDialog [role=status] {
+  border-radius: 11px; padding: 11px 13px; font-size: 13px; color: var(--ship-dark); background: var(--ship-tint);
+}
+#shippingDialog [role=status] {
+  flex: none; max-height: 22dvh; overflow: auto; margin: 10px var(--ship-pad);
+}
+#shippingDialog [role=status].ship-error { background: #fff0eb; color: #9b301d; }
+#shippingDialog footer {
+  padding: 13px var(--ship-pad) max(13px, env(safe-area-inset-bottom));
+  font-size: 13px; color: var(--ship-muted);
+}
+#shippingDialog footer button { min-height: 44px; font-size: 14px; }
+@media (hover:hover) and (pointer:fine) {
+  #shippingDialog button:enabled:hover { background: #d0eee5; color: #004c40; }
+  #shippingDialog .ship-primary:enabled:hover { background: #005b4a; color: white; }
+}
+@media (max-width: 620px) {
+  #shippingDialog { --ship-pad: 13px; width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+  #shippingDialog header { padding-top: max(10px,env(safe-area-inset-top)); padding-bottom: 10px; }
+  #shippingDialog h2 { font-size: 18px; }
+  #shippingDialog .ship-nav { margin-bottom: 10px; }
+  #shippingDialog .ship-scroll { flex: 1; padding-block: 12px; }
+  #shippingDialog .ship-card { padding: 14px; }
+  #shippingDialog .ship-check { grid-template-columns: 1fr; gap: 10px; }
+  #shippingDialog .ship-grid { gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #shippingDialog .ship-span-3, #shippingDialog .ship-span-1:has([name$=".postalCode"]) { grid-column: 1 / -1; }
+  #shippingDialog input { font-size: 16px; min-height: 43px; }
+  #shippingDialog footer { font-size: 12px; }
+  #shippingDialog footer button { padding: 8px 12px; font-size: 13px; }
+  #shippingDialog [data-ship=buy] { flex: 1; }
+  #shippingDialog .ship-rate b { font-size: 14px; }
+  #shippingDialog .ship-rate > div { min-width: 100%; }
+}
+@media (max-width: 350px), (max-height: 520px) {
+  #shippingDialog { --ship-pad: 9px; max-height: 100dvh; }
+  #shippingDialog header { padding-block: 6px; }
+  #shippingDialog h2 { font-size: 16px; }
+  #shippingDialog .ship-card { padding: 11px; }
+  #shippingDialog footer { padding-block: 8px; }
+  #shippingDialog .ship-nav { margin-bottom: 6px; }
+  #shippingDialog [role=status] { margin-block: 4px; padding: 7px 10px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #shippingDialog[open] { animation: ship-open .19s cubic-bezier(.2,.75,.3,1); }
+  #shippingDialog button { transition: color .14s, background-color .14s; }
+  @keyframes ship-open { from { opacity: 0; transform: translateY(7px) scale(.99); } }
+}
+@media (prefers-reduced-motion:reduce) {
+  #shippingDialog input { transition: none; }
 }
 
 </style>
@@ -11350,6 +11549,519 @@ window.crmTeam = (() => {
 
 </script>
     <script>
+// Only the CRM session adapter knows the access code. Drafts live in this tab
+// and are keyed by chat and role. A quote always refers to one frozen draft.
+window.BormexShipping = (() => {
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  })[c]);
+  const money = new Intl.NumberFormat("es-MX", { style:"currency", currency:"MXN" });
+  const price = amount => money.format(amount) + " MXN";
+  const dates = new Intl.DateTimeFormat("es-MX", { day:"numeric", month:"short", year:"numeric",
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+  const date = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : "";
+  const join = values => values.filter(Boolean).join(", ");
+  const location = a => join([a.colony, a.city, a.state, a.postalCode]);
+  const addressKeys = ["name","company","phone","email","street","postalCode","state","city","colony","reference"];
+  const parcelKeys = ["weight","length","width","height","consignmentNote","packageType"];
+  const phone = value => String(value || "").replace(/\D/g, "").replace(/^521?(?=\d{10}$)/, "");
+  const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
+  const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
+
+  // Only suggest labelled fields from a single inbound message in this chat.
+  // Never combine addresses across orders or apply a suggestion automatically.
+  function suggest(context) {
+    const labels = new Map(Object.entries({
+      nombre:"name", "nombre completo":"name", destinatario:"name", recibe:"name", empresa:"company",
+      telefono:"phone", celular:"phone", tel:"phone", cel:"phone", correo:"email", "correo electronico":"email", email:"email",
+      calle:"street", "calle y numero":"street", direccion:"street", domicilio:"street", cp:"postalCode",
+      "codigo postal":"postalCode", estado:"state", municipio:"city", ciudad:"city", alcaldia:"city",
+      colonia:"colony", col:"colony", referencia:"reference", referencias:"reference"
+    }));
+    const messages = (context.messages || []).filter(m => m.conversationId === context.conversationId &&
+      m.direction === "inbound" && m.text && !m.deleted && !m.revoked)
+      .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
+    for (const m of messages.slice(0,100)) {
+      const fields = {};
+      for (const line of String(m.text).slice(0,3000).split(/\r?\n/)) {
+        const pair = line.replaceAll("*","").trim().match(/^([^:]{1,28}):\s*(.{1,150})$/);
+        if (!pair) continue;
+        const key = labels.get(pair[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f.]/g,"").trim());
+        if (!key) continue;
+        if (fields[key]) { fields.ambiguous = true; break; }
+        fields[key] = pair[2].trim();
+      }
+      if (!fields.ambiguous && Object.keys(fields).length >= 2 &&
+        (/^\d{5}$/.test(fields.postalCode) || (fields.street && fields.colony))) {
+        return {fields, when:date(m.at)};
+      }
+    }
+  }
+
+  function input(name, title, value, attrs = "", span = 2, optional = false) {
+    return `<label class="ship-span-${span}"><span>${title}${optional ? " <small>(opcional)</small>" : ""}</span>
+      <input name="${name}" value="${esc(value)}" ${attrs} ${optional ? "" : "required"}></label>`;
+  }
+
+  function addressInputs(key, a) {
+    const field = (k, label, ...opts) => input(key + "." + k, label, a[k], ...opts);
+    return `<div class="ship-grid">
+      ${field("name","Nombre completo",'maxlength="30"')}
+      ${field("company","Empresa",'maxlength="60" placeholder="Se usará el nombre"',2,true)}
+      ${field("phone","Teléfono",'type="tel" inputmode="tel" pattern="[0-9]{10}" placeholder="10 dígitos" title="Usa los 10 dígitos del teléfono en México"')}
+      ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"')}
+      ${field("street","Calle y número",'maxlength="45"',3)}
+      ${field("postalCode","C. P.",'inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="00000" title="Código postal de 5 dígitos"',1)}
+      ${field("colony","Colonia",'maxlength="80"')}
+      ${field("city","Municipio o alcaldía",'maxlength="80"')}
+      ${field("state","Estado",'maxlength="80"')}
+      ${field("reference","Referencia",key === "from" ? 'maxlength="30"' : 'maxlength="40"',2,key === "to")}
+    </div>`;
+  }
+
+  function connection(s) {
+    if (s.overview.configured) return "";
+    if (!s.overview.canConfigure) return `<div class="ship-note">Puedes preparar el envío. Para cotizar, pide a administración que vincule la cuenta de Skydropx.</div>`;
+    return `<form class="ship-card ship-connect" method="dialog" autocomplete="off">
+      <h3>Vincula Skydropx para empezar</h3>
+      <p>Abre <a href="https://pro.skydropx.com/merchant_stores/applications" target="_blank" rel="noopener noreferrer">Conexiones → API de Skydropx ↗</a> y copia las credenciales de producción de Bormex. La cuenta quedará vinculada al CRM para todos los chats.</p>
+      <div class="ship-grid">
+        ${input("clientId","Client ID","","autocomplete=off spellcheck=false autocapitalize=none")}
+        ${input("clientSecret","Client Secret","","type=password autocomplete=new-password spellcheck=false")}
+      </div>
+      <button type="submit" class="ship-primary" data-ship="connect">Vincular Skydropx</button>
+    </form>`;
+  }
+
+  function newGuide(s) {
+    const {from,to,parcel,folio} = s.draft;
+    const {configured,canBuy} = s.overview;
+    const candidate = s.suggestion;
+    const note = s.restored ? "Retomaste un borrador de este chat." : s.overview.recipient ?
+      "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
+    const originReady = from.street && from.name && from.postalCode;
+    return `${connection(s)}
+      ${configured && !canBuy ? '<div class="ship-note">Tu perfil permite cotizar. La compra requiere un perfil autorizado.</div>' : ""}
+      <form id="shippingDraft" method="dialog" autocomplete="off" novalidate>
+        <section class="ship-card">
+          <h3>Destinatario</h3><p data-destination-note>${note}</p>
+          ${candidate ? `<details class="ship-suggest"><summary>Dirección encontrada en el chat</summary>
+            <p>${esc(candidate.when)}</p><p>${esc(join(Object.values(candidate.fields)))}</p>
+            <button type="button" data-ship="suggest">Reemplazar datos del destinatario</button>
+          </details>` : ""}
+          ${addressInputs("to",to)}
+        </section>
+        <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
+          <summary>Remitente ${originReady ? `<small>${esc(join([from.name,from.city,from.postalCode]))}</small>` : ""}</summary>
+          ${configured ? '<button type="button" data-ship="origins">Importar de Skydropx</button><div class="ship-options" data-origins></div>' : ""}
+          ${addressInputs("from",from)}
+        </details>
+        <section class="ship-card">
+          <h3>Paquete</h3>
+          <div class="ship-grid">
+            ${["Peso (kg)","Largo (cm)","Ancho (cm)","Alto (cm)"].map((title,i) => {
+              const key = parcelKeys[i];
+              return input("parcel."+key,title,parcel[key],`type="number" min="1" ${i ? 'inputmode="numeric" step="1"' : 'inputmode="decimal" step="any"'}`,1);
+            }).join("")}
+            <div class="ship-span-2">
+              ${input("parcel.consignmentNote","Clave SAT del producto",parcel.consignmentNote,'inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 dígitos" title="Clave de carta porte de 8 dígitos"')}
+              ${configured ? '<button type="button" data-ship="consignment" class="ship-text">Buscar clave SAT</button>' : ""}
+            </div>
+            <div class="ship-span-2">
+              ${input("parcel.packageType","Clave del empaque",parcel.packageType,'maxlength="10" autocapitalize="characters"')}
+              ${configured ? '<button type="button" data-ship="package" class="ship-text">Buscar empaque</button>' : ""}
+              <small data-box-hint ${parcel.packageType === "4G" ? "" : "hidden"}>4G · Caja de cartón</small>
+            </div>
+            <div class="ship-span-4" data-catalog hidden></div>
+            ${input("folio","Folio del pedido",folio,'maxlength="60"',4,true)}
+          </div>
+        </section>
+      </form>`;
+  }
+
+  function delivery(days) {
+    if (days == null || days === "") return "Sin plazo estimado";
+    if (Number(days) === 0) return "Mismo día estimado";
+    return `Entrega estimada en ${esc(days)} ${Number(days) === 1 ? "día" : "días"}`;
+  }
+
+  function rates(s) {
+    const {from,to,parcel} = s.draft;
+    const offers = s.quote.rates;
+    return `<section class="ship-card">
+      <h3>Tarifas de Skydropx</h3>
+      <p>${esc(from.postalCode)} → ${esc(to.postalCode)} · ${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
+      ${offers.length ? "" : "<p>No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete.</p>"}
+      ${offers.map((r,index) => `<div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
+        <p>${delivery(r.days)}</p></div>
+        <b>${price(r.amount)}</b>
+        ${s.overview.canBuy ? `<button type="button" data-ship="rate" data-i="${index}" aria-label="Elegir ${esc(r.carrier)} ${esc(r.service)} por ${price(r.amount)}">Elegir</button>` : ""}
+      </div>`).join("")}
+      ${s.overview.canBuy ? "" : "<p>Tu perfil solo permite cotizar.</p>"}
+    </section>`;
+  }
+
+  function review(s) {
+    const {from,to,parcel,folio} = s.draft;
+    const r = s.rate;
+    function place(title, a) {
+      return `<div><h4>${title}</h4><strong>${esc(join([a.name,a.company && a.company !== a.name ? a.company : ""]))}</strong>
+        <p>${esc(join([a.street,location(a)]))}</p>${a.reference ? `<p>${esc(a.reference)}</p>` : ""}
+        <p>${esc(a.phone)} · ${esc(a.email)}</p></div>`;
+    }
+    return `<section class="ship-card">
+      <h3>Revisa tu envío${folio ? " · "+esc(folio) : ""}</h3>
+      <div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
+        <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
+      <p class="ship-warn">Al confirmar, Skydropx cobrará la guía sin protección adicional.</p>
+      <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
+      <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm · SAT ${esc(parcel.consignmentNote)} · Empaque ${esc(parcel.packageType)}</p>
+      <p>El CRM no enviará mensajes al cliente.</p>
+    </section>`;
+  }
+
+  function history(s) {
+    const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"Fallida", uncertain:"Por verificar"};
+    return `<div class="ship-row"><h3>Guías de este chat</h3><button type="button" data-ship="reload">Recargar</button></div>
+      ${s.overview.shipments.map((item,index) => `<section class="ship-card">
+        <div class="ship-row"><span class="ship-tag ${item.status === "ready" ? "ship-ok" : item.status === "pending" ? "" : "ship-attention"}">${states[item.status] || "Por verificar"}</span>
+        <time>${esc(date(item.createdAt))}</time></div>
+        <div class="ship-row"><strong>${esc(join([item.carrier,item.service]))}</strong><b>${price(item.amount)}</b></div>
+        <p>${esc(item.recipientName)}${item.folio ? " · Folio "+esc(item.folio) : ""}</p>
+        ${item.tracking ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
+        ${item.message ? `<p>${esc(item.message)}</p>` : ""}
+        ${["uncertain","buying"].includes(item.status) ? '<p class="ship-warn">Verifica el envío en Skydropx antes de comprar otra guía.</p>' : ""}
+        <div class="ship-buttons">
+          ${item.hasLabel ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
+          ${item.canRefresh ? `<button type="button" data-ship="refresh" data-i="${index}">Actualizar</button>` : ""}
+        </div>
+      </section>`).join("") || `<p class="ship-card">${s.unverified ? "El resultado de la compra está pendiente de verificación." : "Todavía no hay guías en este chat."}</p>`}`;
+  }
+
+  function create({api,download}) {
+    const dialog = document.createElement("dialog");
+    dialog.id = "shippingDialog";
+    dialog.setAttribute("aria-labelledby","shippingTitle");
+    dialog.setAttribute("aria-describedby","shippingContact");
+    document.body.append(dialog);
+    const $ = selector => dialog.querySelector(selector);
+    const drafts = new Map();
+    const buying = new Set();
+    let session;
+
+    function readDraft(s) {
+      const form = $("#shippingDraft");
+      if (!form || s !== session) return;
+      const group = (name, keys) => Object.fromEntries(keys.map(k => [k,form.elements[name+"."+k].value.trim()]));
+      const parcel = group("parcel",parcelKeys);
+      parcel.packageType = parcel.packageType.toUpperCase();
+      s.draft = {from:group("from",addressKeys),to:group("to",addressKeys),parcel,folio:form.elements.folio.value.trim()};
+      if (s.dirty) {
+        drafts.delete(s.key);
+        drafts.set(s.key,s.draft);
+        if (drafts.size > 30) drafts.delete(drafts.keys().next().value);
+      }
+    }
+
+    function close() {
+      if (session) readDraft(session);
+      session = null;
+      if (dialog.open) dialog.close();
+      dialog.replaceChildren();
+    }
+
+    function feedback(text="", error=false) {
+      const note = $("[role=status]");
+      note.textContent = text;
+      note.classList.toggle("ship-error",error);
+    }
+
+    function render(s,view,notice="",error=false) {
+      s.view = view;
+      const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) :
+        view === "review" ? review(s) : view === "history" ? history(s) :
+        view === "error" ? '<button type="button" data-ship="retry">Volver a consultar</button>' : "";
+      const footer = view === "new" ? `<span>Envío nacional · México</span><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
+        view === "rates" ? '<button type="button" data-ship="back">Editar datos</button>' :
+        view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
+          <button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` : "";
+      dialog.innerHTML = `
+        <header>
+          <span class="ship-emblem">${packageIcon}</span>
+          <div><h2 id="shippingTitle" tabindex="-1">Guías de envío</h2>
+            <p id="shippingContact" dir="auto" title="${esc(s.contact.name || s.contact.phone)}">${esc(s.contact.name || s.contact.phone)}</p></div>
+          <button type="button" data-ship="close" aria-label="Cerrar" title="Cerrar">×</button>
+        </header>
+        ${s.overview ? `<div class="ship-nav" role="group" aria-label="Guías de Skydropx">
+          <button type="button" data-ship="new" aria-pressed="${view !== "history"}">Nueva guía</button>
+          <button type="button" data-ship="history" aria-pressed="${view === "history"}">Historial (${s.overview.shipments.length})</button>
+        </div>` : ""}
+        <div class="ship-scroll">${mode}</div>
+        <p role="status" aria-live="polite" aria-atomic="true"></p>
+        ${footer ? `<footer>${footer}</footer>` : ""}`;
+      feedback(notice,error);
+      $("#shippingTitle").focus({preventScroll:true});
+    }
+
+    async function run(s,notice,task,success,fail) {
+      if (s !== session || s.busy) return;
+      s.busy = true;
+      const controls = [...dialog.querySelectorAll("button:enabled:not([data-ship=close]), input:enabled")];
+      controls.forEach(el => el.disabled = true);
+      dialog.setAttribute("aria-busy","true");
+      feedback(notice);
+      function finish() {
+        s.busy = false;
+        controls.forEach(el => el.disabled = false);
+        dialog.removeAttribute("aria-busy");
+        feedback();
+      }
+      try {
+        const data = await task();
+        if (s !== session) return;
+        finish();
+        success(data);
+      } catch (err) {
+        if (s !== session) return;
+        finish();
+        const message = err?.message || "No se pudo completar la solicitud.";
+        if (fail) fail(message);
+        else feedback(message,true);
+      }
+    }
+
+    function load(s,view) {
+      const wasBuying = buying.has(s.key);
+      return run(s,"Consultando guías…",() => s.api("overview"), data => {
+        s.overview = data;
+        s.draft ||= {to:address(data.recipient || s.contact),from:address(data.origin),parcel:{packageType:"4G"},folio:""};
+        const pending = wasBuying || buying.has(s.key);
+        s.unverified = pending;
+        render(s,pending ? "history" : view,pending ? "Compra en curso. Vuelve a consultar el historial en unos segundos." : "");
+      }, message => s.overview ? feedback(message,true) : render(s,"error",message,true));
+    }
+
+    function open(context) {
+      close();
+      if (!context?.conversationId) return;
+      const {conversationId,name,role} = context;
+      const key = JSON.stringify([role,conversationId]);
+      const s = session = {
+        key, conversationId, contact:{name,phone:phone(context.phone)},
+        draft:drafts.get(key), restored:drafts.has(key), suggestion:suggest(context),
+        api:(action,fields) => api(action,{...fields,conversationId})
+      };
+      dialog.removeAttribute("aria-busy");
+      render(s,"loading");
+      dialog.showModal();
+      return load(s,"new");
+    }
+
+    function setAddress(group, fields) {
+      const form = $("#shippingDraft");
+      const a = address(fields);
+      addressKeys.forEach(k => form.elements[group+"."+k].value = a[k]);
+      session.dirty = true;
+      const target = form.elements[group+".name"];
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center"});
+      feedback("Revisa la dirección y los datos de contacto antes de cotizar.");
+    }
+
+    function lookup(s) {
+      const field = $("[name=catalogQuery]");
+      const query = field.value.trim();
+      if (!query) {
+        field.focus();
+        return feedback("Escribe una descripción o un código para buscar.",true);
+      }
+      run(s,"Consultando el catálogo…",() => s.api("catalog",{kind:s.kind,query}), ({items}) => {
+        s.items = items;
+        $("[data-catalog-results]").innerHTML = items.map((item,index) =>
+          `<button type="button" data-ship="choose" data-i="${index}"><b>${esc(item.code)}</b> · ${esc(item.name)}</button>`
+        ).join("") || "<p>Sin coincidencias. Prueba con otra descripción.</p>";
+        $("[data-catalog-results] button")?.focus({preventScroll:true});
+        $("[data-catalog]").scrollIntoView({block:"nearest"});
+      });
+    }
+
+    function showCatalog(s,kind) {
+      const panel = $("[data-catalog]");
+      const hide = s.kind === kind && !panel.hidden;
+      s.kind = kind;
+      panel.hidden = hide;
+      panel.innerHTML = hide ? "" : `<div class="ship-row"><label>${kind === "package" ? "Tipo de empaque" : "Producto de la carta porte"}
+        <input name="catalogQuery" maxlength="80" placeholder="Descripción o código" enterkeyhint="search"></label>
+        <button type="button" data-ship="lookup">Buscar</button></div>
+        <div class="ship-options" data-catalog-results></div>`;
+      if (!hide) $("[name=catalogQuery]").focus();
+    }
+
+    function quote(s,form) {
+      if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
+      for (const field of form.querySelectorAll("input:not([name=catalogQuery])")) {
+        field.value = field.value.trim();
+        if (field.name.endsWith(".phone")) field.value = phone(field.value);
+        if (field.name === "parcel.packageType") field.value = field.value.toUpperCase();
+        // Native maxlength doesn't validate text that was filled by a script.
+        field.setCustomValidity(field.maxLength > 0 && field.value.length > field.maxLength ?
+          `Usa un máximo de ${field.maxLength} caracteres.` : "");
+        if (!field.validity.valid) {
+          if (field.closest("details")) field.closest("details").open = true;
+          field.scrollIntoView({block:"center"});
+          field.reportValidity();
+          return;
+        }
+      }
+      readDraft(s);
+      const parcel = {...s.draft.parcel};
+      for (const k of ["weight","length","width","height"]) parcel[k] = Number(parcel[k]);
+      run(s,"Buscando tarifas en Skydropx…",() => s.api("quote",{draft:{...s.draft,parcel}}), data => {
+        s.quote = {...data,rates:data.rates.slice().sort((a,b) => a.amount-b.amount)};
+        render(s,"rates");
+      });
+    }
+
+    function purchase(s) {
+      if (s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
+      const {quoteId} = s.quote;
+      const {id:rateId,amount} = s.rate;
+      buying.add(s.key);
+      // Even if the dialog closes before a response, never offer the same
+      // package as a fresh draft unless the provider rejected it explicitly.
+      drafts.delete(s.key);
+      s.quote = s.rate = null;
+      run(s,"Procesando la compra. Consulta el historial si cierras esta ventana.",async () => {
+        try {
+          return await s.api("buy",{quoteId,rateId,amount,confirm:true});
+        } finally {
+          buying.delete(s.key);
+        }
+      }, ({shipment}) => {
+        s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
+        if (shipment.status === "failed") {
+          drafts.set(s.key,s.draft);
+        } else {
+          s.overview.origin = s.draft.from;
+          s.overview.recipient = s.draft.to;
+          s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
+          s.dirty = s.restored = false;
+        }
+        render(s,"history");
+      }, message => {
+        s.unverified = true;
+        s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
+        s.dirty = s.restored = false;
+        render(s,"history",message + " Recarga el historial y verifica el envío en Skydropx antes de comprar otra guía.",true);
+      });
+    }
+
+    dialog.addEventListener("cancel",event => { event.preventDefault(); close(); });
+    dialog.addEventListener("close",() => { if (!dialog.open && session) close(); });
+    dialog.addEventListener("keydown",event => {
+      event.stopPropagation();
+      if (event.key !== "Enter" || event.isComposing) return;
+      if (event.repeat || event.target.name === "catalogQuery") event.preventDefault();
+      if (!event.repeat && event.target.name === "catalogQuery" && session && !session.busy) lookup(session);
+    });
+    dialog.addEventListener("input",event => {
+      const field = event.target;
+      if (!session || !field.closest("#shippingDraft")) return;
+      if (field.name === "catalogQuery") { $("[data-catalog-results]").replaceChildren(); return; }
+      session.dirty = true;
+      field.setCustomValidity("");
+      if (field.name === "parcel.packageType") $("[data-box-hint]").hidden = field.value.toUpperCase() !== "4G";
+      if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
+    });
+    dialog.addEventListener("submit",event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const s = session;
+      if (!s || s.busy || s.view !== "new") return;
+      const form = event.target;
+      if (form.id === "shippingDraft") return quote(s,form);
+      if (!form.matches(".ship-connect") || s.overview.configured || !s.overview.canConfigure) return;
+      readDraft(s);
+      const clientId = form.elements.clientId.value.trim();
+      const clientSecret = form.elements.clientSecret.value.trim();
+      form.reset();
+      run(s,"Verificando la cuenta…",() => s.api("connect",{clientId,clientSecret}), data => {
+        s.overview = data;
+        if (!s.draft.from.street && data.origin) s.draft.from = address(data.origin);
+        render(s,"new","Cuenta de Skydropx vinculada.");
+      });
+    });
+    dialog.addEventListener("click",event => {
+      const button = event.target.closest("button[data-ship]");
+      const s = session;
+      if (!button || !s || button.disabled) return;
+      const {ship:action,i} = button.dataset;
+      if (action === "close") return close();
+      if (s.busy) return;
+      const item = s.overview?.shipments[i];
+      switch (action) {
+        case "retry": return load(s,"new");
+        case "history":
+          readDraft(s);
+          return load(s,"history");
+        case "reload": return load(s,"history");
+        case "new":
+          if (s.view === "new") return;
+          if (buying.has(s.key)) return feedback("Compra en curso. Vuelve a consultar el historial en unos segundos.");
+          return render(s,"new");
+        case "suggest":
+          setAddress("to",{...s.contact,...s.suggestion.fields});
+          $(".ship-suggest").open = false;
+          $("[data-destination-note]").textContent = "Usamos la dirección del mensaje. Confirma los datos con el cliente.";
+          return;
+        case "origins":
+          return run(s,"Consultando remitentes…",() => s.api("origins"), ({origins}) => {
+            s.origins = origins;
+            $("[data-origins]").innerHTML = origins.map((a,index) =>
+              `<button type="button" data-ship="origin" data-i="${index}"><strong>${esc(a.name)}</strong> · ${esc(join([a.street,location(a)]))}</button>`
+            ).join("") || "<p>No hay remitentes guardados. Escribe los datos abajo.</p>";
+            $("[data-origins] button")?.focus({preventScroll:true});
+          });
+        case "origin":
+          setAddress("from",s.origins[i]);
+          $(".ship-origin summary small")?.remove();
+          $("[data-origins]").replaceChildren();
+          return;
+        case "consignment":
+        case "package": return showCatalog(s,action);
+        case "lookup": return lookup(s);
+        case "choose": {
+          const key = s.kind === "package" ? "packageType" : "consignmentNote";
+          const field = $("#shippingDraft").elements["parcel."+key];
+          field.value = s.items[i].code;
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+          showCatalog(s,s.kind);
+          field.focus();
+          return;
+        }
+        case "rate":
+          s.rate = s.quote.rates[i];
+          return render(s,"review");
+        case "back": return render(s,"new");
+        case "rates": return render(s,"rates");
+        case "buy": if (event.detail < 2) purchase(s); return;
+        case "refresh":
+          return run(s,"Actualizando guía…",() => s.api("refresh",{id:item.id}), ({shipment}) => {
+            s.overview.shipments[i] = shipment;
+            const scroll = $(".ship-scroll").scrollTop;
+            render(s,"history","Estado actualizado.");
+            $(".ship-scroll").scrollTop = scroll;
+          });
+        case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id),() => {});
+      }
+    });
+    return {open,close,clear() { close(); drafts.clear(); }};
+  }
+  return {create};
+})();
+
+</script>
+    <script>
 const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
@@ -11551,6 +12263,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   inboxSync.reset();
   leadIndex = null;
   paymentReviews.lock();
+  shippingPanel?.clear();
   window.crmStages?.reset();
   window.crmTeam?.reset();
   resetConversationAvatars();
@@ -13414,6 +14127,7 @@ function fillRules() {
 }
 
 function setView(view, reviewChat) {
+  if (view !== "crm") shippingPanel?.close();
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -13477,6 +14191,7 @@ function getChannelLabel(channel) {
 
 function crmIcon(name) {
   const paths = {
+    shipping: '<path d="M2 17V5a1 1 0 0 1 1-1h11v13H8M2 17h2m10-9h4l4 5v4h-2m-4 0h-2M18 8v5h4"/><circle cx="6" cy="17" r="2.3"/><circle cx="18" cy="17" r="2.3"/>',
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
     preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
     purchase: '<path d="m3 6 3-3h12l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6h18M8 10a4 4 0 0 0 8 0"/>',
@@ -14053,7 +14768,7 @@ document.addEventListener("click", event => {
 
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
-  if (changed) messageTools.close();
+  if (changed) { messageTools.close(); shippingPanel?.close(); }
   const refresh = changed && conversationMessageState.get(id)?.loaded;
   activeConversationId = id;
   crmMobileThreadOpen = true;
@@ -14150,6 +14865,7 @@ function renderCrm({ listOnly = false } = {}) {
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
         </details>
+        <button id="chatShipping" class="chat-icon-button" data-open-shipping type="button" title="Guías de envío con Skydropx" aria-label="Guías de envío con Skydropx" aria-haspopup="dialog">${crmIcon("shipping")}<span>Guías</span></button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -14172,6 +14888,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
         ${teamRequestButtons()}
+        <button id="contactShipping" class="contact-sale-button" data-open-shipping type="button" aria-haspopup="dialog">${crmIcon("shipping")} Guías de envío con Skydropx</button>
         <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta o complemento</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
@@ -14708,6 +15425,62 @@ function showSaleAttribution(attribution, manual = false) {
   status.textContent = attribution?.adId
     ? `${manual ? "ID indicado manualmente" : "Anuncio detectado"}: ${attribution.adId}${attribution.ad ? ` · ${attribution.ad}` : ""}`
     : "Meta no entregó un ID de anuncio para esta conversación. Puedes guardar la venta sin atribución o indicar un ID verificado.";
+}
+
+let shippingPanel;
+function openShipping() {
+  const chat = getActiveConversation();
+  if (!chat || getActiveView() !== "crm" || !["ads", "sales"].includes(accessRole)) return;
+  if (!serverAvailable || !window.BormexShipping) return toast("Vuelve a conectar el CRM para abrir Guías.");
+  window.crmStages?.closePreview();
+  document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
+  const id = chat.id;
+  shippingPanel ??= window.BormexShipping.create({
+    api: (action, body) => {
+      if (body.conversationId !== getActiveConversation()?.id || !panelCode || getActiveView() !== "crm") {
+        throw new Error("El chat cambió. Abre de nuevo Guías.");
+      }
+      return api("/api/shipping", {method:"POST", body:JSON.stringify({...body, action}), redirect:"error"});
+    },
+    download: downloadShippingLabel,
+  });
+  const name = getConversationDisplayName(chat);
+  const phone = chat.channel === "whatsapp" ? chat.phone || chat.contactId :
+    (chat.phone === chat.contactId ? "" : chat.phone);
+  shippingPanel.open({
+    conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
+    phone:phone || "",
+    messages:messageTools.history(id)
+      .filter(m => m.conversationId === id && m.direction === "inbound" && m.text && !messageTools.isHidden(m))
+      .map(({conversationId,direction,text,at}) => ({conversationId,direction,text,at})),
+  });
+}
+
+// Fetch the private PDF with the existing session. No login or provider URL in a link.
+async function downloadShippingLabel(conversationId, id) {
+  const session = remoteSession;
+  const valid = () => session === remoteSession && panelCode && getActiveView() === "crm" &&
+    getActiveConversation()?.id === conversationId && document.querySelector("#shippingDialog[open]");
+  if (!valid()) throw new Error("Vuelve a abrir el envío en su chat.");
+  const res = await fetch(API_BASE + "/api/shipping", {
+    method:"POST", cache:"no-store", redirect:"error",
+    headers:{"content-type":"application/json", authorization:"Basic " + btoa("panel:" + panelCode)},
+    body:JSON.stringify({action:"label",conversationId,id}),
+  });
+  if (!res.ok || !res.headers.get("content-type")?.startsWith("application/pdf")) {
+    const error = await res.json().catch(() => null);
+    throw new Error(error?.error || "No se pudo descargar la guía.");
+  }
+  const pdf = await res.blob();
+  if (!valid()) return;
+  const url = URL.createObjectURL(pdf);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "Guia-" + id + ".pdf";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function reviewFromConversation() {
@@ -15272,6 +16045,10 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  if (event.target.closest("[data-open-shipping]")) {
+    openShipping();
+    return;
+  }
   const openSaleButton = event.target.closest("[data-open-sale-from-conversation]");
   if (openSaleButton) {
     reviewFromConversation();
@@ -15388,7 +16165,7 @@ document.addEventListener("click", event => {
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || getActiveView() !== "crm") return;
+  if (event.key !== "Escape" || getActiveView() !== "crm" || document.querySelector("#shippingDialog[open]")) return;
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
   crmContactInfoOpen = false; updateCrmPanels();
   document.getElementById("threadSearchBar").hidden = true;
