@@ -499,7 +499,7 @@ const inboxSync = createInboxSync({
     mergeRemoteState(delta);
     if (delta.conversations.length || delta.messages.length) window.crmStages?.requestTotals?.();
     for (const message of state.messages) {
-      if (message.conversationId !== delta.conversationId) continue;
+      if (message.conversationId !== delta.conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
       const update = delta.reactionsByMessage[message.id];
       if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
     }
@@ -2601,7 +2601,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     // A reaction may target a message earlier than the most recent history page.
     if (remoteState.reactionsByMessage) {
       for (const message of state.messages) {
-        if (message.conversationId !== conversationId) continue;
+        if (message.conversationId !== conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
         const update = remoteState.reactionsByMessage[message.id];
         if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
       }
@@ -2780,10 +2780,9 @@ function renderCrm({ listOnly = false } = {}) {
   const activeAttribution = getConversationAttribution(active);
   const messageLoad = getConversationMessageState(activeConversationId);
   messageLoad.lastAccess = Date.now();
-  const messages = [...(state.messages || [])]
-    .filter((message) => message.conversationId === activeConversationId)
-    .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
-  chatComposer.observeWindow(messages);
+  const history = messageTools.history(activeConversationId);
+  const messages = messageTools.threadRows(history);
+  chatComposer.observeWindow(messages.filter(m => !messageTools.isDeleted(m)));
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
   const teamMenuOpen = header.querySelector(".team-menu[open]");
@@ -2852,7 +2851,7 @@ function renderCrm({ listOnly = false } = {}) {
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
       const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
       previousDay = day;
-      if (messageTools.isRemoved(message.id)) return divider + messageTools.placeholder(message);
+      if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
@@ -2868,7 +2867,7 @@ function renderCrm({ listOnly = false } = {}) {
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
-  messageActions.sync(active, messages);
+  messageActions.sync(active, history);
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -2894,6 +2893,10 @@ function updateMessageThread(thread, html, conversationId) {
   next.forEach((candidate, index) => {
     const previous = existing.get(candidate.dataset.threadKey);
     let node = candidate;
+    if (candidate.dataset.contentKey === "deleted" && previous?.querySelector(".attachment-list")) {
+      // The gallery may still hold a copy of the media that was just withdrawn.
+      threadMedia.leave();
+    }
     if (previous && candidate.dataset.contentKey !== undefined && previous.dataset.contentKey === candidate.dataset.contentKey) {
       // Keep the live video/audio element; receipts can change independently.
       const meta = previous.querySelector(".message-meta");
@@ -3559,10 +3562,21 @@ function mergeRemoteRows(localRows = [], remoteRows, dateFields = []) {
 }
 
 function mergeRemoteRow(existing, incoming, dateFields = []) {
+  // A late history page, reaction or receipt must never restore withdrawn
+  // content. A deletion delta may contain only the ID and the new status.
+  if ((existing?.conversationId || incoming.conversationId) &&
+      (incoming.deleted || incoming.status === "deleted" || existing?.deleted || existing?.status === "deleted")) {
+    const { id, conversationId, channel, direction, at, deletedAt } = { ...existing, ...incoming };
+    return { id, conversationId, channel, direction, at, deletedAt, deleted:true, status:"deleted",
+      type:"deleted", text:"", attachments:[], windowEligible:false };
+  }
   if (!existing) return incoming;
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
   const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  if (existing.replyTo?.deleted && existing.replyTo.id === (incoming.replyToId || incoming.replyTo?.id)) {
+    merged.replyTo = existing.replyTo;
+  }
   // An in-flight history refresh may finish after the user changes an emoji.
   if (existing.direction === "outbound" && incoming.direction === "outbound") {
     // A late POST response or old history page cannot undo a newer WhatsApp receipt.

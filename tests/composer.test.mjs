@@ -386,7 +386,7 @@ test("A plain text draft is only cleared when accepted", async () => {
   assert.equal(messages[0].text, "Hola");
 });
 
-function windowFixture(api) {
+function windowFixture(api, env = {}) {
   const node = () => ({dataset:{}, addEventListener() {}, removeAttribute(key) { delete this[key]; }});
   const controls = new Map();
   const notice = { ...node(), querySelector(selector) {
@@ -395,7 +395,7 @@ function windowFixture(api) {
   }};
   const document = { ...node(), querySelector:()=>notice, getElementById:node };
   const create = runInNewContext(source + "\ncreateReplyWindow", {
-    document, AbortController, setTimeout, clearTimeout, navigator:{},
+    document, AbortController, setTimeout, clearTimeout, navigator:{}, ...env,
   });
   let chat;
   const windowGuard = create({
@@ -610,29 +610,64 @@ test("Removing a quote during upload prevents a stale reply and keeps the attach
   assert.equal(messages.length, 0);
 });
 
-test("Confirming a template for one selected photo cannot charge for the rest of the album", async () => {
-  const {draft, handlers, messages, uploads} = fixture(["image","video","image"]);
-  const templateItem = draft.items[1];
-  templateItem.text = "";
-  await sendReplyBatch(draft, {...handlers,templateItem});
-  assert.deepEqual(uploads,["file1"]);
-  assert.equal(messages.length,1);
-  assert.equal(messages[0].mediaId,"file1");
-  assert.equal(messages[0].text,"");
-  assert.deepEqual(draft.items.map(i=>i.prepared.name),["file0","file2"]);
-  await assert.rejects(sendReplyBatch(draft, {...handlers,templateItem}),/plantilla/);
-  assert.equal(messages.length,1);
+test("Sending an album uses ordinary messages with the exact captions and no template lookup",async()=>{
+  const {draft, messages, uploads, submit} = fixture(["image","video","image"]);
+  draft.items[1].text = "";
+  await submit();
+  assert.deepEqual(uploads,["file0","file1","file2"]);
+  assert.deepEqual(messages.map(m=>m.text),["caption0","","caption2"]);
+  assert.equal(messages.some(m=>Object.hasOwn(m,"mediaTemplate")),false);
+  assert.doesNotMatch(source,/waTemplateReview|media-templates|data-wa-template/);
 });
 
-test("Template sends leave a custom caption as an unsent draft and preserve it on rejection", async () => {
-  const {draft,handlers,messages} = fixture(["image"]);
-  const templateItem = draft.items[0];
-  const reject = async()=>{throw Object.assign(new Error("rechazado"),{status:409});};
-  await assert.rejects(sendReplyBatch(draft, {...handlers,templateItem,send:reject}), /rechazado/);
-  assert.equal(draft.items[0].text,"caption0");
-  await sendReplyBatch(draft, {...handlers,templateItem});
-  assert.equal(messages.length,1);
-  assert.equal(messages[0].text,"");
-  assert.equal(draft.items.length,0);
-  assert.equal(draft.text,"caption0");
+test("With a closed window the system picker keeps files and text in this chat, even on cancellation",async()=>{
+  const shares=[], opened=[], paths=[];
+  const {notice,windowGuard,select}=windowFixture(async path=>{
+    paths.push(path);
+    return {open:false};
+  },{navigator:{canShare:()=>true,share:async data=>{
+    shares.push(data);
+    throw Object.assign(new Error(),{name:"AbortError"});
+  }},window:{open:url=>opened.push(url)}});
+  const draft={conversation:{id:"one",phone:"520000000000"},items:[],index:0};
+  select("one");
+  await windowGuard.pending;
+  windowGuard.updateShare(draft,"");
+  assert.equal(notice.hidden,true);
+  const text="¿Listo? + & 😃";
+  windowGuard.updateShare(draft,text);
+  windowGuard.continueInWhatsApp();
+  assert.equal(opened.length,1);
+  assert.equal(new URL(opened[0]).searchParams.get("text"),text);
+  assert.equal(new URL(opened[0]).pathname,"/520000000000");
+  const prepared={name:"file.png"};
+  draft.items.push({prepared,url:"blob:prueba",text});
+  windowGuard.updateShare(draft,text);
+  const originalShare=notice.querySelector("[data-wa-share]").onclick;
+  await windowGuard.continueInWhatsApp();
+  assert.equal(shares[0].files[0],prepared);
+  assert.equal(shares[0].text,text);
+  assert.equal(draft.items[0].text,text);
+  assert.equal(notice.querySelector("[data-wa-save]").href,"blob:prueba");
+  select("other");
+  await windowGuard.pending;
+  await originalShare();
+  assert.equal(shares.length,1);
+  assert.equal(notice.querySelector("[data-wa-save]").href,undefined);
+  assert.deepEqual(paths,["/api/conversations/one/window","/api/conversations/other/window"]);
+});
+
+test("A revoke or deleted message does not reopen WhatsApp or trigger a fresh authorization",async()=>{
+  const paths=[];
+  const {windowGuard,select}=windowFixture(async path=>{paths.push(path);return {open:false};});
+  select("one");
+  await windowGuard.pending;
+  windowGuard.observe([{id:"1",direction:"inbound",type:"revoke"},
+    {id:"2",direction:"inbound",deleted:true},
+    {id:"3",direction:"inbound",sourceField:"messages",text:"[revoke]"}]);
+  assert.equal(windowGuard.closed,true);
+  assert.equal(paths.length,1);
+  windowGuard.observe([{id:"4",direction:"inbound",type:"text",text:"[revoke]"}]);
+  await windowGuard.pending;
+  assert.equal(paths.length,2);
 });

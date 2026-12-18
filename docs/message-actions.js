@@ -24,13 +24,14 @@ const messageActions = (() => {
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
   function preview(message = {}) {
-    if (messageTools.isRemoved(message.id)) return "Mensaje eliminado";
+    if (messageTools.isRevoke(message)) return "";
+    if (messageTools.isHidden(message)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
     let text = String(message.text || "").trim().replace(/\s+/g, " ");
     const placeholder = text.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
     const type = String(attachment?.type || placeholder || message.type || "").toLowerCase();
     const label = Object.hasOwn(labels, type) ? labels[type] : "";
-    if (label && placeholder) text = "";
+    if (label && Object.hasOwn(labels, placeholder)) text = "";
     const detail = text || attachment?.filename || attachment?.caption;
     const value = [label, detail !== label && detail].filter(Boolean).join(" · ") || "Mensaje";
     return value.length > 240 ? value.slice(0, 239).replace(/[\ud800-\udbff]$/, "") + "…" : value;
@@ -55,11 +56,16 @@ const messageActions = (() => {
   function quote(message) {
     const id = originalId(message);
     if (!id && !message.replyTo) return "";
-    const original = messages.get(id) || message.replyTo;
+    const loaded = messages.get(id);
+    const original = loaded || message.replyTo;
+    // Legacy quote summaries omitted the channel, source and text type.
+    // A loaded original or an explicit text type always takes precedence.
+    if (messageTools.isRevoke(original, loaded ? undefined : message.channel)) return "";
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
-    const excerpt = messageTools.isRemoved(id) || original?.deleted || original?.status === "deleted" ? "Mensaje eliminado" :
+    const deleted = messageTools.isDeleted(original) || messageTools.isDeleted(message.replyTo);
+    const excerpt = messageTools.isRemoved(id) || deleted ? "Mensaje eliminado" :
       original?.text || original?.type || original?.attachments?.length ? preview(original) : "Carga mensajes anteriores para ver la cita";
-    return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" title="Ir al mensaje original">
+    return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" ${deleted ? "disabled" : 'title="Ir al mensaje original"'}>
       <strong dir="auto">${escapeHtml(author)}</strong><bdi dir="auto">${escapeHtml(excerpt)}</bdi>
     </button>`;
   }
@@ -82,7 +88,7 @@ const messageActions = (() => {
   }
 
   function annotate(bubble, message) {
-    const removed = messageTools.isRemoved(message.id);
+    const removed = messageTools.isHidden(message);
     const available = removed ? {} : capabilities(message);
     const citation = removed ? "" : quote(message);
     const badges = removed ? "" : reactions(message);
@@ -99,7 +105,7 @@ const messageActions = (() => {
         `<p class="reaction-error" role="status">Reacción no entregada. ${escapeHtml(error)}</p>`);
       if (tools || badges) bubble.insertAdjacentHTML("beforeend", tools + badges);
     }
-    bubble.classList.toggle("is-reacting", pending.has(message.id));
+    bubble.classList.toggle("is-reacting", !removed && pending.has(message.id));
   }
 
   function sync(chat, rows) {
@@ -123,7 +129,8 @@ const messageActions = (() => {
     if (!conversation || !thread.contains(bubble) || getActiveView() !== "crm" ||
         getActiveConversation()?.id !== conversation.id || conversation.id !== thread.dataset.conversationId) return;
     const id = bubble.dataset.threadKey.slice(4);
-    if (nodes.get(id) === bubble && !messageTools.isRemoved(id)) return messages.get(id);
+    const message = messages.get(id);
+    if (message && nodes.get(id) === bubble && !messageTools.isHidden(message)) return message;
   }
 
   let jump = 0;

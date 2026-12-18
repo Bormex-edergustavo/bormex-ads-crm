@@ -12,7 +12,7 @@ function harness(overrides={}) {
   const tables=Object.fromEntries(["conversations","messages","settings","sales","leads","spend","ads"].map(name=>[`bormex_${name}`,new Map()]));
   for(const channel of ['whatsapp','messenger','instagram'])tables.bormex_conversations.set(`${channel}_contact`,{id:`${channel}_contact`,channel,contactId:'contact',phone:'521234567890',name:'Prueba',tags:['keep'],unread:3,lastAt:'2026-10-27T12:00:00Z'});
   const faqSessions=new Map(),faqDispatches=new Map();
-  const reactionEvents=new Map(),failedReactions=new Set();
+  const reactionEvents=new Map(),failedReactions=new Set(),revokedTargets=[];
   let reactionVersion=0;
   const calls=[];const errorLogs=[];const storedObjects=new Map();let handler,bucket=false,sequence=0;
   const response=(x,status=200,headers={})=>new Response(JSON.stringify(x),{status,headers:{'content-type':'application/json',...headers}});
@@ -52,6 +52,23 @@ function harness(overrides={}) {
       if(name==='bormex_authorize_ads_faq'){const d=faqDispatches.get(p.p_event_id);return response({allowed:Boolean(tables.bormex_settings.get('whatsappAdsFaq')?.enabled&&d&&d.status==='reserved'&&(faqSessions.get(d.conversationId)?.status==='active'||d.kind==='human'))});}
       if(name==='bormex_finish_ads_faq'){const d=faqDispatches.get(p.p_event_id);if(d){d.status=p.p_status;d.providerId=p.p_message_id;d.replyIds=p.p_reply_ids;if(['failed','uncertain'].includes(p.p_status))pause(d.conversationId);}return response({ok:true});}
       throw Error('Unknown FAQ RPC');
+    }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_revoked_ids'){
+      if(env.TEST_REVOKE_READ_ERROR)return response({},503);
+      const ids=new Set(JSON.parse(options.body).p_ids);
+      return response(revokedTargets.filter(row=>ids.has(row.targetId)));
+    }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_revoke_messages'){
+      if(env.TEST_REVOKE_ERROR)return response({},503);
+      let applied=0;
+      for(const event of JSON.parse(options.body).p_events){
+        revokedTargets.push(event);
+        const original=tables.bormex_messages.get(event.targetId);
+        if(!original||original.channel!=='whatsapp'||original.deleted||original.conversationId!==event.conversationId||original.direction!==event.actor)continue;
+        Object.assign(original,{deleted:true,type:'deleted',status:'deleted',text:'',attachments:[]});
+        applied++;
+      }
+      return response({applied});
     }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_record_reactions'){
       const {p_events,p_failed_ids}=JSON.parse(options.body);
@@ -566,7 +583,7 @@ await test('WhatsApp receipts accept only the configured business phone/account 
     {id:'failure',status:'failed',timestamp:'1793290001',errors:[{code:131047,message:'untrusted provider text'}]},
     {id:'bad-time',status:'read',timestamp:'not-a-time'},{id:'bad-state',status:'deleted',timestamp:'1793290000'}
   ]}}]}]};
-  const receipts=h.c.extractWhatsAppReceipts(payload);assert.equal(receipts.length,2);assert.equal(receipts[0].deliveredAt,'2026-10-29T16:06:40.000Z');assert.match(receipts[1].deliveryError.message,/24 horas/);assert(!JSON.stringify(receipts).includes('untrusted provider text'));
+  const receipts=h.c.extractWhatsAppReceipts(payload);assert.equal(receipts.length,2);assert.equal(receipts[0].deliveredAt,'2026-10-29T16:06:40.000Z');assert.match(receipts[1].deliveryError.message,/24 horas.*manualmente desde WhatsApp/);assert(!JSON.stringify(receipts).includes('untrusted provider text'));
   payload.entry[0].id='another-business';assert.equal(h.c.extractWhatsAppReceipts(payload).length,0);
   payload.entry[0].id='waba-test';payload.entry[0].changes[0].value.metadata.phone_number_id='another-phone';assert.equal(h.c.extractWhatsAppReceipts(payload).length,0);
 });
@@ -1324,6 +1341,7 @@ await test("70h since the last customer message blocks media and text before Met
   for(let i=0;i<220;i++)add('out'+i,{direction:'outbound',from:'business',to:chat.phone,status:'sent'});
   for(let i=0;i<10;i++)add('system'+i,{text:'[system]'});
   add('reaction',{type:'reaction'});
+  add('revoke',{type:'revoke',text:''});
   add('oldReaction',{text:'Reaccionó 👍'});
   add('echo',{sourceField:'smb_message_echoes'});
   add('fromMe',{fromMe:true});
@@ -1343,7 +1361,8 @@ await test("70h since the last customer message blocks media and text before Met
     assert.equal(r.status,409);
     assert.equal(problem.uncertain,false);
     assert.equal(problem.code,131047);
-    assert.match(problem.error,/24 horas.*plantilla aprobada/i);
+    assert.match(problem.error,/24 horas.*manualmente desde WhatsApp/i);
+    assert.doesNotMatch(problem.error,/plantilla/i);
   }
   assert.deepEqual(h.tables.bormex_conversations.get(chat.id),before);
   assert.equal(h.tables.bormex_messages.size,count);
@@ -1389,7 +1408,8 @@ await test("Inconclusive WhatsApp history stays unknown and Meta still decides, 
   assert.equal(r.status,409);
   assert.equal(problem.uncertain,false);
   assert.equal(problem.code,131047);
-  assert.match(problem.error,/24 horas.*plantilla aprobada/);
+  assert.match(problem.error,/24 horas.*manualmente desde WhatsApp/);
+  assert.doesNotMatch(problem.error,/plantilla/i);
   assert(!problem.error.includes('untrusted'));
   assert.equal(denied.sends().length,1);
   assert.equal(denied.tables.bormex_messages.size,1);
@@ -1553,6 +1573,178 @@ await test('A signed WhatsApp response keeps context.id so an earlier message ca
   assert.equal(h.tables.bormex_messages.get('wamid.answer')?.replyToId,original.id);
   const data=await accepted(await h.request('/api/conversations/'+h.faqCid+'/messages?limit=1'));
   assert.deepEqual(data.messages[0].replyTo,{id:original.id,direction:'outbound',text:original.text,type:''});
+});
+
+await test('WhatsApp revokes with no verified target never create messages, reset unread, trigger automation or remove an inferred original',async()=>{
+  const h=faqHarness();
+  const chat={id:h.faqCid,channel:'whatsapp',phone:h.faqPhone,lastAt:ago(1500),lastMessage:'Hola',unread:2};
+  const original={id:'wamid.original',conversationId:chat.id,channel:'whatsapp',direction:'inbound',from:h.faqPhone,text:'Hola',at:chat.lastAt};
+  h.tables.bormex_conversations.set(chat.id,{...chat});
+  h.tables.bormex_messages.set(original.id,{...original});
+  const event={id:'wamid.drop',type:'revoke',text:undefined,context:{id:original.id}};
+  const withTarget={...event,revoke:{original_message_id:original.id}};
+  const wrongPhone=h.faqPayload(withTarget),wrongBusiness=h.faqPayload(withTarget);
+  wrongPhone.entry[0].changes[0].value.metadata.phone_number_id='other';
+  wrongBusiness.entry[0].id='other';
+  for(const [body,signed] of [[h.faqPayload(withTarget),false],[wrongPhone,true],[wrongBusiness,true],
+      [h.faqPayload(event),true],[h.faqPayload({...withTarget,timestamp:'invalid'}),true],[h.faqPayload({...withTarget,from:'123'}),true],
+      [h.faqPayload({...event,revoke:{original_message_id:'invalid id'}}),true],
+      [h.faqPayload({...event,from:'522211738150',to:h.faqPhone},'smb_message_echoes'),true]]){
+    const response=await accepted(await h.faqPost(body,signed));
+    assert.equal(response.messages,0);
+    assert.equal(response.leads,0);
+    assert.equal(response.metaCapi.events,0);
+  }
+  assert.equal(h.calls.some(c=>c.url.endsWith('/rpc/bormex_revoke_messages')),false);
+  assert.equal(h.calls.some(c=>c.url.endsWith('/rpc/bormex_revoked_ids')),false);
+  assert.equal(h.tables.bormex_messages.size,1);
+  assert.deepEqual(h.tables.bormex_messages.get(original.id),original);
+  assert.deepEqual(h.tables.bormex_conversations.get(chat.id),chat);
+  assert.equal(h.faqDispatches.size,0);
+  assert.equal(h.faqSends().length,0);
+  const window=await accepted(await h.request('/api/conversations/'+chat.id+'/window'));
+  assert.equal(window.open,false);
+  assert.equal(window.lastInboundAt,original.at);
+});
+
+await test('Signed WhatsApp revokes batch both actors once, retain deleted targets, and use safe quotes even across pages',async()=>{
+  const h=faqHarness(),phone=h.faqPhone,conversationId=h.faqCid;
+  const stamp=Math.floor(Date.now()/1000);
+  const original={id:'wamid.original',channel:'whatsapp',conversationId,direction:'inbound',from:phone,at:ago(10),text:'Privado',attachments:[{type:'image',id:'private'}]};
+  const echo={...original,id:'wamid.echo',direction:'outbound',from:'522211738150',to:phone,at:ago(9)};
+  const reply={...original,id:'wamid.answer',text:'Ok',attachments:[],replyToId:echo.id,at:ago(8)};
+  for(const row of [original,echo,reply])h.tables.bormex_messages.set(row.id,{...row});
+  const event=(row)=>({id:row.id+'.drop',timestamp:stamp,type:'revoke',text:undefined,from:row.from,to:row.to,revoke:{original_message_id:row.id}});
+  const body=h.faqPayload(event(original)),other=h.faqPayload(event(echo),'smb_message_echoes').entry[0].changes[0];
+  other.value.message_echoes=other.value.messages;
+  delete other.value.messages;
+  body.entry[0].changes.push(other);
+  for(let i=0;i<2;i++){
+    const response=await accepted(await h.faqPost(body));
+    assert.equal(response.messages,0);
+    assert.equal(response.leads,0);
+    assert.equal(response.metaCapi.events,0);
+    const calls=h.calls.filter(c=>c.url.endsWith('/rpc/bormex_revoke_messages'));
+    assert.equal(calls.length,i+1);
+    assert.deepEqual(JSON.parse(calls.at(-1).options.body),{p_events:[original,echo].map(row=>({
+      eventId:row.id+'.drop',targetId:row.id,conversationId,actor:row.direction,at:new Date(stamp*1000).toISOString()
+    }))});
+  }
+  const history=limit=>h.request('/api/conversations/'+conversationId+'/messages?limit='+limit).then(accepted);
+  const data=await history(10);
+  assert.equal(data.messages.length,3);
+  assert(data.messages.slice(0,2).every(m=>m.deleted&&m.text===''&&m.attachments.length===0));
+  assert.deepEqual((await history(1)).messages[0].replyTo,{id:echo.id,direction:'outbound',deleted:true,type:'deleted',status:'deleted',text:''});
+  assert.equal(h.faqDispatches.size,0);
+  assert.equal(h.faqSends().length,0);
+});
+
+await test('Revoke and customer message in one batch skip FAQ, CAPI and reactions for the deleted target only',async()=>{
+  const h=faqHarness(),id='wamid.current',body=h.faqPayload({id});
+  const messages=body.entry[0].changes[0].value.messages;
+  messages.unshift({...messages[0],id:'wamid.undo',type:'revoke',text:undefined,revoke:{original_message_id:id}});
+  messages.push({...messages[1],id:'wamid.clap',type:'reaction',text:undefined,reaction:{message_id:id,emoji:'👏'}});
+  const response=await accepted(await h.faqPost(body));
+  assert.equal(response.messages,1);
+  assert.equal(response.metaCapi.events,0);
+  assert.equal(h.tables.bormex_messages.get(id).deleted,true);
+  assert.equal(h.reactionEvents.size,0);
+  assert.equal(h.faqDispatches.size,0);
+  assert.equal(h.faqSends().length,0);
+});
+
+await test('A delayed WhatsApp original cannot restore a deleted preview, create a lead, copy a photo or dispatch an FAQ',async()=>{
+  const h=faqHarness(),id='wamid.delayed';
+  const chat={id:h.faqCid,channel:'whatsapp',phone:h.faqPhone,lastAt:ago(10),lastMessage:'Hola',unread:1};
+  h.tables.bormex_conversations.set(chat.id,{...chat});
+  const drop=h.faqPayload({id:'wamid.drop',type:'revoke',text:undefined,revoke:{original_message_id:id}});
+  await accepted(await h.faqPost(drop));
+  await accepted(await h.faqPost(h.faqPayload({id:'wamid.other',from:'525512345670',type:'revoke',text:undefined,revoke:{original_message_id:id}})));
+  const late=h.faqPayload({id,text:undefined,type:'image',image:{id:'11223344',caption:'Foto retirada'}});
+  const response=await accepted(await h.faqPost(late));
+  assert.equal(response.messages,0);
+  assert.equal(response.leads,0);
+  assert.equal(response.metaCapi.events,0);
+  assert.deepEqual(h.tables.bormex_conversations.get(chat.id),chat);
+  assert.equal(h.tables.bormex_messages.size,0);
+  assert.equal(h.faqDispatches.size,0);
+  assert.equal(h.calls.some(call=>call.url.includes('graph.facebook.com')||call.url.includes('/storage/v1/')),false);
+  const batch=h.faqPayload({id:'wamid.kept',referral:undefined,text:{body:'Sí llegó'}});
+  batch.entry[0].changes[0].value.messages.push(...late.entry[0].changes[0].value.messages);
+  const next=await accepted(await h.faqPost(batch));
+  assert.equal(next.messages,1);
+  assert.equal(next.metaCapi.events,1);
+  assert.equal(h.tables.bormex_conversations.get(chat.id).lastMessage,'Sí llegó');
+  assert.equal(h.tables.bormex_conversations.get(chat.id).unread,2);
+  const lookups=h.calls.filter(call=>call.url.endsWith('/rpc/bormex_revoked_ids'));
+  assert.deepEqual(lookups.map(call=>JSON.parse(call.options.body).p_ids),[[id],['wamid.kept',id]]);
+});
+
+await test('A WhatsApp revoke must match the original chat, sender side and message ID',async()=>{
+  for(const different of [{from:'525512345670'},{from:'522211738150',to:'525512345678'},{id:'wamid.other'}]){
+    const h=faqHarness(),id='wamid.kept';
+    const drop=h.faqPayload({id:'wamid.drop',type:'revoke',text:undefined,revoke:{original_message_id:id}});
+    await accepted(await h.faqPost(drop));
+    const response=await accepted(await h.faqPost(h.faqPayload({id,referral:undefined,...different})));
+    assert.equal(response.messages,1);
+    assert.equal(response.metaCapi.events,different.to?0:1);
+  }
+});
+
+await test('A failed revoke RPC returns a retryable webhook failure without dispatching anything',async()=>{
+  const h=faqHarness({TEST_REVOKE_ERROR:true});
+  const body=h.faqPayload({id:'wamid.drop',type:'revoke',text:undefined,revoke:{original_message_id:'wamid.original'}});
+  assert.equal((await h.faqPost(body)).status,503);
+  assert.equal(h.tables.bormex_messages.size,0);
+  assert.equal(h.faqSends().length,0);
+  const unavailable=faqHarness({TEST_REVOKE_READ_ERROR:true});
+  assert.equal((await unavailable.faqPost(unavailable.faqPayload())).status,503);
+  assert.equal(unavailable.tables.bormex_messages.size,0);
+  assert.equal(unavailable.faqSends().length,0);
+});
+
+await test('Nested WhatsApp history skips revoke payloads while literal [revoke] text survives both edge and local parsers',async()=>{
+  const h=faqHarness();
+  const body=h.faqPayload({id:'wamid.literal',text:{body:'[revoke]'},referral:undefined});
+  const history=structuredClone(body),change=history.entry[0].changes[0],literal=change.value.messages[0];
+  change.field='history';
+  delete change.value.messages;
+  change.value.history=[{threads:[{messages:[literal,{...literal,id:'wamid.drop',type:'revoke',text:undefined,
+    revoke:{original_message_id:literal.id,content:{...literal,id:'wamid.nested'}}}]}]}];
+  const local=fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  const parser=vm.runInNewContext(['extractWhatsAppEvents','getWhatsAppMessageItems','collectNestedWhatsAppMessages',
+    'looksLikeWhatsAppMessage','isWhatsAppEcho','normalizePhone','extractMessageText','extractMessageAttachments','timestampToIso']
+    .map(name=>fn(local,name)).join('\n')+'\nextractWhatsAppEvents',{process:{env:{}}});
+  for(const parsed of [h.c.extractWhatsAppEvents(history,true),parser(history)]){
+    assert.equal(parsed.messages.length,1);
+    assert.equal(parsed.messages[0].text,'[revoke]');
+    assert.equal(parsed.messages[0].type,'text');
+    assert.equal(parsed.conversations.length,1);
+    assert.equal(parsed.conversations[0].lastMessage,'[revoke]');
+  }
+  assert.equal(h.c.extractWhatsAppEvents(history,true).revokeEvents[0].targetId,literal.id);
+  const response=await accepted(await h.faqPost(body));
+  assert.equal(response.messages,1);
+  assert.equal(response.metaCapi.events,1);
+  assert.equal((await accepted(await h.request('/api/conversations/'+h.faqCid+'/window'))).open,true);
+  const stored=h.tables.bormex_messages.get(literal.id);
+  const event={...stored,id:'wamid.old',type:'revoke',text:''};
+  h.tables.bormex_messages.set(event.id,event);
+  const replies=[stored,event].map(row=>({...stored,id:row.id+'.reply',replyToId:row.id,text:'Hola'}));
+  await h.c.hydrateQuotes(replies,h.faqCid);
+  assert.equal(replies[0].replyTo.type,'text');
+  assert.equal(replies[0].replyTo.text,'[revoke]');
+  assert(!replies[1].replyToId&&!replies[1].replyTo);
+});
+
+await test('WhatsApp removes actions on deleted messages and revoke events without contacting the provider',async()=>{
+  for(const fields of [{type:'deleted',status:'deleted',deleted:true},{type:'revoke'}]){
+    const h=actionHarness();
+    Object.assign(h.original,fields);
+    assert.equal((await h.react('💯')).status,400);
+    assert.equal((await h.send()).status,400);
+    assert.equal(h.sends().length,0);
+  }
 });
 
 await test('Only verified WhatsApp reactions update history, without leads, FAQ sends or unread messages',async()=>{

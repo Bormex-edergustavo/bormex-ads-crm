@@ -2983,30 +2983,6 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #crmView #replyCamera footer { padding-block: 7px; gap: 7px; }
 }
 
-#crmView [data-wa-window] button[data-wa-template] { background:#00735e; color:#fff; }
-#crmView [data-wa-window] [data-wa-share] { background:#fff; color:#006955; }
-#waTemplateReview {
-  width:min(440px, calc(100vw - 24px)); max-height:calc(100dvh - 32px); overflow:auto; padding:20px;
-  margin:auto; border:0; background:white; color:#162f35; border-radius:20px;
-  box-shadow:0 18px 60px #132c3f40; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-}
-#waTemplateReview::backdrop { background:#15293872; }
-#waTemplateReview header, #waTemplateReview .wa-template-file, #waTemplateReview .wa-template-confirm {
-  display:flex; align-items:center; gap:12px; margin-bottom:14px;
-}
-#waTemplateReview header { justify-content:space-between; }
-#waTemplateReview h2 { margin:0; font-size:19px; }
-#waTemplateReview p { margin:12px 0; color:#48616b; overflow-wrap:anywhere; }
-#waTemplateReview button { border:0; border-radius:20px; color:#155c51; background:#e7f5ef; font-size:22px; padding:0; width:36px; height:36px; }
-#waTemplateReview .wa-template-file :is(img,video) { width:108px; height:90px; border-radius:10px; object-fit:contain; background:#edf1f3; }
-#waTemplateReview .wa-template-file div { min-width:0; overflow-wrap:anywhere; }
-#waTemplateReview small { display:block; margin-top:4px; color:#516973; }
-#waTemplateReview select { display:block; width:100%; margin:6px 0; border:1px solid #ccd8df; border-radius:10px; font-size:15px; background:#fff; }
-#waTemplateReview .wa-template-body { border-radius:12px; padding:12px; background:#ddf8d8; color:#14262e; white-space:pre-wrap; }
-#waTemplateReview .wa-template-confirm input { flex:none; width:18px; height:18px; margin:0; accent-color:#00735e; }
-#waTemplateReview [data-wa-confirm] { width:100%; height:42px; background:#00735e; color:white; font-size:14px; }
-#waTemplateReview [data-wa-confirm]:disabled { opacity:.48; cursor:default; }
-
 #crmView [data-msgr-window] {
   flex: none;
   display: flex;
@@ -3046,21 +3022,13 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 
 #crmView .wa-recovery [data-wa-share-recovery] { background: #00735e; color: white; }
 #crmView .wa-recovery [data-wa-share-recovery] + [data-wa-restore] { background: #fff; color: #006955; }
-#waTemplateReview .wa-billing { padding: 12px; color: #694415; background: #fff6dd; border-radius: 12px; }
-#waTemplateReview .wa-billing p { margin: 6px 0 9px; color: inherit; }
-#waTemplateReview .wa-billing a { color: #006b56; font-weight: 600; text-decoration: underline; }
-#waTemplateReview .wa-billing-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-#waTemplateReview .wa-billing-actions button { width: auto; height: auto; min-height: 40px; padding: 8px 14px; font-size: 14px; flex: 1 0 auto; }
-#waTemplateReview [data-wa-manual] { color: white; background: #00735e; }
-
 #crmView [data-wa-window] { padding:5px 8px; gap:4px 8px; }
 #crmView [data-wa-window] > div { flex-basis:165px; }
 #crmView [data-wa-window] strong { font-weight:600; }
-#waTemplateReview .wa-template-body { max-height:24dvh; overflow:auto; }
-#waTemplateReview [data-wa-open-text] { background:#00735e; color:#fff; }
-#waTemplateReview [hidden] { display:none !important; }
 @media (max-width:700px) {
-  #crmView [data-wa-window] > div, #crmView [data-wa-window] [data-wa-check] { display:none; }
+  #crmView [data-wa-window] > div { flex-basis:100%; }
+  #crmView [data-wa-window] strong { display:none; }
+  #crmView [data-wa-window] [data-wa-hint] { display:block; }
 }
 
 </style>
@@ -4113,10 +4081,10 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                   </nav>
                 </aside>
                 <aside data-wa-window hidden role="status">
-                  <div><strong>WhatsApp · Envío con plantilla</strong><span data-wa-hint></span></div>
-                  <button type="button" data-wa-template hidden>Usar plantilla</button>
+                  <div><strong>Enviar desde WhatsApp</strong><span data-wa-hint></span></div>
+                  <a data-wa-save download hidden>Guardar</a>
                   <button type="button" data-wa-share hidden title="Elige la app y el destinatario">Compartir foto</button>
-                  <a data-wa-native target="_blank" rel="noopener noreferrer" title="Abrir el chat para adjuntar la foto manualmente">Abrir WhatsApp</a>
+                  <a data-wa-native data-wa-open target="_blank" rel="noopener noreferrer" title="Abrir el chat en WhatsApp. Los archivos se adjuntan manualmente.">Abrir WhatsApp</a>
                   <button type="button" data-wa-check>Actualizar</button>
                 </aside>
                 <div class="reply-feedback" id="replyFeedback" role="status" aria-live="polite" hidden></div>
@@ -4873,12 +4841,60 @@ const messageTools = (() => {
     load();
     return removed.has(id);
   }
+  // Older webhook records did not retain type. Never hide a literal text
+  // message or a file caption just because it contains a protocol label.
+  function isRevoke(m, quoteChannel) {
+    if (!m || (m.channel || quoteChannel) !== "whatsapp") return false;
+    if (m.type) return String(m.type).toLowerCase() === "revoke";
+    const legacySource = ["messages","smb_message_echoes"].includes(m.sourceField) ||
+      (quoteChannel === "whatsapp" && !m.sourceField);
+    return m.text === "[revoke]" && legacySource &&
+      !m.attachments?.length && !m.replyToId && !m.replyTo;
+  }
+  const isDeleted = m => !!(m?.deleted || m?.status === "deleted" || m?.type === "deleted");
+  const isHidden = m => isDeleted(m) || isRevoke(m) || isRemoved(m.id);
+
+  // The list and stage previews share this index. A history page or inbox
+  // delta replaces the array, so the old index can be collected on logout.
+  const histories = new WeakMap();
+  function history(chatId) {
+    if (!state.messages) return [];
+    let index = histories.get(state.messages);
+    if (!index) {
+      index = new Map();
+      for (const m of state.messages) {
+        if (!index.has(m.conversationId)) index.set(m.conversationId, []);
+        index.get(m.conversationId).push(m);
+      }
+      histories.set(state.messages, index);
+    }
+    return index.get(chatId) || [];
+  }
+  function threadRows(rows) {
+    if (session && !current(session)) close();
+    return rows.filter(m => {
+      const event = isRevoke(m);
+      if (event || isDeleted(m)) chatComposer.clearRemovedReply(m.id);
+      return !event;
+    }).sort((a,b) => new Date(a.at || 0) - new Date(b.at || 0));
+  }
   function lastText(chat) {
     load();
+    const rows = history(chat.id);
+    const lastAt = Date.parse(chat.lastAt);
+    const last = chat.lastMessageId ? rows.find(m => m.id === chat.lastMessageId)
+      : rows.findLast(m => Date.parse(m.at) === lastAt);
+    if (isRevoke(last)) {
+      const previous = rows.reduce((best, m) => !isRevoke(m) && Date.parse(m.at) <= Date.parse(last.at) &&
+        (!best || Date.parse(m.at) >= Date.parse(best.at)) ? m : best, null);
+      if (!previous) return "";
+      return isHidden(previous) ? "Mensaje eliminado" : previous.text || messageActions.preview(previous);
+    }
+    if (isDeleted(last)) return "Mensaje eliminado";
     const at = latest.get(chat.id);
-    if (!at || at !== Date.parse(chat.lastAt)) return chat.lastMessage;
-    const last = chat.lastMessageId || state.messages?.findLast(m => m.conversationId === chat.id && Date.parse(m.at) === at)?.id;
-    return last && !removed.has(last) ? chat.lastMessage : "Mensaje eliminado";
+    if (!at || at !== lastAt) return chat.lastMessage;
+    const id = chat.lastMessageId || last?.id;
+    return id && !removed.has(id) ? chat.lastMessage : "Mensaje eliminado";
   }
   function save(message, hide) {
     cachedKey = null;
@@ -4899,12 +4915,13 @@ const messageTools = (() => {
   }
   function placeholder(message) {
     const side = message.direction === "outbound" ? "outbound" : "inbound";
-    return `<div class="message-bubble ${side} message-hidden" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="removed">
-      <span>Mensaje eliminado</span><button type="button" data-message-undo>Deshacer</button></div>`;
+    const deleted = isDeleted(message);
+    return `<div class="message-bubble ${side} message-hidden" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${deleted ? "deleted" : "removed"}">
+      <span>Mensaje eliminado</span>${deleted ? "" : '<button type="button" data-message-undo>Deshacer</button>'}</div>`;
   }
   function canRemove(message) {
-    return Boolean(message?.id && message.conversationId && !message.deleted && message.status !== "deleted" &&
-      ["inbound","outbound"].includes(message.direction) && !isRemoved(message.id));
+    return Boolean(message?.id && message.conversationId && !isHidden(message) &&
+      ["inbound","outbound"].includes(message.direction));
   }
   const attachments = m => Array.isArray(m.attachments) ? m.attachments : [];
   function bodyText(m) {
@@ -4959,7 +4976,7 @@ const messageTools = (() => {
     if (!button) return;
     const id = button.closest("[data-thread-key]").dataset.threadKey.slice(4);
     const m = state.messages.find(row => row.id === id && row.conversationId === activeConversationId);
-    if (m && isRemoved(id)) save(m, false);
+    if (m && !isDeleted(m) && !isRevoke(m) && isRemoved(id)) save(m, false);
   });
   window.addEventListener("storage", event => {
     if (event.key !== null && event.key !== key()) return;
@@ -5097,7 +5114,7 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, lastText, placeholder, canRemove, canForward, forward, remove, close };
+  return { isRemoved, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, forward, remove, close };
 })();
 
 </script>
@@ -5128,13 +5145,14 @@ const messageActions = (() => {
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
   function preview(message = {}) {
-    if (messageTools.isRemoved(message.id)) return "Mensaje eliminado";
+    if (messageTools.isRevoke(message)) return "";
+    if (messageTools.isHidden(message)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
     let text = String(message.text || "").trim().replace(/\s+/g, " ");
     const placeholder = text.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
     const type = String(attachment?.type || placeholder || message.type || "").toLowerCase();
     const label = Object.hasOwn(labels, type) ? labels[type] : "";
-    if (label && placeholder) text = "";
+    if (label && Object.hasOwn(labels, placeholder)) text = "";
     const detail = text || attachment?.filename || attachment?.caption;
     const value = [label, detail !== label && detail].filter(Boolean).join(" · ") || "Mensaje";
     return value.length > 240 ? value.slice(0, 239).replace(/[\ud800-\udbff]$/, "") + "…" : value;
@@ -5159,11 +5177,16 @@ const messageActions = (() => {
   function quote(message) {
     const id = originalId(message);
     if (!id && !message.replyTo) return "";
-    const original = messages.get(id) || message.replyTo;
+    const loaded = messages.get(id);
+    const original = loaded || message.replyTo;
+    // Legacy quote summaries omitted the channel, source and text type.
+    // A loaded original or an explicit text type always takes precedence.
+    if (messageTools.isRevoke(original, loaded ? undefined : message.channel)) return "";
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
-    const excerpt = messageTools.isRemoved(id) || original?.deleted || original?.status === "deleted" ? "Mensaje eliminado" :
+    const deleted = messageTools.isDeleted(original) || messageTools.isDeleted(message.replyTo);
+    const excerpt = messageTools.isRemoved(id) || deleted ? "Mensaje eliminado" :
       original?.text || original?.type || original?.attachments?.length ? preview(original) : "Carga mensajes anteriores para ver la cita";
-    return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" title="Ir al mensaje original">
+    return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" ${deleted ? "disabled" : 'title="Ir al mensaje original"'}>
       <strong dir="auto">${escapeHtml(author)}</strong><bdi dir="auto">${escapeHtml(excerpt)}</bdi>
     </button>`;
   }
@@ -5186,7 +5209,7 @@ const messageActions = (() => {
   }
 
   function annotate(bubble, message) {
-    const removed = messageTools.isRemoved(message.id);
+    const removed = messageTools.isHidden(message);
     const available = removed ? {} : capabilities(message);
     const citation = removed ? "" : quote(message);
     const badges = removed ? "" : reactions(message);
@@ -5203,7 +5226,7 @@ const messageActions = (() => {
         `<p class="reaction-error" role="status">Reacción no entregada. ${escapeHtml(error)}</p>`);
       if (tools || badges) bubble.insertAdjacentHTML("beforeend", tools + badges);
     }
-    bubble.classList.toggle("is-reacting", pending.has(message.id));
+    bubble.classList.toggle("is-reacting", !removed && pending.has(message.id));
   }
 
   function sync(chat, rows) {
@@ -5227,7 +5250,8 @@ const messageActions = (() => {
     if (!conversation || !thread.contains(bubble) || getActiveView() !== "crm" ||
         getActiveConversation()?.id !== conversation.id || conversation.id !== thread.dataset.conversationId) return;
     const id = bubble.dataset.threadKey.slice(4);
-    if (nodes.get(id) === bubble && !messageTools.isRemoved(id)) return messages.get(id);
+    const message = messages.get(id);
+    if (message && nodes.get(id) === bubble && !messageTools.isHidden(message)) return message;
   }
 
   let jump = 0;
@@ -5501,7 +5525,7 @@ const messageActions = (() => {
     <script>
 // Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
-async function sendReplyBatch(draft, { upload, send, progress, accepted, templateItem }) {
+async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   const { id, channel, phone, contactId, name, customName } = draft.conversation;
   const recipient = {
     channel, conversationId: id, to: channel === "whatsapp" ? phone : contactId,
@@ -5510,10 +5534,6 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted, templat
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
       draft.items.some(item => !item.prepared || item.error)) return;
-  // Only the exact file reviewed by the user can incur a template charge.
-  if (templateItem && (channel !== "whatsapp" || !draft.items.includes(templateItem) || draft.reply ||
-      templateItem.shareLink || !["image","video"].includes(templateItem.type) ||
-      (total > 1 && templateItem.text.trim()))) throw new Error("Revisa el archivo de la plantilla.");
   const reply = draft.reply;
   if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
     throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
@@ -5559,7 +5579,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted, templat
       await post(draft.text.trim(), null, () => { draft.text = ""; });
     }
     while (draft.items.length && !draft.disposed) {
-      const item = templateItem || draft.items[0];
+      const item = draft.items[0];
       draft.index = draft.items.indexOf(item);
       const label = total > 1 ? `${total - draft.items.length + 1} de ${total} · ` : "";
       if (!item.uploaded) {
@@ -5568,15 +5588,6 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted, templat
         if (draft.disposed) return;
         if (!uploaded?.mediaId && !uploaded?.storagePath) throw new Error("La carga quedó incompleta.");
         item.uploaded = uploaded;
-      }
-      if (templateItem) {
-        await post("", item, () => {
-          draft.items.splice(draft.items.indexOf(item), 1);
-          draft.index = Math.max(0, Math.min(draft.index, draft.items.length - 1));
-          // Meta requires the approved body. Leave the comment as unsent text.
-          if (item.text.trim()) draft.text = item.text;
-        });
-        break;
       }
       // An audio message has no caption. Social channels also need a separate text.
       if (item.text.trim() && (item.type === "audio" || channel !== "whatsapp")) {
@@ -5654,7 +5665,6 @@ function createChatComposer({
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
     </button>`;
   recording.before(quote);
-  const review = document.createElement("dialog");
   const drafts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
   let previewed = null, thumbnailKey = "", viewVersion = 0;
@@ -5789,10 +5799,6 @@ function createChatComposer({
 
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
-    if (review.open && !replyWindow.closed) {
-      closeReview();
-      toast("El chat ya permite enviar sin plantilla. Revisa tu borrador.");
-    }
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
     const pending = draft?.items.some(item => !item.prepared || item.error);
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
@@ -5806,12 +5812,12 @@ function createChatComposer({
     byId("recordVoice").hidden = !mic;
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
-    replyWindow.updateShare(disabled ? null : selected(draft));
+    replyWindow.updateShare(disabled ? null : draft, input.value.trim());
     messenger.lock(disabled);
     submit.disabled = disabled || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
       messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
-      wa && replyWindow.closed ? (["image","video"].includes(selected(draft)?.type) ? "Enviar con plantilla" : "Continuar en WhatsApp") :
+      wa && replyWindow.closed ? "Continuar en WhatsApp" :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -6034,7 +6040,7 @@ function createChatComposer({
   // The destination can acquire a draft while the source files are loading.
   // Check before switching chats and again when installing the preview.
   function canForwardTo(id) {
-    if (typeof id !== "string" || !id.trim() || capture || review.open) return false;
+    if (typeof id !== "string" || !id.trim() || capture) return false;
     const draft = drafts.get(id);
     if (!draft) return true;
     if (locked(draft) || draft.checking || draft.stopping || draft.reply || draft.items.length || draft.text) return false;
@@ -6048,7 +6054,7 @@ function createChatComposer({
     for (const file of files) {
       if (!(file instanceof File) || !file.size) return false;
     }
-    // Copy only the editable content. Uploads, replies and template choices
+    // Copy only the editable content. Uploads and replies
     // from the original conversation must never follow it to another chat.
     const draft = active;
     draft.text = text;
@@ -6124,7 +6130,6 @@ function createChatComposer({
 
   function leave() {
     viewVersion++;
-    closeReview();
     replyWindow.select(null);
     messenger.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
@@ -6623,196 +6628,18 @@ function createChatComposer({
     return apiForm("/api/media/upload", data);
   }
 
-  // Enter can open this review but never authorize a charge. The recipient and file
-  // must still match the preview when a person confirms a template send.
-  review.id = "waTemplateReview";
-  review.setAttribute("aria-labelledby", "waTemplateTitle");
-  document.body.append(review);
-  let catalogRequest;
-  function closeReview() {
-    catalogRequest?.abort();
-    catalogRequest = null;
-    if (review.open) review.close();
-    review.replaceChildren();
-  }
-
-  function showManualSend(draft) {
-    const recipient = draft.conversation.phone || draft.conversation.contactId;
-    const phone = normalizePhone(recipient);
-    const text = input.value.trim();
-    const item = selected(draft);
-    const file = item?.prepared;
-    const files = draft.items.map(i => i.prepared);
-    let shareable = false;
-    try { shareable = file && navigator.share && navigator.canShare?.({ files }); } catch {}
-    closeReview();
-    review.innerHTML = `<header><h2 id="waTemplateTitle">Continuar en WhatsApp</h2>
-        <button type="button" aria-label="Cerrar" data-wa-cancel>×</button></header>
-      <p>Para <strong dir="auto">${escapeHtml(getConversationDisplayName(draft.conversation))}</strong> · ${escapeHtml(recipient || "")}</p>
-      <p class="wa-template-body" dir="auto"></p>
-      <p>Después de 24 horas, Meta solo acepta plantillas aprobadas desde el CRM. Puedes continuar en WhatsApp o esperar a que el cliente escriba.</p>
-      <p>${file ? "Si abres el chat, adjunta los archivos manualmente. " : ""}${draft.reply ? "La cita se queda en el CRM. " : ""}El borrador se conservará aquí.</p>
-      <div class="wa-billing-actions">
-        ${shareable ? '<button type="button" data-wa-forward-files>Compartir archivos</button>' : ""}
-        ${/^\d{7,15}$/.test(phone) ? '<button type="button" data-wa-open-text>Abrir WhatsApp</button>' : ""}
-        <button type="button" data-wa-refresh-window>Actualizar</button>
-      </div>`;
-    review.querySelector(".wa-template-body").textContent = [file?.name, text].filter(Boolean).join(" · ");
-    review.querySelector("[data-wa-cancel]").onclick = closeReview;
-    review.querySelector("[data-wa-refresh-window]").onclick = () => {
-      closeReview();
-      replyWindow.verify();
-    };
-    const valid = () => {
-      const ok = draft === active && canEdit() && normalizePhone(active.conversation.phone || active.conversation.contactId) === phone &&
-        text === input.value.trim() && files.length === draft.items.length &&
-        files.every((f,i) => f === draft.items[i].prepared);
-      if (!ok) { closeReview(); toast("El borrador cambió. Vuelve a revisarlo."); }
-      return ok;
-    };
-    const open = review.querySelector("[data-wa-open-text]");
-    if (open) open.onclick = () => {
-      if (!valid()) return;
-      window.open("https://wa.me/" + phone + (text ? "?text=" + encodeURIComponent(text) : ""), "_blank", "noopener,noreferrer");
-      closeReview();
-    };
-    const share = review.querySelector("[data-wa-forward-files]");
-    if (share) share.onclick = async () => {
-      if (!valid()) return;
-      try { await navigator.share({files}); if (draft === active) closeReview(); }
-      catch (error) { if (error.name !== "AbortError") toast("Guarda y adjunta los archivos directamente en WhatsApp."); }
-    };
-    review.showModal();
-  }
-
-  async function showTemplates() {
-    const draft = active;
-    const item = selected(draft);
-    const file = item?.prepared;
-    if (!canEdit() || !replyWindow.closed || !file || item.error || !["image","video"].includes(item.type)) return;
-    if (item.shareLink) return showManualSend(draft);
-    const recipient = draft.conversation.phone;
-    const comment = item.text || "";
-    const count = draft.items.length;
-    body.querySelector("video")?.pause();
-    closeReview();
-    const request = catalogRequest = new AbortController();
-    const title = item.type === "video" ? "video" : "foto";
-    review.innerHTML = `<header><h2 id="waTemplateTitle">Enviar con plantilla</h2>
-        <button type="button" aria-label="Cerrar" data-wa-cancel>×</button></header>
-      <p>Para <strong dir="auto">${escapeHtml(getConversationDisplayName(draft.conversation))}</strong> · ${escapeHtml(recipient || "")}</p>
-      <div class="wa-template-file">
-        ${item.type === "video" ? '<video playsinline muted controls preload="metadata"></video>' : '<img alt="Foto seleccionada">'}
-        <div><strong dir="auto">${escapeHtml(file.name)}</strong><small>${formatBytes(file.size)}${item.type==="video" && (item.mute || item.sourceHasAudio===false) ? " · Sin audio" : ""}</small></div>
-      </div>
-      <div data-wa-options role="status">Consultando plantillas de Meta…</div>`;
-    review.querySelector("video,img").src = item.url;
-    review.querySelector("[data-wa-cancel]").onclick = closeReview;
-    review.showModal();
-    const options = review.querySelector("[data-wa-options]");
-    if (draft.reply || (count > 1 && comment.trim())) {
-      options.textContent = draft.reply
-        ? "La plantilla no admite citas. Quita la cita y vuelve a pulsar Enviar. El archivo se conserva."
-        : "Las plantillas usan texto fijo. Quita el comentario de esta foto o video, o deja un solo archivo.";
-      return;
-    }
-    try {
-      const result = await api("/api/whatsapp/media-templates", {signal:request.signal});
-      if (request !== catalogRequest) return;
-      if (!result.allowed) {
-        options.textContent = "Para usar plantillas entra con el código de administración. También puedes compartir el archivo desde tu teléfono.";
-        return;
-      }
-      replyWindow.billing(result.billing?.blocked === true);
-      if (result.billing?.blocked) {
-        const share = form.querySelector("[data-wa-share]");
-        options.innerHTML = `<div class="wa-billing">
-            <strong>Meta bloqueó el envío por un problema de pago</strong>
-            <p>Revisa WhatsApp Bormex en Cuentas de mensajes. Tu archivo se conserva.</p>
-            <a href="https://business.facebook.com/latest/billing_hub?business_id=1209100500255320" target="_blank" rel="noopener noreferrer">Revisar facturación de WhatsApp ↗</a>
-          </div>
-          <p>${share.hidden ? "Guarda el archivo y adjúntalo al chat en WhatsApp." : "Para compartirlo ahora, elige WhatsApp y el contacto en tu dispositivo."}</p>
-          <div class="wa-billing-actions">
-            <button type="button" data-wa-manual>${share.hidden ? "Volver al archivo" : "Compartir " + title}</button>
-            <button type="button" data-wa-recheck>Volver a consultar</button>
-          </div>`;
-        options.querySelector("[data-wa-recheck]").onclick = showTemplates;
-        options.querySelector("[data-wa-manual]").onclick = () => {
-          const ready = request === catalogRequest && active === draft && canEdit() &&
-            selected(active) === item && item.prepared === file && draft.conversation.phone === recipient;
-          closeReview();
-          if (ready && !share.hidden) share.click();
-        };
-        return;
-      }
-      const matches = result.templates.filter(option => option.type === item.type && option.status === "APPROVED");
-      if (!matches.length) {
-        options.textContent = result.pending?.includes(item.type)
-          ? "Meta está revisando la plantilla. Podrás usarla cuando la apruebe."
-          : "Aún no hay una plantilla aprobada para esta " + (item.type === "image" ? "foto." : "clase de archivo.") +
-            " Se necesita una plantilla con encabezado de " + title + " y texto fijo. Puedes compartir el archivo desde el teléfono.";
-        return;
-      }
-      options.innerHTML = `<label ${matches.length === 1 ? "hidden" : ""}>Plantilla aprobada<select data-wa-choice>${matches.map((option,i) =>
-        `<option value="${i}">${escapeHtml(option.name)} · ${escapeHtml(option.language)}</option>`).join("")}</select></label>
-        <p class="wa-template-body" dir="auto"></p>
-        ${count > 1 ? "<p>Se enviará solo este archivo. Los demás quedarán pendientes.</p>" : ""}
-        ${comment.trim() ? "<p>Se enviará el texto aprobado. Tu comentario quedará como borrador sin enviar.</p>" : ""}
-        <p><span data-wa-category></span> · Meta puede cobrar este envío.</p>
-        <label class="wa-template-confirm"><input type="checkbox"> El cliente pidió este archivo y aceptó recibirlo por WhatsApp.</label>
-        <button type="button" data-wa-confirm disabled>Enviar ${title} con plantilla</button>`;
-      const select = options.querySelector("select");
-      const consent = options.querySelector("input");
-      const confirm = options.querySelector("button");
-      const update = () => {
-        const option = matches[select.selectedIndex];
-        options.querySelector(".wa-template-body").textContent = option.text;
-        options.querySelector("[data-wa-category]").textContent = option.category === "UTILITY" ? "Utilidad" : "Marketing";
-        consent.checked = false;
-        confirm.disabled = true;
-      };
-      select.onchange = update;
-      consent.onchange = () => { confirm.disabled = !consent.checked; };
-      update();
-      confirm.onclick = () => {
-        if (request !== catalogRequest || !consent.checked || confirm.disabled) return;
-        confirm.disabled = true;
-        const choice = matches[select.selectedIndex];
-        if (active !== draft || selected(active) !== item || draft.conversation.phone !== recipient ||
-            item.prepared !== file || !canEdit() || !replyWindow.closed || draft.items.length !== count ||
-            draft.reply || (item.text || "") !== comment || item.error || item.shareLink || !whatsappReady) {
-          closeReview();
-          return toast("El chat o el archivo cambió. Revisa el borrador antes de enviar.");
-        }
-        closeReview();
-        submitDraft({...choice, confirmed:true});
-      };
-    } catch (error) {
-      if (request === catalogRequest) options.textContent = error.status ? error.message : "No se pudo consultar a Meta. Vuelve a intentarlo.";
-    }
-  }
-
-  // Held Enter from the composer must never confirm a billable send.
-  review.addEventListener("keydown", event => {
-    if (event.key === "Enter" && (event.repeat || event.target.closest("[data-wa-confirm]"))) event.preventDefault();
-    event.stopPropagation();
-  });
-  for (const name of ["click","paste"]) review.addEventListener(name,event=>event.stopPropagation());
-  review.addEventListener("cancel",event=>{ event.preventDefault(); closeReview(); });
-  form.querySelector("[data-wa-template]").addEventListener("click", showTemplates);
-
   form.addEventListener("submit", event => {
     event.preventDefault();
     submitDraft();
   });
 
-  async function submitDraft(mediaTemplate) {
-    if (!canEdit() || (!mediaTemplate && (submit.disabled || submit.hidden))) return;
+  async function submitDraft() {
+    if (!canEdit() || submit.disabled || submit.hidden) return;
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
     const pendingCheck = replyWindow.pending || messenger.pending;
-    if (!mediaTemplate && pendingCheck) {
+    if (pendingCheck) {
       if (draft.checking) return;
       const value = input.value, items = draft.items.slice(), reply = draft.reply;
       draft.checking = true;
@@ -6823,11 +6650,13 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
-    if (replyWindow.closed && !mediaTemplate) {
-      if (review.open || draft.conversation.channel !== "whatsapp") return;
-      return ["image","video"].includes(selected(draft)?.type) ? showTemplates() : showManualSend(draft);
+    if (replyWindow.closed) {
+      if (draft.conversation.channel === "whatsapp") {
+        replyWindow.updateShare(draft, input.value.trim());
+        return replyWindow.continueInWhatsApp();
+      }
+      return;
     }
-    if (mediaTemplate && !replyWindow.closed) return;
     // This opt-in belongs only to this chat and the manually submitted batch.
     const agent = draft.conversation.channel === "messenger" && messenger.consume(draft);
     draft.messengerError = false;
@@ -6837,14 +6666,12 @@ function createChatComposer({
     let historyError = "", progressItem = null;
     try {
       await sendReplyBatch(draft, {
-        templateItem: mediaTemplate ? selected(draft) : null,
         upload: (item, onProgress, recipient) => uploadFile(draft, item, onProgress, recipient),
         async send(payload) {
           const timer = setTimeout(() => {
             if (!draft.disposed && draft.sending) setFeedback(draft, "Esperando confirmación del canal…");
           }, 4000);
           try {
-            if (mediaTemplate) payload.mediaTemplate = mediaTemplate;
             if (agent) payload.messengerAgent = true;
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
@@ -6881,12 +6708,11 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
-      if (mediaTemplate && [141006,131042].includes(Number(error.code)) && draft === active) replyWindow.billing(true);
       const messengerClosed = draft.conversation.channel === "messenger" && [2018278,2534022].includes(Number(error.code));
       if (messengerClosed) messenger.reject(draft);
       if (agent && error.status === 409) messenger.recheck(draft);
-      const pending = draft.items.length && !expired && !messengerClosed && !agent && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
-      const reason = messengerClosed && !agent && messenger.offersAgent(draft)
+      const pending = draft.items.length && !expired && !messengerClosed && !agent ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const reason = expired ? "El plazo de WhatsApp venció. Conservamos tu borrador." : messengerClosed && !agent && messenger.offersAgent(draft)
         ? "Venció el envío normal. Si respondes a una consulta pendiente, marca la casilla y pulsa Enviar."
         : error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
@@ -6920,12 +6746,11 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   const thread = document.getElementById("messageThread");
   const native = notice.querySelector("[data-wa-native]");
   const share = notice.querySelector("[data-wa-share]");
-  const templateButton = notice.querySelector("[data-wa-template]");
+  const save = notice.querySelector("[data-wa-save]");
   const check = notice.querySelector("[data-wa-check]");
   const hint = notice.querySelector("[data-wa-hint]");
   let session = null;
   let expiryTimer, request, transfer;
-  let blocked = false;
   const active = s => s && session === s && getActiveConversation()?.id === s.id;
 
   function paint(s) {
@@ -6994,7 +6819,8 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     transfer?.abort();
     transfer = null;
     share.onclick = null;
-    templateButton.hidden = true;
+    save.removeAttribute("href");
+    save.hidden = share.hidden = true;
     session = null;
     notice.hidden = true;
     native.removeAttribute("href");
@@ -7011,7 +6837,9 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session;
     if (!active(s)) return;
     s.messages = messages;
-    const event = messages.findLast(m => m.direction === "inbound" || expired(m));
+    const event = messages.findLast(m => expired(m) || (m.direction === "inbound" && m.windowEligible !== false &&
+      !m.deleted && m.status !== "deleted" && !["revoke","deleted","reaction","system","status"].includes(m.type) &&
+      !(!m.type && m.sourceField === "messages" && m.text === "[revoke]" && !m.attachments?.length)));
     if (!event || event.id === s.latest) return;
     const first = !s.latest;
     s.latest = event.id;
@@ -7133,39 +6961,68 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     }
   });
 
-  function updateShare(item) {
-    const file = item?.prepared;
-    const media = ["image","video"].includes(item?.type);
-    const video = item?.type === "video";
-    const shareLabel = video ? "Compartir video" : "Compartir foto";
-    templateButton.hidden = !session?.closed || !media || !file || Boolean(item.error);
-    const available = session?.closed && file && media && !item.error && canShareFile(file);
-    // No persistent warning when a conversation is idle. The normal send
-    // action routes through the live catalog, even after a past payment failure.
-    notice.hidden = templateButton.hidden;
-    if (!notice.hidden) {
-      templateButton.textContent = blocked ? "Consultar plantilla" : "Ver plantilla";
-      hint.textContent = blocked ? "Consulta si Meta ya habilitó el pago." : "Revisa el texto aprobado al enviar.";
+  // Keep external sharing separate from the API. Only the user can select
+  // a recipient in the system picker. A share never consumes an unsent draft.
+  function updateShare(draft, text = "") {
+    const s = session, items = draft?.items || [];
+    const item = items[draft?.index || 0];
+    const ready = active(s) && s.closed && draft?.conversation?.id === s.id &&
+      (text || item) && items.every(i => i.prepared && !i.error);
+    notice.hidden = !ready;
+    share.onclick = null;
+    share.hidden = save.hidden = true;
+    save.removeAttribute("href");
+    if (!ready) {
+      native.removeAttribute("href");
+      return;
     }
-    share.textContent = shareLabel;
-    share.hidden = !available;
-    share.onclick = !available ? null : async () => {
-      // User chooses the app and recipient. Never mark a system share as delivered.
-      try { await navigator.share({ files: [file] }); }
-      catch (error) { if (error.name !== "AbortError") toast("Guarda el archivo y adjúntalo en WhatsApp."); }
-    };
+    const phone = normalizePhone(draft.conversation.phone || draft.conversation.contactId);
+    native.hidden = !/^\d{7,15}$/.test(phone);
+    if (native.hidden) native.removeAttribute("href");
+    else native.href = "https://wa.me/" + phone + (text ? "?text=" + encodeURIComponent(text) : "");
+    const files = items.map(i => i.prepared);
+    const payload = { files };
+    if (text && files.length === 1) payload.text = text;
+    if (item) {
+      save.hidden = false;
+      save.href = item.url;
+      save.download = item.prepared.name;
+      save.textContent = files.length > 1 ? "Guardar selección" : "Guardar";
+      try { share.hidden = !(navigator.share && navigator.canShare?.(payload)); } catch {}
+    }
+    hint.textContent = draft.reply ? "La cita queda en el CRM." :
+      !item ? "Completa el envío en WhatsApp." : share.hidden ? "Guarda y adjunta el archivo en el chat." :
+      files.length > 1 ? "Elige el contacto. Los comentarios quedan aquí." : "Elige WhatsApp y el contacto.";
+    if (!share.hidden) {
+      share.textContent = files.length > 1 ? "Compartir " + files.length : "Compartir";
+      share.onclick = async () => {
+        if (!active(s) || !s.closed || s.sharing) return;
+        s.sharing = true;
+        try { await navigator.share(payload); }
+        catch (error) {
+          if (active(s) && error.name !== "AbortError") toast("Guarda el archivo y adjúntalo en WhatsApp.");
+        } finally { s.sharing = false; }
+      };
+    }
+  }
+
+  function continueInWhatsApp() {
+    if (notice.hidden || !active(session) || !session.closed) return;
+    if (!share.hidden) return share.onclick();
+    if (!save.hidden) {
+      hint.textContent = "Guarda y adjunta en WhatsApp. Tu borrador sigue aquí.";
+      save.focus({ preventScroll:true });
+      return;
+    }
+    if (!native.hidden && native.href) window.open(native.href, "_blank", "noopener,noreferrer");
+    else toast("Revisa el número del contacto. Tu borrador sigue aquí.");
   }
 
   check.addEventListener("click", verify);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) verify(); });
   return {
     select, actions, reject, updateShare, verify,
-    billing(value) {
-      blocked = value;
-      if (active(session)) {
-        refreshButtons();
-      }
-    },
+    continueInWhatsApp,
     observe,
     get pending() { return session?.pending; },
     get closed() { return !!session?.closed; },
@@ -10274,7 +10131,7 @@ const inboxSync = createInboxSync({
     mergeRemoteState(delta);
     if (delta.conversations.length || delta.messages.length) window.crmStages?.requestTotals?.();
     for (const message of state.messages) {
-      if (message.conversationId !== delta.conversationId) continue;
+      if (message.conversationId !== delta.conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
       const update = delta.reactionsByMessage[message.id];
       if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
     }
@@ -12376,7 +12233,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     // A reaction may target a message earlier than the most recent history page.
     if (remoteState.reactionsByMessage) {
       for (const message of state.messages) {
-        if (message.conversationId !== conversationId) continue;
+        if (message.conversationId !== conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
         const update = remoteState.reactionsByMessage[message.id];
         if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
       }
@@ -12555,10 +12412,9 @@ function renderCrm({ listOnly = false } = {}) {
   const activeAttribution = getConversationAttribution(active);
   const messageLoad = getConversationMessageState(activeConversationId);
   messageLoad.lastAccess = Date.now();
-  const messages = [...(state.messages || [])]
-    .filter((message) => message.conversationId === activeConversationId)
-    .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
-  chatComposer.observeWindow(messages);
+  const history = messageTools.history(activeConversationId);
+  const messages = messageTools.threadRows(history);
+  chatComposer.observeWindow(messages.filter(m => !messageTools.isDeleted(m)));
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
   const teamMenuOpen = header.querySelector(".team-menu[open]");
@@ -12627,7 +12483,7 @@ function renderCrm({ listOnly = false } = {}) {
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
       const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
       previousDay = day;
-      if (messageTools.isRemoved(message.id)) return divider + messageTools.placeholder(message);
+      if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
@@ -12643,7 +12499,7 @@ function renderCrm({ listOnly = false } = {}) {
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
-  messageActions.sync(active, messages);
+  messageActions.sync(active, history);
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -12669,6 +12525,10 @@ function updateMessageThread(thread, html, conversationId) {
   next.forEach((candidate, index) => {
     const previous = existing.get(candidate.dataset.threadKey);
     let node = candidate;
+    if (candidate.dataset.contentKey === "deleted" && previous?.querySelector(".attachment-list")) {
+      // The gallery may still hold a copy of the media that was just withdrawn.
+      threadMedia.leave();
+    }
     if (previous && candidate.dataset.contentKey !== undefined && previous.dataset.contentKey === candidate.dataset.contentKey) {
       // Keep the live video/audio element; receipts can change independently.
       const meta = previous.querySelector(".message-meta");
@@ -13334,10 +13194,21 @@ function mergeRemoteRows(localRows = [], remoteRows, dateFields = []) {
 }
 
 function mergeRemoteRow(existing, incoming, dateFields = []) {
+  // A late history page, reaction or receipt must never restore withdrawn
+  // content. A deletion delta may contain only the ID and the new status.
+  if ((existing?.conversationId || incoming.conversationId) &&
+      (incoming.deleted || incoming.status === "deleted" || existing?.deleted || existing?.status === "deleted")) {
+    const { id, conversationId, channel, direction, at, deletedAt } = { ...existing, ...incoming };
+    return { id, conversationId, channel, direction, at, deletedAt, deleted:true, status:"deleted",
+      type:"deleted", text:"", attachments:[], windowEligible:false };
+  }
   if (!existing) return incoming;
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
   const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  if (existing.replyTo?.deleted && existing.replyTo.id === (incoming.replyToId || incoming.replyTo?.id)) {
+    merged.replyTo = existing.replyTo;
+  }
   // An in-flight history refresh may finish after the user changes an emoji.
   if (existing.direction === "outbound" && incoming.direction === "outbound") {
     // A late POST response or old history page cannot undo a newer WhatsApp receipt.

@@ -994,6 +994,8 @@ function extractWhatsAppEvents(payload) {
         });
       }
       for (const message of getWhatsAppMessageItems(value)) {
+        // The local inbox has no resolver for WhatsApp deletion events.
+        if (String(message.type || "").toLowerCase() === "revoke") continue;
         const fromPhone = normalizePhone(message.from || message.sender?.wa_id || message.sender?.id || "");
         const toPhone = normalizePhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
@@ -1024,6 +1026,7 @@ function extractWhatsAppEvents(payload) {
           at,
           status: isEcho ? "sent" : "received",
           sourceField: field,
+          ...(typeof message.type === "string" ? { type: message.type } : {}),
           attachments: extractMessageAttachments(message),
         });
 
@@ -1095,7 +1098,7 @@ function collectNestedWhatsAppMessages(root) {
       for (const item of node) visit(item, depth + 1);
       return;
     }
-    if (typeof node !== "object") return;
+    if (typeof node !== "object" || String(node.type || "").toLowerCase() === "revoke") return;
     if (looksLikeWhatsAppMessage(node)) {
       found.set(String(node.id || `${node.from || ""}_${node.to || ""}_${node.timestamp || Math.random()}`), node);
     }

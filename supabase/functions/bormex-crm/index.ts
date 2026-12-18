@@ -366,6 +366,11 @@ function normalizeWhatsAppEventPhone(value: unknown) {
   return /^\d{11,15}$/.test(digits) ? digits : normalizePhone(value);
 }
 
+// A revoke is a protocol event. A customer can also type the literal "[revoke]".
+function isWhatsAppRevoke(message: any) {
+  return String(message?.type || "").toLowerCase() === "revoke";
+}
+
 function extractAdsFaqInputs(payload: any): any[] {
   const result: any[] = [];
   const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
@@ -376,6 +381,7 @@ function extractAdsFaqInputs(payload: any): any[] {
     for (const change of entry.changes || []) {
       if (change.field !== "messages" || String(change.value?.metadata?.phone_number_id) !== phoneId) continue;
       for (const message of change.value?.messages || []) {
+        if (isWhatsAppRevoke(message)) continue;
         const from = String(message.from || "");
         // Preserve international numbers; only strip Mexico's historic mobile 1.
         const phone = /^521\d{10}$/.test(from) ? "52" + from.slice(3) : from;
@@ -418,9 +424,9 @@ async function pauseAdsFaq(conversationId: string) {
   await faqRpc("bormex_pause_ads_faq", { p_conversation_id: conversationId });
 }
 
-async function handleAdsFaqWebhook(body: any, verified: boolean) {
+async function handleAdsFaqWebhook(body: any, verified: boolean, revoked?: RevokedTargets) {
   if (!verified || dualhookRuntimeEnabled()) return { skipped: "unverified_or_unsupported" };
-  const inputs = extractAdsFaqInputs(body);
+  const inputs = extractAdsFaqInputs(body).filter(input => !wasRevoked(revoked, input.id, input.conversationId, "inbound"));
   if (!inputs.length) return { skipped: "no_customer_messages" };
   const config = await readAdsFaqConfig();
   if (!config.enabled) return { skipped: "disabled" };
@@ -527,9 +533,7 @@ Deno.serve(async (req) => {
       if (changes.conversationId !== chat || !Array.isArray(changes.messages) ||
           changes.messages.some((m: any) => m.conversationId !== chat)) throw new HttpError(502, "No se pudo actualizar este chat.");
       await hydrateQuotes(changes.messages, chat);
-      for (const row of changes.messages) {
-        if (Object.hasOwn(changes.reactionsByMessage || {}, row.id)) Object.assign(row, changes.reactionsByMessage[row.id]);
-      }
+      applyChatReactions(changes.messages, changes.reactionsByMessage);
       return json(await withMediaTickets(changes));
     }
 
@@ -901,8 +905,13 @@ Deno.serve(async (req) => {
       await verifyMetaSignature(req, rawBody);
       const body = rawBody ? JSON.parse(rawBody) : {};
       const whatsappSignatureVerified = await verifyWhatsAppReceiptSignature(req, rawBody);
-      const payload = extractWhatsAppEvents(body, whatsappSignatureVerified);
+      let payload = extractWhatsAppEvents(body, whatsappSignatureVerified);
       const receipts = whatsappSignatureVerified ? extractWhatsAppReceipts(body) : [];
+      // Check once per batch. Only a delayed original requires rebuilding the
+      // previews, unread deltas, photo copies and leads without that message.
+      const revoked = await readRevokedTargets(payload.messages);
+      if (revoked.size) payload = extractWhatsAppEvents(body, whatsappSignatureVerified, revoked);
+      for (const event of payload.revokeEvents) addRevokedTarget(revoked, event);
       // The inbox should not have to wait for lead attribution or a preview update.
       await Promise.all([
         upsertItems("messages", payload.messages),
@@ -910,19 +919,22 @@ Deno.serve(async (req) => {
         upsertItems("leads", payload.leads),
         storeWhatsAppMessages(receipts, true),
       ]);
-      await storeReactionEvents(payload.reactionEvents, receipts);
+      // A batch can include the original and its revoke in either order.
+      await storeReactionEvents(payload.reactionEvents.filter(event =>
+        !wasRevoked(revoked, event.targetId, event.conversationId)), receipts);
+      await storeRevokeEvents(payload.revokeEvents);
       if (payload.incomingPhotos.length) {
         const copies = archiveIncomingPhotos(payload.incomingPhotos);
         if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(copies);
         else await copies;
       }
       let adsFaq: any = { skipped: "not_processed" };
-      const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified).catch(() => {
+      const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified, revoked).catch(() => {
         console.error("ads_faq_webhook_attention"); return { attentionRequired: true };
       });
       if (typeof EdgeRuntime !== "undefined") { EdgeRuntime.waitUntil(faqWork); adsFaq = { queued: true }; }
       else adsFaq = await faqWork;
-      const metaCapi = await sendWhatsAppLeadsToMetaCapi(body);
+      const metaCapi = await sendWhatsAppLeadsToMetaCapi(body, revoked);
       await rememberWebhookEvent("whatsapp", body, { ...payload, receipts, metaCapi });
       await setSetting("lastWebhookAt", new Date().toISOString());
       return json({ ok: true, leads: payload.leads.length, messages: payload.messages.length, receipts: receipts.length, metaCapi, adsFaq });
@@ -1346,9 +1358,7 @@ async function readConversationMessages(
   const page = rows.slice(0, requested).map((row: { data: unknown }) => row.data as Record<string, any>);
   const oldest = page[page.length - 1];
   await hydrateQuotes(page, conversationId);
-  for (const row of page) {
-    if (Object.hasOwn(reactionsByMessage, row.id)) Object.assign(row, reactionsByMessage[row.id]);
-  }
+  applyChatReactions(page, reactionsByMessage);
   return {
     partial: true,
     conversationId,
@@ -2242,10 +2252,36 @@ function todayInBusinessTimeZone() {
   return `${value.year}-${value.month}-${value.day}`;
 }
 
-type ReactionEvent = {
+type MessageActionEvent = {
   eventId: string; targetId: string; conversationId: string;
-  actor: "inbound" | "outbound"; emoji: string; at: string;
+  actor: "inbound" | "outbound"; at: string;
 };
+type ReactionEvent = MessageActionEvent & { emoji: string };
+type RevokedTarget = Pick<MessageActionEvent, "targetId" | "conversationId" | "actor">;
+type RevokedTargets = Map<string, RevokedTarget[]>;
+
+function addRevokedTarget(targets: RevokedTargets, row: RevokedTarget) {
+  const matches = targets.get(row.targetId);
+  if (matches) matches.push(row);
+  else targets.set(row.targetId, [row]);
+}
+
+function wasRevoked(targets: RevokedTargets | undefined, id: string, chat: string, actor?: "inbound" | "outbound") {
+  return targets?.get(id)?.some(row => row.conversationId === chat && (!actor || row.actor === actor));
+}
+
+async function readRevokedTargets(messages: Array<{ id: string }>): Promise<RevokedTargets> {
+  const targets: RevokedTargets = new Map();
+  if (!messages.length) return targets;
+  const ids = [...new Set(messages.map(row => row.id))];
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_revoked_ids", {
+    method: "POST", body: JSON.stringify({ p_ids: ids }),
+  });
+  const rows = response.ok ? await response.json() : null;
+  if (!Array.isArray(rows)) throw new HttpError(503, "No se pudieron verificar los mensajes eliminados.");
+  for (const row of rows) addRevokedTarget(targets, row);
+  return targets;
+}
 
 function validActionId(id: unknown): id is string {
   return typeof id === "string" && id.length > 0 && id.length <= 512 && !/[\s\x00-\x1f\x7f]/.test(id);
@@ -2276,6 +2312,14 @@ async function storeReactionEvents(events: ReactionEvent[], receipts: Array<Reco
   if (!response.ok) throw new HttpError(503, "No se pudieron guardar las reacciones.");
 }
 
+async function storeRevokeEvents(events: MessageActionEvent[]) {
+  if (!events.length) return;
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_revoke_messages", {
+    method: "POST", body: JSON.stringify({ p_events: events }),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudieron procesar los mensajes eliminados.");
+}
+
 async function messageTarget(conversationId: string, id: unknown) {
   if (!validActionId(conversationId) || !validActionId(id)) throw new HttpError(400, "Selecciona un mensaje válido.");
   const [chat, message] = await Promise.all([readItemById("conversations", conversationId), readItemById("messages", id)]);
@@ -2288,18 +2332,28 @@ async function messageTarget(conversationId: string, id: unknown) {
   const contact = message.direction === "inbound" ? message.from : message.to;
   if (!to || (contact && normalizeChannelRecipient(channel, contact) !== to) ||
       !["inbound", "outbound"].includes(message.direction) || ["failed","deleted"].includes(message.status) ||
-      message.type === "reaction" || message.deleted ||
+      message.type === "reaction" || message.deleted || (channel === "whatsapp" && isWhatsAppRevoke(message)) ||
       (channel === "whatsapp" ? !/^wamid\..+/.test(id) : /^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(id))) {
     throw new HttpError(400, "Este mensaje no admite respuestas ni reacciones.");
   }
   return { channel, to, message };
 }
 
+function applyChatReactions(messages: any[], reactionsByMessage?: Record<string, any>) {
+  if (!reactionsByMessage) return;
+  for (const row of messages) {
+    if (!Object.hasOwn(reactionsByMessage, row.id)) continue;
+    if (row.deleted || row.status === "deleted" || (row.channel === "whatsapp" && isWhatsAppRevoke(row))) {
+      delete reactionsByMessage[row.id];
+    } else Object.assign(row, reactionsByMessage[row.id]);
+  }
+}
+
 function quotePreview(original: any) {
   const attachment = original.attachments?.[0];
   const text = String(original.text || attachment?.caption || attachment?.filename || "");
   return { id: original.id, direction: original.direction, text: text.slice(0, 240).replace(/[\ud800-\udbff]$/, ""),
-    type: String(attachment?.type || "") };
+    type: String(attachment?.type || original.type || "") };
 }
 
 async function hydrateQuotes(page: any[], conversationId: string) {
@@ -2313,8 +2367,16 @@ async function hydrateQuotes(page: any[], conversationId: string) {
   for (const row of page) {
     if (!validActionId(row.replyToId)) continue;
     const original = originals.get(row.replyToId);
-    if (original && original.conversationId === conversationId && original.channel === row.channel &&
-        !original.deleted && original.status !== "deleted") row.replyTo = quotePreview(original);
+    if (!original || original.conversationId !== conversationId || original.channel !== row.channel) continue;
+    if (row.deleted || row.status === "deleted" || (original.channel === "whatsapp" && isWhatsAppRevoke(original))) {
+      delete row.replyTo;
+      delete row.replyToId;
+      continue;
+    }
+    if (original.deleted || original.status === "deleted") {
+      if (original.channel === "whatsapp") row.replyTo = { id: original.id, direction: original.direction,
+        deleted: true, type: "deleted", status: "deleted", text: "" };
+    } else row.replyTo = quotePreview(original);
   }
 }
 
@@ -2378,7 +2440,7 @@ async function reactToMessage(body: any) {
 }
 
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
-const WHATSAPP_WINDOW_ERROR = "WhatsApp cerró el plazo de 24 horas para responder. Espera un mensaje nuevo del cliente o usa una plantilla aprobada.";
+const WHATSAPP_WINDOW_ERROR = "Terminó el plazo de 24 horas para responder desde el CRM. Envía el mensaje manualmente desde WhatsApp o espera a que el cliente vuelva a escribir.";
 
 function whatsappWindowState(inbound = 0, rejected = 0, now = Date.now()) {
   const expiry = inbound + WHATSAPP_WINDOW_MS;
@@ -2414,7 +2476,7 @@ async function whatsappWindowHistory(conversationId: string, recipient: string) 
         const inbound = ["inbound","in"].includes(m.direction);
         const phone = inbound ? m.from : m.to;
         if (phone && normalizeWhatsAppEventPhone(phone) !== recipient) continue;
-        if (m.windowEligible === false || m.reaction || ["reaction","system","status"].includes(m.type) ||
+        if (m.windowEligible === false || isWhatsAppRevoke(m) || m.reaction || ["reaction","system","status"].includes(m.type) ||
             /^\[(reaction|system|status)\]$/i.test(m.text) || /^Reaccionó\s+\p{Extended_Pictographic}/u.test(m.text)) continue;
         // Compare message times, not the arrival of a delayed failure receipt.
         const at = Date.parse(m.at || (!inbound && m.failedAt) || "");
@@ -2697,6 +2759,7 @@ async function sendCrmMessage(body: any, role = "") {
       id: providerMessageId,
       ...(agent ? {messengerAgent:true} : {}),
       ...(template ? {mediaTemplate:{name:template.name,language:template.language,category:template.category}} : {}),
+      ...(channel === "whatsapp" ? { type: media.type || "text" } : {}),
       ...(replyToId ? { replyToId } : {}),
       conversationId,
       channel,
@@ -3911,20 +3974,21 @@ function extractWhatsAppReceipts(payload: any) {
 }
 
 function whatsappDeliveryErrorMessage(code: number) {
-  if (code === 131047) return "Meta no lo entregó: terminó el plazo de 24 horas para responder. Pide al contacto que escriba de nuevo o utiliza una plantilla aprobada.";
+  if (code === 131047) return "Meta no lo entregó. " + WHATSAPP_WINDOW_ERROR;
   if ([131042, 141006].includes(code)) return "Meta no lo entregó por un problema con el método de pago de la cuenta de WhatsApp Bormex.";
   if (code === 131026) return "WhatsApp no pudo entregar el mensaje al destinatario.";
   if (code === 131053) return "Meta no pudo descargar o procesar el archivo adjunto.";
   return `Meta no entregó el mensaje${code ? ` (código ${code})` : ""}. El contenido se conserva en este chat.`;
 }
 
-function extractWhatsAppEvents(payload: any, signatureVerified = false) {
+function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?: RevokedTargets) {
   const accountId = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID");
   const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   const leads = [];
   const conversations = [];
   const messages = [];
   const reactionEvents: ReactionEvent[] = [];
+  const revokeEvents: MessageActionEvent[] = [];
   const incomingPhotos: ReceivedPhoto[] = [];
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
@@ -3969,6 +4033,18 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
         const phone = isEcho ? toPhone || fromPhone : fromPhone || toPhone;
         if (!phone) continue;
+        if (isWhatsAppRevoke(message)) {
+          // Never infer a missing target from a quote, the event ID or the latest chat message.
+          const targetId = message.revoke?.original_message_id;
+          const seconds = Number(message.timestamp);
+          if (trustedBusinessEvent && /^\d{7,15}$/.test(phone) && phone !== businessPhone && (isEcho ? toPhone : fromPhone) &&
+              validActionId(message.id) && validActionId(targetId) && /^wamid\..+/.test(targetId) &&
+              seconds > 0 && Number.isFinite(new Date(seconds * 1000).getTime())) {
+            revokeEvents.push({ eventId: message.id, targetId, conversationId: "whatsapp_" + phone,
+              actor: isEcho ? "outbound" : "inbound", at: timestampToIso(seconds) });
+          }
+          continue;
+        }
         if (message.type === "reaction" || message.reaction) {
           const targetId = message.reaction?.message_id;
           const emoji = message.reaction?.emoji ?? "";
@@ -3980,6 +4056,8 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           }
           continue;
         }
+        const conversationId = `whatsapp_${phone}`;
+        if (wasRevoked(revoked, message.id, conversationId, isEcho ? "outbound" : "inbound")) continue;
         if (trustedBusinessEvent && field === "messages" && !isEcho && message.type === "image"
             && /^\d{1,40}$/.test(String(message.image?.id || ""))) {
           incomingPhotos.push({ id:String(message.image.id), sha256:String(message.image.sha256 || "") });
@@ -3987,7 +4065,6 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
         const contact = contacts.get(isEcho ? toPhone : fromPhone) || {};
         const textBody = extractMessageText(message);
         const at = timestampToIso(message.timestamp);
-        const conversationId = `whatsapp_${phone}`;
         const referral = message.referral || message.context?.referral || {};
         const attribution = normalizeReferralAttribution(referral, "whatsapp_referral");
         conversations.push({
@@ -4017,6 +4094,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           at,
           status: isEcho ? "sent" : "received",
           sourceField: field,
+          ...(typeof message.type === "string" ? { type: message.type } : {}),
           ...(!isEcho && (["system","status"].includes(message.type) || !(Number(message.timestamp)>0))
             ? {windowEligible:false} : {}),
           attachments: extractMessageAttachments(message),
@@ -4038,11 +4116,11 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
       }
     }
   }
-  return { leads, conversations, messages, reactionEvents, incomingPhotos };
+  return { leads, conversations, messages, reactionEvents, revokeEvents, incomingPhotos };
 }
 
-async function sendWhatsAppLeadsToMetaCapi(payload: any) {
-  const events = await buildWhatsAppLeadCapiEvents(payload);
+async function sendWhatsAppLeadsToMetaCapi(payload: any, revoked?: RevokedTargets) {
+  const events = await buildWhatsAppLeadCapiEvents(payload, revoked);
   if (!events.length) {
     return { ok: true, skipped: true, reason: "no_real_inbound_messages", events: 0 };
   }
@@ -4074,7 +4152,7 @@ async function sendWhatsAppLeadsToMetaCapi(payload: any) {
   }
 }
 
-async function buildWhatsAppLeadCapiEvents(payload: any) {
+async function buildWhatsAppLeadCapiEvents(payload: any, revoked?: RevokedTargets) {
   const events = [];
   const siteUrl = Deno.env.get("BORMEX_SITE_URL") || Deno.env.get("PUBLIC_SITE_URL") || "https://bormex-souvenirs-web.vercel.app/";
   const eventName = Deno.env.get("META_CAPI_EVENT_NAME") || "Lead";
@@ -4089,12 +4167,14 @@ async function buildWhatsAppLeadCapiEvents(payload: any) {
       const businessPhone = normalizePhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
       const messages = Array.isArray(value.messages) ? value.messages.filter(looksLikeWhatsAppMessage) : [];
       for (const message of messages) {
-        if (message.type === "reaction" || message.reaction) continue;
-        const fromPhone = normalizePhone(message.from || message.sender?.wa_id || message.sender?.id || "");
-        const toPhone = normalizePhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
+        if (isWhatsAppRevoke(message) || message.type === "reaction" || message.reaction) continue;
+        const from = message.from || message.sender?.wa_id || message.sender?.id || "";
+        const fromPhone = normalizePhone(from);
+        const to = message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "";
+        const toPhone = normalizePhone(to);
         if (isWhatsAppEcho(message, field, fromPhone, businessPhone)) continue;
         const phone = fromPhone || toPhone;
-        if (!phone) continue;
+        if (!phone || wasRevoked(revoked, message.id, "whatsapp_" + normalizeWhatsAppEventPhone(from || to), "inbound")) continue;
 
         const timestamp = Number(message.timestamp || 0);
         const eventTime = Number.isFinite(timestamp) && timestamp > 0 ? timestamp : Math.floor(Date.now() / 1000);
@@ -4900,6 +4980,7 @@ function collectNestedWhatsAppMessages(root: any) {
     if (looksLikeWhatsAppMessage(node)) {
       found.set(String(node.id || `${node.from || ""}_${node.to || ""}_${node.timestamp || crypto.randomUUID()}`), node);
     }
+    if (isWhatsAppRevoke(node)) return;
     for (const value of Object.values(node)) visit(value, depth + 1);
   };
   visit(root);

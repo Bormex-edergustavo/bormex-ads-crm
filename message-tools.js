@@ -27,12 +27,60 @@ const messageTools = (() => {
     load();
     return removed.has(id);
   }
+  // Older webhook records did not retain type. Never hide a literal text
+  // message or a file caption just because it contains a protocol label.
+  function isRevoke(m, quoteChannel) {
+    if (!m || (m.channel || quoteChannel) !== "whatsapp") return false;
+    if (m.type) return String(m.type).toLowerCase() === "revoke";
+    const legacySource = ["messages","smb_message_echoes"].includes(m.sourceField) ||
+      (quoteChannel === "whatsapp" && !m.sourceField);
+    return m.text === "[revoke]" && legacySource &&
+      !m.attachments?.length && !m.replyToId && !m.replyTo;
+  }
+  const isDeleted = m => !!(m?.deleted || m?.status === "deleted" || m?.type === "deleted");
+  const isHidden = m => isDeleted(m) || isRevoke(m) || isRemoved(m.id);
+
+  // The list and stage previews share this index. A history page or inbox
+  // delta replaces the array, so the old index can be collected on logout.
+  const histories = new WeakMap();
+  function history(chatId) {
+    if (!state.messages) return [];
+    let index = histories.get(state.messages);
+    if (!index) {
+      index = new Map();
+      for (const m of state.messages) {
+        if (!index.has(m.conversationId)) index.set(m.conversationId, []);
+        index.get(m.conversationId).push(m);
+      }
+      histories.set(state.messages, index);
+    }
+    return index.get(chatId) || [];
+  }
+  function threadRows(rows) {
+    if (session && !current(session)) close();
+    return rows.filter(m => {
+      const event = isRevoke(m);
+      if (event || isDeleted(m)) chatComposer.clearRemovedReply(m.id);
+      return !event;
+    }).sort((a,b) => new Date(a.at || 0) - new Date(b.at || 0));
+  }
   function lastText(chat) {
     load();
+    const rows = history(chat.id);
+    const lastAt = Date.parse(chat.lastAt);
+    const last = chat.lastMessageId ? rows.find(m => m.id === chat.lastMessageId)
+      : rows.findLast(m => Date.parse(m.at) === lastAt);
+    if (isRevoke(last)) {
+      const previous = rows.reduce((best, m) => !isRevoke(m) && Date.parse(m.at) <= Date.parse(last.at) &&
+        (!best || Date.parse(m.at) >= Date.parse(best.at)) ? m : best, null);
+      if (!previous) return "";
+      return isHidden(previous) ? "Mensaje eliminado" : previous.text || messageActions.preview(previous);
+    }
+    if (isDeleted(last)) return "Mensaje eliminado";
     const at = latest.get(chat.id);
-    if (!at || at !== Date.parse(chat.lastAt)) return chat.lastMessage;
-    const last = chat.lastMessageId || state.messages?.findLast(m => m.conversationId === chat.id && Date.parse(m.at) === at)?.id;
-    return last && !removed.has(last) ? chat.lastMessage : "Mensaje eliminado";
+    if (!at || at !== lastAt) return chat.lastMessage;
+    const id = chat.lastMessageId || last?.id;
+    return id && !removed.has(id) ? chat.lastMessage : "Mensaje eliminado";
   }
   function save(message, hide) {
     cachedKey = null;
@@ -53,12 +101,13 @@ const messageTools = (() => {
   }
   function placeholder(message) {
     const side = message.direction === "outbound" ? "outbound" : "inbound";
-    return `<div class="message-bubble ${side} message-hidden" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="removed">
-      <span>Mensaje eliminado</span><button type="button" data-message-undo>Deshacer</button></div>`;
+    const deleted = isDeleted(message);
+    return `<div class="message-bubble ${side} message-hidden" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${deleted ? "deleted" : "removed"}">
+      <span>Mensaje eliminado</span>${deleted ? "" : '<button type="button" data-message-undo>Deshacer</button>'}</div>`;
   }
   function canRemove(message) {
-    return Boolean(message?.id && message.conversationId && !message.deleted && message.status !== "deleted" &&
-      ["inbound","outbound"].includes(message.direction) && !isRemoved(message.id));
+    return Boolean(message?.id && message.conversationId && !isHidden(message) &&
+      ["inbound","outbound"].includes(message.direction));
   }
   const attachments = m => Array.isArray(m.attachments) ? m.attachments : [];
   function bodyText(m) {
@@ -113,7 +162,7 @@ const messageTools = (() => {
     if (!button) return;
     const id = button.closest("[data-thread-key]").dataset.threadKey.slice(4);
     const m = state.messages.find(row => row.id === id && row.conversationId === activeConversationId);
-    if (m && isRemoved(id)) save(m, false);
+    if (m && !isDeleted(m) && !isRevoke(m) && isRemoved(id)) save(m, false);
   });
   window.addEventListener("storage", event => {
     if (event.key !== null && event.key !== key()) return;
@@ -251,5 +300,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, lastText, placeholder, canRemove, canForward, forward, remove, close };
+  return { isRemoved, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, forward, remove, close };
 })();
