@@ -1,0 +1,121 @@
+/* Keep the inbox and confirmation views on the same short easing curve.
+   Only stable panels or controls with an explicit open state get entrance effects. */
+@keyframes crm-view-enter {
+  from { opacity: .68; transform: translateY(var(--crm-entry, 6px)); }
+}
+@keyframes crm-pop {
+  from { opacity: 0; transform: translateY(var(--crm-pop-y, 5px)) scale(.965); }
+}
+@keyframes crm-surface {
+  from { opacity: .38; transform: translateY(9px) scale(.988); }
+}
+@keyframes crm-fade { from { opacity: 0; } }
+@keyframes crm-side {
+  from { opacity: .66; transform: translateX(var(--crm-slide, 18px)); }
+}
+@keyframes crm-icon {
+  from { opacity: .55; scale: .84; }
+  65% { scale: 1.035; }
+}
+@keyframes crm-lift {
+  from { opacity: .48; transform: translateY(5px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body {
+    --crm-ease: cubic-bezier(.22, 1, .36, 1);
+    --crm-control: 180ms var(--crm-ease);
+  }
+
+  /* The two layouts have different sidebars. Let the main content settle
+     without animating the width of the conversation history on every frame. */
+  body[data-view="crm"] .app-shell { transition: none; }
+  body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item {
+    transition: color var(--crm-control), background-color var(--crm-control),
+      box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-control);
+  }
+  body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item:active { scale: .96; }
+  :is(#crmView, #guestCrmView, #reviewsView).active {
+    animation: crm-view-enter 220ms var(--crm-ease);
+  }
+  #crmView.active, #guestCrmView.active { --crm-entry: -6px; }
+  .nav-item.active:is([data-view="crm"], [data-view="reviews"]) svg { animation: crm-icon 220ms var(--crm-ease); }
+
+  #stageFilters { position: relative; isolation: isolate; }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    pointer-events: none;
+    z-index: -1;
+    border-radius: 24px;
+    width: var(--crm-stage-width);
+    transform: translateX(var(--crm-stage-x));
+    background: #dcf8e7;
+    transition: transform var(--crm-stage-duration) var(--crm-ease), width var(--crm-stage-duration) var(--crm-ease);
+  }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"] {
+    background: transparent;
+  }
+
+  #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton),
+  #stageBar button, #stageDialog button, #reactionPicker button, #mediaGallery button, #contactPhotoDialog button {
+    transition: scale var(--crm-control), transform var(--crm-control), color var(--crm-control),
+      background-color var(--crm-control), border-color var(--crm-control), box-shadow var(--crm-control);
+  }
+  #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton):not(:disabled):active,
+  #stageBar button:not(:disabled):active, #stageDialog button:not(:disabled):active, #reactionPicker button:active,
+  #mediaGallery button:active, #contactPhotoDialog button:not(:disabled):active { scale: .955; }
+  #crmView .composer-pill { transition: border-color var(--crm-control), box-shadow var(--crm-control); }
+  #crmView .composer-pill:focus-within { box-shadow: 0 0 0 2px #0080690b; }
+  #crmView .inbox-search-wrap svg { transition: color var(--crm-control), transform var(--crm-control); }
+  #crmView .inbox-search-wrap:focus-within svg { color: #008069; transform: translateX(2px); }
+  #crmView .conversation-item, #stagePreview [role="option"] { transition: background-color var(--crm-control); }
+
+  #crmView .chat-popover[open] .chat-popover-content, #stagePreview:not([hidden]), #reactionPicker:not([hidden]) {
+    transform-origin: top center;
+    --crm-pop-y: -4px;
+    animation: crm-pop 185ms var(--crm-ease);
+  }
+  #crmView .reply-box .chat-popover[open] .chat-popover-content {
+    transform-origin: bottom left;
+    --crm-pop-y: 5px;
+  }
+  #reactionPicker:not([hidden]) { transform-origin: center; --crm-pop-y: 2px; }
+  #crmView :is(.composer-quote, #threadSearchBar, #replyRecording):not([hidden]) {
+    animation: crm-lift 180ms var(--crm-ease);
+  }
+  #crmView #replyFilePreview:not([hidden]) { animation: crm-surface 220ms var(--crm-ease); }
+  #crmView #crmContactPanel:not([hidden]) { animation: crm-side 240ms var(--crm-ease); }
+  #crmView :is(#sendApiButton, #recordVoice):not([hidden]) { animation: crm-icon 185ms var(--crm-ease); }
+  :is(#stageDialog, #contactPhotoDialog, #replyCamera)[open] { animation: crm-surface 260ms var(--crm-ease); }
+  :is(#stageDialog, #contactPhotoDialog, #replyCamera, #mediaGallery)[open]::backdrop,
+  #mediaGallery[open] { animation: crm-fade 180ms var(--crm-ease); }
+}
+
+@media (prefers-reduced-motion: no-preference) and (max-width: 760px) {
+  #crmView .crm-shell.thread-open .crm-thread-panel { animation: crm-side 230ms var(--crm-ease); }
+  #crmView .crm-shell:not(.thread-open) .crm-list-panel {
+    --crm-slide: -14px;
+    animation: crm-side 220ms var(--crm-ease);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  #reactionPicker .reaction-line button:not(:active):hover, #crmView .emoji-picker button:not(:active):hover {
+    scale: 1.09;
+  }
+}
+
+/* Include the existing view, sidebar, feedback and status transitions. */
+@media (prefers-reduced-motion: reduce) {
+  body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"])
+    :is(.app-shell, .sidebar, .sidebar *, .topbar, .view.active, .toast),
+  #crmView *, #crmView *::before, #crmView *::after,
+  #reactionPicker, #reactionPicker *, #mediaGallery, #mediaGallery *, #contactPhotoDialog, #contactPhotoDialog * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

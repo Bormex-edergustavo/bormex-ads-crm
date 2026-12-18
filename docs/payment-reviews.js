@@ -47,6 +47,7 @@ const paymentReviews = (() => {
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
+  let previewVersion = 0;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
@@ -70,6 +71,7 @@ const paymentReviews = (() => {
     return r;
   }
   function closePreview() {
+    previewVersion++;
     $("reviewDialog").close();
     $("reviewPreview").replaceChildren();
     $("reviewZoom").hidden = true;
@@ -77,6 +79,8 @@ const paymentReviews = (() => {
     $("reviewOpenPdf").removeAttribute("href");
     zoomIndex = 0;
     $("reviewDownload").removeAttribute("href");
+    $("reviewDownload").removeAttribute("download");
+    $("reviewFilename").textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = "";
   }
@@ -90,6 +94,9 @@ const paymentReviews = (() => {
     scope = "active"; resetFilters();
     resetThumbnails(); closePreview(); form.reset(); $("reviewUnlock").reset();
     closeAddProofs(); closeDeleteReview();
+    for (const id of ["reviewAddTitle","reviewDeleteTitle","reviewDeleteNote","reviewDeleteDetail","reviewReceipt"]) {
+      $(id).textContent = "";
+    }
     $("reviewList").replaceChildren(); workspace.hidden = true; gate.hidden = false;
     message("");
   }
@@ -159,6 +166,21 @@ const paymentReviews = (() => {
     $("reviewEntryFilter").value = "all";
     $("reviewSaleExcelFilter").value = "all";
   }
+  // The two choices have different widths and may wrap on narrow screens.
+  const tabs = workspace.querySelectorAll(".review-tabs");
+  function positionSelection(group) {
+    const active = group.querySelector('[aria-pressed="true"]');
+    if (!active?.offsetWidth) return;
+    group.style.setProperty("--selected-x", active.offsetLeft + "px");
+    group.style.setProperty("--selected-y", active.offsetTop + "px");
+    group.style.setProperty("--selected-width", active.offsetWidth + "px");
+    group.style.setProperty("--selected-height", active.offsetHeight + "px");
+    group.classList.add("review-tabs-ready");
+  }
+  const resizeTabs = new ResizeObserver(entries => {
+    for (const entry of entries) positionSelection(entry.target);
+  });
+  tabs.forEach(group => resizeTabs.observe(group));
   function syncFilters() {
     workspace.querySelectorAll("[data-kind]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.kind===kind)));
     workspace.querySelectorAll("[data-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.scope===scope)));
@@ -178,6 +200,7 @@ const paymentReviews = (() => {
     $("reviewEntryLabel").textContent = kind === "sale" ? "Sistema" : "Excel";
     $("reviewSaleExcelLabel").hidden = kind !== "sale";
     $("reviewFilters").hidden = scope === "archived";
+    tabs.forEach(positionSelection);
   }
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
@@ -198,25 +221,51 @@ const paymentReviews = (() => {
     return b;
   }
   let thumbnailLoads = new AbortController();
+  // A thumbnail and its viewer use the same authenticated original. Keep at
+  // most 16 MiB of images from the current list in memory, never in storage.
+  const originals = new Map(), inFlight = new Map();
+  const maxOriginals = 16 * 1024 * 1024;
+  function readFile(path) {
+    if (originals.has(path)) return originals.get(path);
+    if (inFlight.has(path)) return inFlight.get(path);
+    const { signal } = thumbnailLoads;
+    const pending = request(path, {signal}).then(response => response.blob()).then(blob => {
+      if (!signal.aborted && blob.type.startsWith("image/") && blob.size <= maxOriginals) {
+        let size = blob.size;
+        for (const original of originals.values()) size += original.size;
+        for (const [id, original] of originals) {
+          if (size <= maxOriginals) break;
+          size -= original.size;
+          originals.delete(id);
+        }
+        originals.set(path, blob);
+      }
+      return blob;
+    }).finally(() => { if (!signal.aborted) inFlight.delete(path); });
+    inFlight.set(path, pending);
+    return pending;
+  }
   const thumbnailObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
     for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
+      if (!entry.isIntersecting || !entry.target.isConnected) continue;
       thumbnailObserver.unobserve(entry.target);
       loadThumbnail(entry.target, thumbnailLoads.signal);
     }
   }, {rootMargin:"160px"}) : null;
 
-  function resetThumbnails() {
+  function resetThumbnails(keepOriginals = false) {
+    previewVersion++;
     thumbnailObserver?.disconnect();
     thumbnailLoads.abort();
     thumbnailLoads = new AbortController();
+    inFlight.clear();
+    if (!keepOriginals) originals.clear();
   }
 
   async function loadThumbnail(frame, signal) {
     let url;
     try {
-      const response = await request(frame.dataset.path, {signal});
-      const blob = await response.blob();
+      const blob = await readFile(frame.dataset.path);
       if (signal.aborted || !frame.isConnected) return;
       const image = new Image();
       url = URL.createObjectURL(blob);
@@ -228,15 +277,20 @@ const paymentReviews = (() => {
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      frame.classList.add("review-loaded");
       frame.replaceChildren(canvas);
     } catch {
-      if (!signal.aborted) frame.textContent = "Abrir imagen";
+      if (!signal.aborted) {
+        originals.delete(frame.dataset.path);
+        frame.textContent = "Abrir imagen";
+      }
     } finally {
+      frame.removeAttribute("aria-busy");
       if (url) URL.revokeObjectURL(url);
     }
   }
 
-  function attachmentTile(row,slot,name,type,label) {
+  function attachmentTile(row,slot,name,type,label,thumbnails) {
     const path = "/records/"+row.id+"/"+slot;
     const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label));
     tile.className = "review-file-tile";
@@ -246,10 +300,15 @@ const paymentReviews = (() => {
     frame.className = "review-file-frame";
     frame.setAttribute("aria-hidden","true");
     if (type?.startsWith("image/")) {
-      frame.textContent = "Cargando…";
       frame.dataset.path = path;
-      if (thumbnailObserver) thumbnailObserver.observe(frame);
-      else queueMicrotask(() => loadThumbnail(frame, thumbnailLoads.signal));
+      const previous = thumbnails.get(path);
+      if (previous) frame.append(previous);
+      else {
+        frame.textContent = "Cargando…";
+        frame.setAttribute("aria-busy","true");
+        if (thumbnailObserver) thumbnailObserver.observe(frame);
+        else queueMicrotask(() => { if (frame.isConnected) loadThumbnail(frame, thumbnailLoads.signal); });
+      }
     } else {
       frame.textContent = type === "application/pdf" ? "PDF" : "Archivo";
     }
@@ -296,9 +355,14 @@ const paymentReviews = (() => {
   $("reviewZoomFit").onclick = () => sizePreview(0);
   new ResizeObserver(() => { if ($("reviewDialog").open) sizePreview(); }).observe($("reviewPreview"));
   async function preview(path,name,label) {
-    const session=epoch;
-    const blob=await (await request(path)).blob();
-    if (session!==epoch || document.body.dataset.view!=="reviews") return;
+    const selection = ++previewVersion;
+    let blob;
+    try { blob = await readFile(path); }
+    catch (error) {
+      if (selection === previewVersion) throw error;
+      return;
+    }
+    if (selection !== previewVersion || document.body.dataset.view !== "reviews") return;
     closePreview(); previewUrl=URL.createObjectURL(blob);
     const area=$("reviewPreview");
     $("reviewFilename").textContent=label+" · "+name; $("reviewDownload").download=name; $("reviewDownload").href=previewUrl;
@@ -350,7 +414,9 @@ const paymentReviews = (() => {
     if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
     const reopened = row.is_archived && !updated.is_archived;
     if (reopened && kind === row.kind) { scope = "active"; resetFilters(); }
-    await list();
+    await list(false, !reopened && kind === row.kind);
+    const saved = $("review-" + row.id + "-" + column);
+    if (saved && saved.checked === Boolean(updated[column])) saved.closest(".review-mark").classList.add("review-saved");
     const result = updated.is_archived ? "Completado. Puedes consultarlo en Archivados."
       : reopened ? "Marca deshecha. Volvió a En seguimiento."
       : stamp ? "Marca deshecha." : "Marca guardada.";
@@ -389,6 +455,7 @@ const paymentReviews = (() => {
     if (!checkbox.disabled) {
       checkbox.onchange = async () => {
         checkbox.disabled = true;
+        label.setAttribute("aria-busy","true");
         status.textContent = "Guardando…";
         try {
           await changeMark(row, step.action, step.column);
@@ -398,6 +465,7 @@ const paymentReviews = (() => {
           // Keep the last saved state if the request failed before the row was refreshed.
           checkbox.checked = Boolean(stamp);
           checkbox.disabled = false;
+          label.removeAttribute("aria-busy");
           status.textContent = savedStatus;
         }
         if (document.activeElement === document.body && document.body.dataset.view === "reviews" &&
@@ -410,7 +478,7 @@ const paymentReviews = (() => {
     return label;
   }
 
-  function renderRow(row) {
+  function renderRow(row, thumbnails) {
     const el = document.createElement("article");
     el.className = "review-row";
     el.dataset.recordId = row.id;
@@ -440,9 +508,9 @@ const paymentReviews = (() => {
     if (role==="reviewer") {
       const files = document.createElement("div");
       files.className = "review-files";
-      files.append(attachmentTile(row,"note",row.note_name,row.note_type,"Nota"));
-      files.append(attachmentTile(row,"proof",row.proof_name,row.proof_type,extras.length ? "Comprobante 1" : "Comprobante"));
-      extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2))));
+      files.append(attachmentTile(row,"note",row.note_name,row.note_type,"Nota",thumbnails));
+      files.append(attachmentTile(row,"proof",row.proof_name,row.proof_type,extras.length ? "Comprobante 1" : "Comprobante",thumbnails));
+      extras.forEach((proof,index)=>files.append(attachmentTile(row,"proofs/"+proof.id,proof.name,proof.type,"Comprobante "+(index+2),thumbnails)));
       files.append(button("Agregar comprobantes",()=>openAddProofs(row)));
       const remove = document.createElement("button");
       remove.type = "button";
@@ -454,15 +522,24 @@ const paymentReviews = (() => {
     }
     return el;
   }
-  async function list(more=false) {
+  async function list(more=false, preserve=false) {
     syncFilters();
     if (role === "upload_only") {
+      resetThumbnails();
       $("reviewList").replaceChildren();
       return;
     }
     const v=++version, area=$("reviewList");
     $("reviewMore").hidden=true;
-    if (!more) {resetThumbnails();next=null;area.textContent="Cargando…";}
+    if (!more) {
+      next = null;
+      if (!preserve) {
+        resetThumbnails();
+        area.textContent = "Cargando…";
+      }
+      area.setAttribute("aria-busy","true");
+      area.inert = true;
+    }
     try {
       const filters = new URLSearchParams({kind,scope,status:$("reviewPaymentFilter").value});
       filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);
@@ -470,7 +547,6 @@ const paymentReviews = (() => {
       if (more) filters.set("before", next);
       const data = await (await request("/records?"+filters)).json();
       if (v!==version) return;
-      if (!more) area.replaceChildren();
       const receipt = lastReceipt();
       if (!more && role === "reviewer" && scope === "active" && receipt &&
           $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all" && $("reviewSaleExcelFilter").value === "all") {
@@ -489,13 +565,42 @@ const paymentReviews = (() => {
           }
         }
       }
+      // A saved check mark does not change the identity of an existing file.
+      // Reuse already decoded pixels for exact record/slot matches only.
+      const thumbnails = new Map();
+      if (preserve) {
+        for (const canvas of area.querySelectorAll(".review-file-frame canvas")) {
+          thumbnails.set(canvas.parentElement.dataset.path, canvas);
+        }
+        resetThumbnails(true);
+      }
+      if (!more) area.replaceChildren();
       const visible = new Set(Array.from(area.children, el => el.dataset.recordId));
-      for (const row of data.items) if (!visible.has(row.id)) area.append(renderRow(row));
+      for (const row of data.items) if (!visible.has(row.id)) {
+        const item = renderRow(row, thumbnails);
+        if (!preserve && area.children.length < 4) item.classList.add("review-arrival");
+        area.append(item);
+      }
+      if (preserve) {
+        for (const path of originals.keys()) {
+          if (!thumbnails.get(path)?.isConnected) originals.delete(path);
+        }
+      }
       if (!area.childNodes.length) area.textContent = scope === "archived" ? "Aún no hay registros archivados." : "Sin registros en seguimiento con estos filtros.";
       next=data.next;$("reviewMore").hidden=!next;
-    } catch(e) { if(v===version){if(!more)area.textContent="";$("reviewMore").hidden=!next;message(e.message);} }
+    } catch (error) {
+      if (v !== version) return;
+      if (!more) { resetThumbnails(); area.replaceChildren(); }
+      $("reviewMore").hidden = !next;
+      message(error.message);
+    } finally {
+      if (v === version) {
+        area.removeAttribute("aria-busy");
+        area.inert = false;
+      }
+    }
   }
-  $("reviewRefresh").onclick=()=>list();$("reviewMore").onclick=()=>list(true);
+  $("reviewRefresh").onclick=()=>list(false,true);$("reviewMore").onclick=()=>list(true);
   const deleteDialog = $("reviewDeleteDialog"), deleteForm = $("reviewDeleteForm");
   let deleteRow = null;
   function closeDeleteReview() {
@@ -505,6 +610,7 @@ const paymentReviews = (() => {
     disableForm(deleteForm,false);
   }
   function openDeleteReview(row) {
+    previewVersion++;
     deleteRow = row;
     const item = row.kind === "sale" ? "la venta" : "el complemento de pago";
     const proofs = 1 + (row.extra_proofs?.length || 0);
@@ -665,6 +771,7 @@ const paymentReviews = (() => {
   }
   function openAddProofs(row) {
     if (appending) return;
+    previewVersion++;
     laterProofs.reset(); appendRow=row; appendBatch=""; addMessage("");
     $("reviewAddTitle").textContent="Agregar comprobantes al folio #"+row.sequence_no;
     addDialog.showModal();

@@ -113,7 +113,7 @@ function harness(overrides={}) {
       let rows=[...table].filter(([k])=>!key||ids?.has(k)||key===`eq.${k}`);
       for(const [k,v]of url.searchParams)if(k.startsWith('data->>'))rows=rows.filter(([,r])=>v===`eq.${r[k.slice(7)]}`);
       if(url.searchParams.get('or')?.includes('adId.neq')) rows=rows.filter(([,r])=>r.adId||r.ad_id||r.metaAdId);
-      const order=url.searchParams.get('order')||'';if(order.startsWith('data->>')){const [field,direction]=order.slice(7).split('.');rows.sort(([,a],[,b])=>String(a[field]||'').localeCompare(String(b[field]||''))*(direction==='desc'?-1:1));}
+      const order=url.searchParams.get('order')||'';if(order.startsWith('data->>')){const [field,direction]=order.slice(7).split(',')[0].split('.');rows.sort(([,a],[,b])=>String(a[field]||'').localeCompare(String(b[field]||''))*(direction==='desc'?-1:1));}
       const offset=Number(url.searchParams.get('offset')||0);const limit=Number(url.searchParams.get('limit')||rows.length);rows=rows.slice(offset,offset+limit);
       return response(rows.map(([id,data])=>url.pathname.endsWith('bormex_settings')?{key:id,value:data}:{id,data}));
     }
@@ -1170,6 +1170,118 @@ await test('Signed social reactions use the account secret, keep both actors sep
     const response=h.c.extractMetaMessagingEvents(wrap({...inbound,message:{mid:'mid.reply',text:'Perfecto',reply_to:{mid:original}}}));
     assert.equal(response.messages[0].replyToId,original);
   }
+});
+
+await test("Saving a contact name changes only the selected chat via an atomic, authorized edit",async()=>{
+  const h=harness(),path='/api/conversations/whatsapp_contact',sent=[];
+  h.c.fetch=async(input,options)=>{
+    assert.equal(new URL(input).pathname,'/rest/v1/rpc/bormex_set_contact_name');
+    const args=JSON.parse(options.body);
+    sent.push(args);
+    return Response.json(args.p_previous==='stale'?{conflict:true}:args.p_previous==='missing'?{missing:true}:
+      {id:args.p_id,name:args.p_name,customName:args.p_name,customNameUpdatedAt:'2026-12-18T18:00:00Z'});
+  };
+  const body={customName:'  Tienda  ',previousName:'',unread:0,id:'other'};
+  assert.equal((await h.request(path,'POST',body,false)).status,401);
+  for(const customName of [' ', 'a'.repeat(121), 'a\nb', 1])
+    assert.equal((await h.request(path,'POST',{...body,customName})).status,400);
+  const result=await h.request(path,'POST',body);
+  assert.equal((await result.json()).conversations[0].customName,'Tienda');
+  assert.deepEqual(sent,[{p_id:'whatsapp_contact',p_name:'Tienda',p_previous:''}]);
+  assert.equal((await h.request(path,'POST',{...body,previousName:'stale'})).status,409);
+  assert.equal((await h.request(path,'POST',{...body,previousName:'missing'})).status,404);
+});
+
+await test("Only signed incoming images for this business queue a private copy, with integrity and duplicate checks",async()=>{
+  const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:'business',WHATSAPP_SEND_APP_SECRET:'active'});
+  const bytes=Uint8Array.of(255,216,255,0,255,217);
+  const sha256=Buffer.from(await webcrypto.subtle.digest('SHA-256',bytes)).toString('base64');
+  const image={id:'123',mime_type:'image/jpeg',sha256};
+  const message={type:'image',id:'wamid.img',from:'521234567890',timestamp:'1797600000',image};
+  const event=(id='business',phone='wa123',field='messages')=>({object:'whatsapp_business_account',entry:[{id,
+    changes:[{field,value:{metadata:{phone_number_id:phone},messages:[message,message]}}]}]});
+  for(const [e,signed] of [[event(),false],[event('other'),true],[event('business','other'),true],
+      [event('business','wa123','smb_message_echoes'),true]])
+    assert(!h.c.extractWhatsAppEvents(e,signed).incomingPhotos.length);
+  const photos=h.c.extractWhatsAppEvents(event(),true).incomingPhotos;
+  assert.equal(photos[0].sha256,sha256);
+  const normal=h.c.fetch;
+  let meta=0;
+  h.c.fetch=async(input,options)=>{
+    if(new URL(input).hostname==='storage.test')return normal(input,options);
+    meta++;
+    if(new URL(input).hostname==='graph.facebook.com')return Response.json({url:'https://lookaside.fbsbx.com/file',mime_type:'image/jpeg'});
+    return new Response(bytes,{headers:{'content-type':'image/jpeg'}});
+  };
+  await h.c.archiveIncomingPhotos(photos);
+  assert.equal(meta,2);
+  assert.equal(h.storedObjects.size,1);
+  assert.match([...h.storedObjects.keys()][0],/^bormex-crm-media\/received\/v1\/[a-f0-9]{64}$/);
+  const url='/api/media/whatsapp/123/foto.jpg?photo=1';
+  assert.equal((await h.request(url,'GET',null,false)).status,401);
+  const ticket=await h.c.mediaTicket(JSON.stringify(['whatsapp','123']));
+  assert.equal((await h.request(url.replace('123','124')+'&ticket='+ticket,'GET',null,false)).status,401);
+  const read=await h.request(url+'&ticket='+ticket,'GET',null,false);
+  assert.equal(read.headers.get('x-crm-photo'),'private');assert.equal(read.headers.get('content-type'),'image/jpeg');
+  assert.deepEqual(new Uint8Array(await read.arrayBuffer()),bytes);assert.equal(meta,2);
+  await h.c.archiveIncomingPhotos([{id:'124',sha256:'bad-checksum'}]);
+  assert.equal(h.storedObjects.size,1);
+  for(const body of [bytes.slice(0,4),new Uint8Array(5*1024*1024+1)]) {
+    await h.c.saveReceivedPhoto('invalid',new Response(body,{headers:{'content-type':'image/jpeg'}}));
+  }
+  assert.equal(h.storedObjects.size,1);
+  assert.deepEqual(h.errorLogs,[['whatsapp_inbound_photo_unavailable']]);
+});
+
+await test("An older available WhatsApp photo survives expiry, partial media never become originals",async()=>{
+  const h=harness({WHATSAPP_SEND_APP_SECRET:'active'});
+  const normal=h.c.fetch, bytes=Uint8Array.of(255,216,255,0,255,217);
+  h.c.fetch=async(input,options)=>{
+    if(new URL(input).hostname==='storage.test')return normal(input,options);
+    if(new URL(input).hostname==='graph.facebook.com')return Response.json({url:'https://lookaside.fbsbx.com/file',mime_type:'image/jpeg'});
+    const range=options.headers.get('range');
+    return new Response(range?bytes.slice(0,2):bytes,{status:range?206:200,headers:{'content-type':'image/jpeg'}});
+  };
+  const url='/api/media/whatsapp/234/image.jpg?photo=1';
+  assert.equal((await h.request(url,'GET',null,true,{range:'bytes=0-1'})).status,206);
+  assert.equal(h.storedObjects.size,0);
+  assert.equal((await h.request(url)).status,200);
+  assert.equal(h.storedObjects.size,1);
+  h.c.fetch=normal;
+  const archive=await h.request(url);
+  assert.equal(archive.status,200);assert.equal(archive.headers.get('x-crm-photo'),'private');
+  assert.deepEqual(new Uint8Array(await archive.arrayBuffer()),bytes);
+});
+await test("A burst of photos in the same second stays complete when history spans pages",async()=>{
+  const h=harness(),normal=h.c.fetch;
+  const at="2026-10-25T17:10:16.000Z",path="/api/conversations/whatsapp_contact/messages?limit=2";
+  let rows=['e','d','c','b','a'].map(id=>({data:{id,at,conversationId:'whatsapp_contact'}}));
+  h.c.fetch=async(input,opt)=>{
+    const url=new URL(input),p=url.searchParams;
+    if(!url.pathname.endsWith('/bormex_messages'))return normal(input,opt);
+    assert.equal(p.get('data->>conversationId'),'eq.whatsapp_contact');
+    assert.equal(p.get('order'),'data->>at.desc,id.desc');
+    let page=rows;
+    if(p.has('or')){
+      const id=rows.length===5? 'd':'b';
+      assert.equal(p.get('or'),'(data->>at.lt."'+at+'",and(data->>at.eq."'+at+'",id.lt."'+id+'"))');
+      rows=rows.filter(x=>x.data.id<id);
+      page=rows;
+    }
+    return Response.json(page.slice(0,Number(p.get('limit'))));
+  };
+  const ids=[];
+  let url=path;
+  for(let i=0;i<3;i++){
+    const res=await h.request(url);
+    assert.equal(res.status,200);
+    const page=await res.json();
+    ids.unshift(...page.messages.map(x=>x.id));
+    assert.equal(page.hasMore,i!==2);
+    url=path+'&before='+encodeURIComponent(page.nextBefore)+'&beforeId='+encodeURIComponent(page.nextBeforeId);
+  }
+  assert.deepEqual(ids,['a','b','c','d','e']);
+  assert.equal((await h.request(path+'&beforeId=missing-time')).status,400);
 });
 
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');

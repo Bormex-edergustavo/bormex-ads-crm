@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fnDir = join(root, "supabase", "functions", "bormex-crm");
 
-const embedded = ["styles.css", "stages.css", "thread-media.css", "message-actions.css", "composer-reply.css", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "payment-reviews.js", "app.js"];
+const embedded = ["styles.css", "stages.css", "thread-media.css", "message-actions.css", "composer-reply.css", "crm-motion.css", "reviews-motion.css", "crm-motion.js", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "payment-reviews.js", "app.js"];
 let bundled = await readFile(join(root, "index.html"), "utf8");
 for (const file of embedded) {
   const contents = await readFile(join(root, file), "utf8");

@@ -63,6 +63,8 @@ let lastCompactSyncAt = "";
 let remoteCoexistenceSetup = null;
 let crmSearchTimer = null;
 let crmContactInfoOpen = false;
+const nameDrafts = new Map();
+const savingNames = new Set();
 let crmMobileThreadOpen = false;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
@@ -177,6 +179,8 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   remoteCoexistenceSetup = null;
   lastCompactSyncAt = "";
   conversationMessageState.clear();
+  nameDrafts.clear();
+  savingNames.clear();
   activeConversationId = "";
   if (clearData) {
     const filters = structuredClone(state.filters || defaultState.filters);
@@ -1063,38 +1067,6 @@ function applyKnownSaleAttribution(sale) {
   sale.sourceUrl = attribution.sourceUrl || "";
   sale.attributionSource = attribution.attributionSource || attribution.source || "auto_sale_attribution";
   return sale;
-}
-
-function defaultCrmTags() {
-  return [
-    { id: "tag_pago", name: "Pago pendiente", color: "#f97316", action: "sale", followUpDays: 0, notifyPhone: "" },
-    { id: "tag_retro", name: "Necesita retro", color: "#2563eb", action: "followup", followUpDays: 3, notifyPhone: "" },
-    { id: "tag_diseno", name: "Diseños", color: "#0ea5e9", action: "none", followUpDays: 0, notifyPhone: "" },
-  ];
-}
-
-function getCrmTags() {
-  return (state.crmTags && state.crmTags.length ? state.crmTags : defaultCrmTags()).filter((tag) => tag.name);
-}
-
-function getCrmTag(tagId) {
-  return getCrmTags().find((tag) => tag.id === tagId);
-}
-
-function conversationTagIds(conversation) {
-  return Array.isArray(conversation?.tags) ? conversation.tags : String(conversation?.tags || "").split(",").map((item) => item.trim()).filter(Boolean);
-}
-
-function conversationTags(conversation) {
-  return conversationTagIds(conversation).map(getCrmTag).filter(Boolean);
-}
-
-function isSaleTag(tag) {
-  return tag?.action === "sale" || /pago|pagad|anticipo|venta/i.test(tag?.name || "");
-}
-
-function isFollowUpTag(tag) {
-  return tag?.action === "followup" || /retro|seguimiento|pendiente/i.test(tag?.name || "");
 }
 
 function preferredSaleAttribution(...candidates) {
@@ -2146,7 +2118,7 @@ function highlightThreadSearch(scrollToMatch = true) {
   document.getElementById("threadSearchCount").textContent = query ? `${matches.length} coincidencias` : "";
   if (scrollToMatch && matches.length) {
     document.getElementById("messageThread").dataset.followBottom = "false";
-    matches[0].scrollIntoView({ block: "center", behavior: "smooth" });
+    matches[0].scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
 }
 
@@ -2502,7 +2474,6 @@ function getConversationSearchText(conversation) {
     conversation.lastMessage,
     attribution?.ad,
     attribution?.campaign,
-    conversationTags(conversation).map((tag) => tag.name).join(" "),
   ]
     .filter(Boolean)
     .join(" "));
@@ -2511,7 +2482,6 @@ function getConversationSearchText(conversation) {
 function getConversationRows() {
   const channelFilter = document.getElementById("crmChannelFilter")?.value || "all";
   const unreadFilter = document.getElementById("crmUnreadFilter")?.value || "all";
-  const tagFilter = document.getElementById("crmTagFilter")?.value || "all";
   const query = normalizeInboxSearch(document.getElementById("crmSearch")?.value);
   return [...(state.conversations || [])]
     .filter((conversation) => !window.crmStages || window.crmStages.matches(conversation))
@@ -2522,38 +2492,8 @@ function getConversationRows() {
       if (unreadFilter === "read") return unreadCount === 0;
       return true;
     })
-    .filter((conversation) => {
-      if (tagFilter === "all") return true;
-      const tagIds = conversationTagIds(conversation);
-      if (tagFilter === "none") return !tagIds.length;
-      return tagIds.includes(tagFilter);
-    })
     .filter((conversation) => !query || getConversationSearchText(conversation).includes(query))
     .sort((a, b) => new Date(b.lastAt || 0) - new Date(a.lastAt || 0));
-}
-
-function renderCrmTagFilter() {
-  const select = document.getElementById("crmTagFilter");
-  if (!select) return;
-  const current = select.value || "all";
-  const tags = getCrmTags();
-  const tagCounts = new Map();
-  let noTagCount = 0;
-  for (const conversation of state.conversations || []) {
-    const tagIds = conversationTagIds(conversation);
-    if (!tagIds.length) {
-      noTagCount += 1;
-      continue;
-    }
-    for (const tagId of tagIds) tagCounts.set(tagId, (tagCounts.get(tagId) || 0) + 1);
-  }
-  select.innerHTML = [
-    `<option value="all">Todas las etiquetas</option>`,
-    `<option value="none">Sin etiqueta (${noTagCount})</option>`,
-    ...tags.map((tag) => `<option value="${escapeHtml(tag.id)}">${escapeHtml(tag.name)} (${tagCounts.get(tag.id) || 0})</option>`),
-  ].join("");
-  const validValues = new Set(["all", "none", ...tags.map((tag) => tag.id)]);
-  select.value = validValues.has(current) ? current : "all";
 }
 
 function getConversationLead(conversation) {
@@ -2568,6 +2508,7 @@ function getConversationMessageState(conversationId) {
       loading: false,
       hasMore: false,
       nextBefore: "",
+      nextBeforeId: "",
       error: "",
       lastAccess: 0,
     });
@@ -2592,7 +2533,10 @@ async function loadConversationMessages(conversationId, options = {}) {
   meta.lastAccess = Date.now();
   try {
     const params = new URLSearchParams({ limit: "200" });
-    if (older && meta.nextBefore) params.set("before", meta.nextBefore);
+    if (older && meta.nextBefore) {
+      params.set("before", meta.nextBefore);
+      if (meta.nextBeforeId) params.set("beforeId", meta.nextBeforeId);
+    }
     const remoteState = await api(`/api/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`);
     if (conversationMessageState.get(conversationId) !== meta) return;
     state.messages = mergeRemoteRows(state.messages, remoteState.messages, ["at"]);
@@ -2607,6 +2551,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     if (older || !meta.loaded || !meta.nextBefore) {
       meta.hasMore = Boolean(remoteState.hasMore);
       meta.nextBefore = remoteState.nextBefore || "";
+      meta.nextBeforeId = remoteState.nextBeforeId || "";
     }
     meta.loaded = true;
     pruneConversationMessageCache(conversationId);
@@ -2691,7 +2636,6 @@ function renderCrm({ listOnly = false } = {}) {
   const thread = document.getElementById("messageThread");
   const header = document.getElementById("threadHeader");
   if (!list || !thread || !header) return;
-  renderCrmTagFilter();
   const previousThreadConversationId = thread.dataset.conversationId || "";
   const threadWasNearBottom = thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 80;
 
@@ -2708,7 +2652,6 @@ function renderCrm({ listOnly = false } = {}) {
     list.innerHTML = conversations
       .map((conversation) => {
         const attribution = getConversationAttribution(conversation);
-        const tags = conversationTags(conversation);
         const due = conversationDueStatus(conversation);
         const unreadCount = Math.max(0, Number(conversation.unread || 0));
         return `
@@ -2718,7 +2661,7 @@ function renderCrm({ listOnly = false } = {}) {
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
-              ${due || tags.length ? `<span class="tag-mini-row">${due ? `<span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span>` : ""}${tags.slice(0, 2).map(tag => `<span class="tag-mini" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`).join("")}</span>` : ""}
+              ${due ? `<span class="tag-mini-row"><span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span></span>` : ""}
             </span>
           </button>
           ${window.crmStages?.button(conversation) || ""}
@@ -2744,15 +2687,14 @@ function renderCrm({ listOnly = false } = {}) {
   document.getElementById("replyForm").classList.remove("disabled");
   updateReplyActions(active);
   const activeAttribution = getConversationAttribution(active);
-  const activeTags = conversationTags(active);
-  const activeTagIds = new Set(conversationTagIds(active));
-  const availableTags = getCrmTags().filter((tag) => !activeTagIds.has(tag.id));
   const messageLoad = getConversationMessageState(activeConversationId);
   messageLoad.lastAccess = Date.now();
   const messages = [...(state.messages || [])]
     .filter((message) => message.conversationId === activeConversationId)
     .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0));
-  if (!header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
+  const displayName = getConversationDisplayName(active);
+  const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
+  if (nameChanged || !header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
@@ -2769,51 +2711,21 @@ function renderCrm({ listOnly = false } = {}) {
   const stage = header.querySelector(".stage-current");
   if (stage) stage.innerHTML = window.crmStages?.button(active, true) || "";
   const contactContent = document.getElementById("crmContactContent");
-  if (!contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
+  const saving = savingNames.has(active.id);
+  const draftName = nameDrafts.get(active.id) ?? displayName;
+  if (nameChanged || !contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
     contactContent.innerHTML = `
-      <div class="contact-profile">${avatarAction(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p></div>
+      <div class="contact-profile">${avatarAction(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p>
+        <form class="contact-name-form" data-contact-name-form data-chat-id="${escapeHtml(active.id)}">
+          <label for="crmContactName">Nombre en el CRM</label>
+          <input id="crmContactName" name="name" aria-label="Nombre del contacto" placeholder="Nombre del contacto"
+            autocomplete="off" maxlength="120" required value="${escapeHtml(draftName)}" ${saving ? "readonly" : ""} />
+          <button class="secondary-button compact" type="submit" ${saving ? "disabled" : ""}>${saving ? "Guardando…" : "Guardar nombre"}</button>
+        </form>
+      </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3><button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
-    <div class="thread-action-grid">
-      <form class="contact-name-form" data-contact-name-form>
-        <input name="name" aria-label="Nombre del contacto" placeholder="Nombre del contacto" value="${escapeHtml(getConversationDisplayName(active))}" />
-        <button class="secondary-button compact" type="submit">Guardar nombre</button>
-      </form>
-      <div class="tag-control">
-        <div class="tag-chip-row">
-          ${
-            activeTags.length
-              ? activeTags.map((tag) => `
-                <button class="tag-chip" data-remove-conversation-tag="${escapeHtml(tag.id)}" style="--tag-color:${escapeHtml(tag.color)}" type="button">
-                  ${escapeHtml(tag.name)}
-                </button>
-              `).join("")
-              : `<span class="empty-inline">Sin etiquetas</span>`
-          }
-        </div>
-        <form class="tag-create-inline" data-crm-tag-form>
-          <input name="name" aria-label="Nueva etiqueta" placeholder="Nueva etiqueta" required />
-          <select name="action" aria-label="Tipo de etiqueta">
-            <option value="none">Normal</option>
-            <option value="sale">Pago</option>
-            <option value="followup">Seguimiento</option>
-          </select>
-          <button class="secondary-button compact" type="submit">Crear</button>
-        </form>
-        <div class="inline-control">
-          <select id="crmTagSelect" aria-label="Agregar etiqueta">
-            ${
-              availableTags.length
-                ? availableTags.map((tag) => `<option value="${escapeHtml(tag.id)}">${escapeHtml(tag.name)}</option>`).join("")
-                : `<option value="">Sin etiquetas disponibles</option>`
-            }
-          </select>
-          <button class="secondary-button compact" data-add-conversation-tag type="button" ${availableTags.length ? "" : "disabled"}>Agregar</button>
-        </div>
-      </div>
-    </div>
-
       </div>`;
     contactContent.dataset.conversationId = activeConversationId;
   }
@@ -2856,6 +2768,7 @@ function renderCrm({ listOnly = false } = {}) {
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, messages);
+  window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
   }
@@ -2928,6 +2841,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
             return `
               <div class="message-media-frame is-loading"
                 data-whatsapp-media-id="${escapeHtml(attachment.id)}" data-ticket="${escapeHtml(attachment.ticket || "")}"
+                data-received-photo="${message.channel === "whatsapp" && message.direction === "inbound" && type === "image" ? escapeHtml(message.at || "unknown") : ""}"
                 data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
@@ -3101,10 +3015,13 @@ async function hydrateMediaAttachments(root) {
       const fallbackType = frame.dataset.mediaType || "document";
       if (!mediaId || frame.classList.contains("is-ready")) return;
       try {
-        const url = authenticatedMediaUrl(mediaId, label, fallbackType, frame.dataset.ticket);
+        let url = authenticatedMediaUrl(mediaId, label, fallbackType, frame.dataset.ticket);
+        const received = frame.dataset.receivedPhoto;
+        if (received) url += (url.includes("?") ? "&" : "?") + "photo=1";
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
-        frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true" });
+        frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true",
+          oldPhoto: received && Date.now() - Date.parse(received) > 7 * 86400000 });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
@@ -3334,27 +3251,6 @@ async function saveConversationPatch(patch, message) {
   }
 }
 
-async function addTagToActiveConversation(tagId) {
-  const conversation = getActiveConversation();
-  const tag = getCrmTag(tagId);
-  if (!conversation || !tag) return;
-  const tags = [...new Set([...conversationTagIds(conversation), tag.id])];
-  const patch = { tags };
-  if (isFollowUpTag(tag) && !conversation.followUpAt) {
-    patch.followUpAt = addDays(today(), Number(tag.followUpDays || 3));
-    patch.followUpDays = Number(tag.followUpDays || 3);
-    patch.followUpContact = tag.notifyPhone || conversation.followUpContact || "";
-  }
-  await saveConversationPatch(patch, "Etiqueta guardada");
-  if (isSaleTag(tag)) prefillSaleFromConversation({ ...conversation, ...patch });
-}
-
-async function removeTagFromActiveConversation(tagId) {
-  const conversation = getActiveConversation();
-  if (!conversation) return;
-  await saveConversationPatch({ tags: conversationTagIds(conversation).filter((item) => item !== tagId) }, "Etiqueta quitada");
-}
-
 function showSaleAttribution(attribution, manual = false) {
   const status = document.getElementById("saleAttributionStatus");
   status.textContent = attribution?.adId
@@ -3401,7 +3297,7 @@ async function saveConversationAd(event) {
   event.preventDefault();
   const conversation = getActiveConversation();
   if (!conversation) return;
-  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const data = Object.fromEntries(new FormData(event.target));
   const adId = normalizeAdId(data.adId);
   if (isPhoneUsedAsAdId(adId, conversation.phone || conversation.contactId || conversation.id)) {
     toast("Ese número es el WhatsApp del cliente, no el ID del anuncio.");
@@ -3423,7 +3319,7 @@ async function saveConversationAd(event) {
 
 async function saveConversationFollowUp(event) {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
+  const data = Object.fromEntries(new FormData(event.target));
   await saveConversationPatch(
     {
       followUpAt: data.followUpAt || "",
@@ -3435,42 +3331,51 @@ async function saveConversationFollowUp(event) {
   );
 }
 
+document.getElementById("crmContactContent").addEventListener("input", event => {
+  const form = event.target.closest("[data-contact-name-form]");
+  if (form && event.target.name === "name") nameDrafts.set(form.dataset.chatId, event.target.value);
+});
+
 async function saveContactName(event) {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget));
-  const name = String(data.name || "").trim();
-  if (!name) {
-    toast("Escribe un nombre");
-    return;
-  }
-  await saveConversationPatch({ name, customName: name }, "Nombre guardado");
-}
-
-async function createCrmTag(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const data = Object.fromEntries(new FormData(form));
-  const tag = {
-    id: uid("tag"),
-    name: data.name,
-    color: data.action === "sale" ? "#f97316" : data.action === "followup" ? "#2563eb" : "#64748b",
-    action: data.action || "none",
-    followUpDays: Number(data.followUpDays || (data.action === "followup" ? 3 : 0)),
-    notifyPhone: normalizePhone(data.notifyPhone),
-  };
+  // Submit is delegated to document. Read the form that submitted and pin its chat.
+  const form = event.target;
+  const id = form.dataset.chatId;
+  const conversation = getActiveConversation();
+  if (conversation?.id !== id || savingNames.has(id)) return;
+  const input = form.elements.namedItem("name");
+  const button = form.querySelector("button");
+  const name = input.value.trim();
+  if (!name) return toast("Escribe un nombre");
+  const session = remoteSession;
+  savingNames.add(id);
+  nameDrafts.set(id, name);
+  input.readOnly = button.disabled = true;
+  button.textContent = "Guardando…";
   try {
-    if (serverAvailable) {
-      const remoteState = await api("/api/crm-tags", { method: "POST", body: JSON.stringify(tag) });
-      applyRemoteState(remoteState);
-    } else {
-      state.crmTags = [...getCrmTags(), tag];
-      saveState();
-    }
-    form.reset();
-    renderCrm();
-    toast("Etiqueta creada");
+    const delta = await api("/api/conversations/" + encodeURIComponent(id), {
+      method: "POST", body: JSON.stringify({ customName:name, previousName:conversation.customName || "" }),
+    });
+    if (session !== remoteSession) return;
+    const saved = delta.conversations?.find(row => row.id === id);
+    if (saved?.customName !== name) throw new Error("El servidor no confirmó el cambio.");
+    nameDrafts.delete(id);
+    applyRemoteState({ partial:true, conversations:[saved] });
+    toast("Nombre guardado en el CRM");
   } catch (error) {
-    toast(error.message);
+    if (session !== remoteSession) return;
+    if (error.status === 409) inboxSync.wake();
+    toast("No se guardó el nombre. " + error.message);
+  } finally {
+    if (session === remoteSession) {
+      savingNames.delete(id);
+      if (form.isConnected) {
+        input.readOnly = button.disabled = false;
+        button.textContent = "Guardar nombre";
+        input.value = nameDrafts.get(id) ?? name;
+      }
+      if (getActiveView() === "crm") renderCrm();
+    }
   }
 }
 
@@ -3568,6 +3473,14 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   if (existing.reactionVersion || incoming.reactionVersion) {
     const newest = (existing.reactionVersion || 0) > (incoming.reactionVersion || 0) ? existing : incoming;
     for (const field of ["reactionVersion", "reactions", "reactionError"]) merged[field] = newest[field];
+  }
+  // A contact rename and a new message can cross in flight. Compare alias
+  // versions separately so neither operation erases the other.
+  const alias = (Date.parse(incoming.customNameUpdatedAt) || 0) > (Date.parse(existing.customNameUpdatedAt) || 0)
+    ? incoming : existing;
+  if (alias.customNameUpdatedAt && alias.customName) {
+    merged.name = merged.customName = alias.customName;
+    merged.customNameUpdatedAt = alias.customNameUpdatedAt;
   }
   if (incomingTime < existingTime) return merged;
   for (const field of ["customName", "avatarUrl", "profilePic", "picture", "tags"]) {
@@ -3816,7 +3729,6 @@ document.querySelector('#saleForm input[name="adId"]').addEventListener("input",
   const adId = normalizeAdId(event.target.value);
   showSaleAttribution(adId ? { adId } : null, adId !== saleAttributionContext?.adId);
 });
-document.getElementById("crmTagForm")?.addEventListener("submit", createCrmTag);
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 document.getElementById("sidebarToggle")?.addEventListener("click", toggleSidebar);
@@ -3893,18 +3805,6 @@ document.addEventListener("click", (event) => {
     return;
   }
 
-  const addTagButton = event.target.closest("[data-add-conversation-tag]");
-  if (addTagButton) {
-    addTagToActiveConversation(document.getElementById("crmTagSelect")?.value || "");
-    return;
-  }
-
-  const removeTagButton = event.target.closest("[data-remove-conversation-tag]");
-  if (removeTagButton) {
-    removeTagFromActiveConversation(removeTagButton.dataset.removeConversationTag);
-    return;
-  }
-
   const openSaleButton = event.target.closest("[data-open-sale-from-conversation]");
   if (openSaleButton) {
     prefillSaleFromConversation();
@@ -3924,10 +3824,6 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("submit", (event) => {
-  if (event.target.matches("[data-crm-tag-form]")) {
-    createCrmTag(event);
-    return;
-  }
   if (event.target.matches("[data-contact-name-form]")) {
     saveContactName(event);
     return;
@@ -4059,7 +3955,6 @@ document.getElementById("crmChannelFilter").addEventListener("change", async () 
   } catch (error) { toast(error.message); }
 });
 document.getElementById("crmUnreadFilter").addEventListener("change", renderCrm);
-document.getElementById("crmTagFilter").addEventListener("change", renderCrm);
 document.getElementById("crmSearch").addEventListener("input", () => {
   renderCrm();
   scheduleConversationSearch();

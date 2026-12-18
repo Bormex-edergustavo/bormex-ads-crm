@@ -635,7 +635,9 @@ Deno.serve(async (req) => {
       const conversationId = decodeURIComponent(conversationMessagesMatch[1]);
       const limit = clampInteger(url.searchParams.get("limit"), 1, CONVERSATION_MESSAGE_LIMIT, CONVERSATION_MESSAGE_LIMIT);
       const before = normalizeSyncCursor(url.searchParams.get("before"));
-      return json(await withMediaTickets(await readConversationMessages(conversationId, { limit, before })));
+      const beforeId = url.searchParams.get("beforeId") || "";
+      if (beforeId && (!before || !validActionId(beforeId))) throw new HttpError(400, "Referencia del historial no válida");
+      return json(await withMediaTickets(await readConversationMessages(conversationId, { limit, before, beforeId })));
     }
 
     if (pathname.startsWith("/api/whatsapp/faq/media")) {
@@ -714,6 +716,9 @@ Deno.serve(async (req) => {
 
     if (pathname.startsWith("/api/media/whatsapp/") && req.method === "GET") {
       const mediaRequest = parseWhatsAppMediaRequest(pathname);
+      if (url.searchParams.get("photo") === "1" && !dualhookRuntimeEnabled()) {
+        return await readReceivedPhoto(mediaRequest.mediaId, req, mediaRequest.filename);
+      }
       return await downloadWhatsAppMedia(
         mediaRequest.mediaId,
         req,
@@ -883,6 +888,11 @@ Deno.serve(async (req) => {
         storeWhatsAppMessages(receipts, true),
       ]);
       await storeReactionEvents(payload.reactionEvents, receipts);
+      if (payload.incomingPhotos.length) {
+        const copies = archiveIncomingPhotos(payload.incomingPhotos);
+        if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(copies);
+        else await copies;
+      }
       let adsFaq: any = { skipped: "not_processed" };
       const faqWork = handleAdsFaqWebhook(body, whatsappSignatureVerified).catch(() => {
         console.error("ads_faq_webhook_attention"); return { attentionRequired: true };
@@ -1126,7 +1136,7 @@ async function readDb() {
   };
 }
 
-async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message", body: Record<string, unknown>) {
+async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name", body: Record<string, unknown>) {
   const response = await supabaseFetch("/rest/v1/rpc/" + name, {
     method: "POST", body: JSON.stringify(body),
   });
@@ -1270,17 +1280,22 @@ async function readCollectionByJsonField(
 
 async function readConversationMessages(
   conversationId: string,
-  options: { limit: number; before?: string },
+  options: { limit: number; before?: string; beforeId?: string },
 ) {
   if (!conversationId) throw new HttpError(400, "Falta id de conversación");
   const requested = Math.min(CONVERSATION_MESSAGE_LIMIT, Math.max(1, Number(options.limit || CONVERSATION_MESSAGE_LIMIT)));
   const params = new URLSearchParams({
     select: "data",
     "data->>conversationId": `eq.${conversationId}`,
-    order: "data->>at.desc",
+    order: "data->>at.desc,id.desc",
     limit: String(requested + 1),
   });
-  if (options.before) params.set("data->>at", `lt.${options.before}`);
+  // Albums can straddle pages at the exact same second. Seek on the unique
+  // message ID as a secondary key, keeping the chat constraint outside the OR.
+  if (options.before && options.beforeId) {
+    const at = quotePostgrestValue(options.before);
+    params.set("or", `(data->>at.lt.${at},and(data->>at.eq.${at},id.lt.${quotePostgrestValue(options.beforeId)}))`);
+  } else if (options.before) params.set("data->>at", `lt.${options.before}`);
   const [response, reactionsByMessage] = await Promise.all([
     supabaseFetch(`/rest/v1/${tableMap.messages}?${params.toString()}`),
     chatReactions(conversationId).catch(() => {
@@ -1303,6 +1318,7 @@ async function readConversationMessages(
     reactionsByMessage,
     hasMore: rows.length > requested,
     nextBefore: oldest?.at || "",
+    nextBeforeId: oldest?.at && rows[requested]?.data?.at === oldest.at ? oldest.id : "",
   };
 }
 
@@ -1365,6 +1381,8 @@ function conversationSearchValue(conversation: any) {
   return normalizeSearchValue([
     conversation?.name,
     conversation?.customName,
+    conversation?.whatsappProfileName,
+    conversation?.whatsappContactName,
     conversation?.phone,
     conversation?.contactId,
     conversation?.lastMessage,
@@ -1558,6 +1576,15 @@ function mergeConversationData(existing: any, incoming: Record<string, unknown>)
 
 async function updateConversation(id: string, body: any) {
   if (!id) throw new HttpError(400, "Falta id de conversación");
+  if (body?.previousName !== undefined) {
+    const name = typeof body.customName === "string" ? body.customName.trim() : "";
+    if (!name || name.length > 120 || /[\x00-\x1f\x7f]/.test(name) || typeof body.previousName !== "string")
+      throw new HttpError(400, "Escribe un nombre de hasta 120 caracteres.");
+    const saved = await inboxRpc("bormex_set_contact_name", { p_id:id, p_name:name, p_previous:body.previousName });
+    if (saved?.missing) throw new HttpError(404, "No se encontró el chat.");
+    if (saved?.conflict) throw new HttpError(409, "Alguien cambió el nombre. Revisa el actual antes de volver a guardar.");
+    return saved;
+  }
   const existing = await readItemById("conversations", id) || {};
   const conversation = normalizeConversationPatch({ ...existing, ...body, id });
   await upsertItems("conversations", [conversation], existing?.id ? [existing] : []);
@@ -2510,6 +2537,95 @@ function parseWhatsAppMediaRequest(pathname: string) {
   };
 }
 
+type ReceivedPhoto = { id: string; sha256: string };
+
+// Separate from customer uploads. Never expose a bucket URL, service key or original media ID in the object name.
+async function photoPath(id: string) {
+  if (!/^\d{1,40}$/.test(id)) throw new HttpError(400, "Identificador de foto no válido");
+  return CRM_MEDIA_BUCKET + "/received/v1/" + await sha256Hex("whatsapp:image:" + id);
+}
+
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+async function saveReceivedPhoto(path: string, response: Response, expected = "") {
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (!response.body || response.status !== 200 || (type !== "image/jpeg" && type !== "image/png") ||
+      Number(response.headers.get("content-length")) > PHOTO_MAX_BYTES) {
+    await response.body?.cancel();
+    return;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > PHOTO_MAX_BYTES) { await reader.cancel(); return; }
+    chunks.push(value);
+  }
+  const blob = new Blob(chunks, { type });
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (type === "image/jpeg" ? !(bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 &&
+      bytes.at(-2) === 255 && bytes.at(-1) === 217) :
+      !(bytes.length > 32 && [137,80,78,71,13,10,26,10].every((v,i)=>bytes[i] === v)
+      && [73,69,78,68].every((v,i)=>bytes[bytes.length-8+i] === v))) return;
+  if (expected) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const actual = btoa(String.fromCharCode(...digest));
+    const hex = Array.from(digest, b => b.toString(16).padStart(2,"0")).join("");
+    if (actual !== expected && hex !== expected.toLowerCase()) throw new Error("photo_integrity");
+  }
+  const stored = await crmStorageFetch("/object/" + path, { method: "POST",
+    headers: { "content-type":type, "x-upsert":"false" }, body:blob });
+  if (!stored.ok && stored.status !== 409) {
+    const reason = await stored.json().catch(()=>({}));
+    if (!/duplicate|already exists/i.test(String(reason.error) + " " + String(reason.message))) throw new Error("photo_storage");
+  }
+}
+
+async function archiveIncomingPhotos(photos: ReceivedPhoto[]) {
+  const queue = [...new Map(photos.map(p=>[p.id,p])).values()];
+  // Signature, WABA and business phone are checked before enqueueing. Keep receipt processing independent.
+  async function worker() {
+    for (let photo; (photo = queue.shift()); ) {
+      try {
+        const path = await photoPath(photo.id);
+        const original = await downloadWhatsAppMedia(photo.id, new Request("https://crm.invalid/"));
+        await saveReceivedPhoto(path, original, photo.sha256);
+      } catch { console.error("whatsapp_inbound_photo_unavailable"); }
+    }
+  }
+  await Promise.all([worker(),worker()]);
+}
+
+async function readReceivedPhoto(id: string, req: Request, filename = "") {
+  const path = await photoPath(id);
+  const headers = new Headers();
+  const range = req.headers.get("range");
+  if (range) headers.set("range", range);
+  const archived = await crmStorageFetch("/object/authenticated/" + path, { headers }).catch(()=>null);
+  const type = archived?.headers.get("content-type")?.split(";")[0] || "";
+  if (archived?.ok && archived.body && (type === "image/jpeg" || type === "image/png")) {
+    const out = new Headers({ "cache-control":"private, max-age=300", "content-type":type,
+      "x-content-type-options":"nosniff", "x-crm-photo":"private",
+      "content-disposition":'inline; filename="' + mediaProxyFilename(filename, type, "").replace(/"/g,"") + '"' });
+    for (const key of ["content-length","content-range","accept-ranges"]) {
+      const value = archived.headers.get(key);
+      if (value) out.set(key,value);
+    }
+    return cors(new Response(archived.body, {status:archived.status, headers:out}));
+  }
+  await archived?.body?.cancel();
+  // Older chats have only a temporary Meta ID. Preserve a successful full read while it still works.
+  const original = await downloadWhatsAppMedia(id, req, filename);
+  if (!range && original.status === 200 && /^image\/(jpeg|png)\b/i.test(original.headers.get("content-type") || "")) {
+    const saving = saveReceivedPhoto(path, original.clone()).catch(()=>console.error("whatsapp_photo_copy_failed"));
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(saving);
+    else await saving;
+  }
+  return original;
+}
+
 async function downloadWhatsAppMedia(mediaId: string, req: Request, filename = "") {
   if (dualhookRuntimeEnabled()) return downloadDualhookMedia(mediaId, req, filename);
   if (!/^\d{1,40}$/.test(mediaId)) throw new HttpError(400, "Identificador de medio no válido");
@@ -3297,6 +3413,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
   const conversations = [];
   const messages = [];
   const reactionEvents: ReactionEvent[] = [];
+  const incomingPhotos: ReceivedPhoto[] = [];
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       const field = String(change.field || "messages");
@@ -3351,6 +3468,10 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
           }
           continue;
         }
+        if (trustedBusinessEvent && field === "messages" && !isEcho && message.type === "image"
+            && /^\d{1,40}$/.test(String(message.image?.id || ""))) {
+          incomingPhotos.push({ id:String(message.image.id), sha256:String(message.image.sha256 || "") });
+        }
         const contact = contacts.get(isEcho ? toPhone : fromPhone) || {};
         const textBody = extractMessageText(message);
         const at = timestampToIso(message.timestamp);
@@ -3403,7 +3524,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false) {
       }
     }
   }
-  return { leads, conversations, messages, reactionEvents };
+  return { leads, conversations, messages, reactionEvents, incomingPhotos };
 }
 
 async function sendWhatsAppLeadsToMetaCapi(payload: any) {
@@ -5627,6 +5748,8 @@ async function downloadMessageAttachment(messageId: string, index: number, req: 
   let attachment = message?.attachments?.[index];
   if (!attachment) throw new HttpError(404, "Archivo no encontrado");
   if (message.channel === "whatsapp" && attachment.id && !attachment.storagePath) {
+    if (message.direction === "inbound" && attachment.type === "image" && !dualhookRuntimeEnabled())
+      return readReceivedPhoto(String(attachment.id), req, attachment.filename || "");
     return downloadWhatsAppMedia(String(attachment.id), req, attachment.filename || "");
   }
   let url = attachment.storagePath ? await signedCrmMediaUrl(attachment.storagePath) : String(attachment.url || "");

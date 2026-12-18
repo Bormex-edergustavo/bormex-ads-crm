@@ -1,0 +1,107 @@
+/* Keep the existing green and blue themes. The selected surface follows the
+   actual button size, including when the labels wrap on a phone. */
+#reviewsView {
+  --review-ease: cubic-bezier(.22, 1, .36, 1);
+}
+#reviewsView .review-tabs {
+  position: relative;
+  isolation: isolate;
+}
+#reviewsView .review-tabs-ready::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--selected-width);
+  height: var(--selected-height);
+  transform: translate(var(--selected-x), var(--selected-y));
+  pointer-events: none;
+  border-radius: .5rem;
+  background: var(--surface-strong);
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--primary) 24%, transparent);
+  z-index: -1;
+}
+#reviewsView .review-tabs-ready button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #reviewsView .review-tabs-ready::before {
+    transition: transform 260ms var(--review-ease), width 260ms var(--review-ease), height 260ms var(--review-ease);
+  }
+  #reviewsView :is(button, .secondary-button, .review-mark, .review-attachment) {
+    transition: transform 180ms var(--review-ease), box-shadow 180ms ease, opacity 150ms ease,
+                border-color 180ms ease, background-color 180ms ease, color 160ms ease;
+  }
+  #reviewsView :is(button:enabled, .secondary-button, .review-mark:has(input:enabled)):active {
+    transform: scale(.975);
+    transition-duration: 85ms;
+  }
+  #reviewsView .review-attachment:focus-within {
+    box-shadow: var(--ring);
+  }
+  #reviewsView .review-mark[aria-busy] {
+    cursor: progress;
+    opacity: .8;
+  }
+  #reviewsView .review-saved {
+    animation: review-mark-saved 380ms ease-out;
+  }
+  #reviewsView .review-saved.done input {
+    animation: review-check 240ms var(--review-ease);
+  }
+  #reviewsView #reviewWorkspace:not([hidden]) > .panel,
+  #reviewsView .review-arrival {
+    animation: review-arrive 220ms var(--review-ease) backwards;
+  }
+  #reviewsView #reviewListPanel, #reviewsView .review-arrival:nth-child(2) { animation-delay: 20ms; }
+  #reviewsView .review-arrival:nth-child(3) { animation-delay: 36ms; }
+  #reviewsView .review-arrival:nth-child(4) { animation-delay: 48ms; }
+  #reviewsView .review-file-frame[aria-busy] {
+    animation: review-wait 950ms ease-in-out 180ms infinite alternate;
+  }
+  #reviewsView .review-loaded canvas,
+  #reviewsView .review-thumbnail:not([hidden]),
+  #reviewsView .review-selected-proofs li:last-child,
+  #reviewsView .review-zoom-stage img {
+    animation: review-show 180ms ease-out;
+  }
+  #reviewsView dialog[open] {
+    animation: review-present 260ms var(--review-ease);
+  }
+  #reviewsView dialog[open]::backdrop {
+    animation: review-show 200ms ease-out;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  #reviewsView .review-file-tile:enabled:hover:not(:active),
+  #reviewsView .review-mark:has(input:enabled):hover:not(:active) {
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 12%, transparent);
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes review-present {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+}
+@keyframes review-arrive {
+  from { opacity: .2; transform: translateY(4px); }
+}
+@keyframes review-mark-saved {
+  from { box-shadow: var(--ring); }
+}
+@keyframes review-check {
+  from { transform: scale(.82); }
+  65% { transform: scale(1.06); }
+}
+@keyframes review-show { from { opacity: 0; } }
+@keyframes review-wait { to { opacity: .6; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #reviewsView, #reviewsView *, #reviewsView *::before, #reviewsView *::after, #reviewsView dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

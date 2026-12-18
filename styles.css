@@ -1161,10 +1161,6 @@ textarea:focus {
   width: 100%;
 }
 
-#crmTagFilter {
-  grid-column: 1 / -1;
-}
-
 .crm-tag-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 120px 72px;
@@ -1979,7 +1975,7 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .chat-filter-chip { flex: 0 0 auto; min-height: 31px; padding: 5px 13px; border: 1px solid #e4e6e7; border-radius: 20px; background: #fff; color: #54656f; font-size: 14px; box-shadow: none; }
 #crmView .chat-filter-chip.active { color: #008069; background: #d9fdd3; border-color: #d9fdd3; }
 #crmView .crm-filter-row { display: flex; gap: 8px; width: auto; padding: 0 16px 9px; }
-#crmView .crm-filter-row select { min-height: 30px; height: 30px; width: 50%; max-width: 50%; padding: 3px 22px 3px 10px; background-color: #f5f6f6; border: 0; border-radius: 15px; font-size: 12px; color: #54656f; text-overflow: ellipsis; box-shadow: none; }
+#crmView .crm-filter-row select { min-height: 30px; height: 30px; width: 100%; max-width: 100%; padding: 3px 22px 3px 10px; background-color: #f5f6f6; border: 0; border-radius: 15px; font-size: 12px; color: #54656f; text-overflow: ellipsis; box-shadow: none; }
 #crmView .conversation-list { display: block; min-height: 0; max-height: none; padding: 0 8px 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c6cbcf transparent; }
 #crmView .conversation-item { display: grid; grid-template-columns: 49px minmax(0, 1fr); align-items: center; gap: 13px; width: 100%; min-height: 76px; margin: 0; padding: 12px 12px; border: 0; border-radius: 9px; background: #fff; box-shadow: none; transform: none; transition: background .12s; }
 #crmView .conversation-item:hover { background: #f5f6f6; box-shadow: none; transform: none; }
@@ -2610,3 +2606,14 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView .thread-header [data-open-avatar] .conversation-avatar { width: 34px; height: 34px; font-size: 13px; }
   #crmView .thread-header [data-open-avatar] svg { width: 15px; height: 15px; padding: 2px; }
 }
+
+#crmView .contact-profile .contact-name-form {
+  margin-top: 22px;
+  border-top: 1px solid #e9edef;
+  padding-top: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+}
+#crmView .contact-name-form label { font-size: 13px; font-weight: 600; color: #008069; }
+#crmView .contact-name-form input:focus { border-color: #008069; box-shadow: 0 0 0 2px #0080691a; outline: none; }
+#crmView .contact-name-form button:disabled { opacity: .67; cursor: wait; }

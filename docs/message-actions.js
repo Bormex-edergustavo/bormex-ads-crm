@@ -131,10 +131,10 @@ const messageActions = (() => {
       toast("Buscando el mensaje original…");
       // Keep the thread contiguous. Bound loading per click in very long chats.
       for (let page = 0; page < 5 && history.hasMore && !nodes.has(id); page++) {
-        const cursor = history.nextBefore;
+        const cursor = history.nextBefore, boundaryId = history.nextBeforeId;
         await loadConversationMessages(chatId, { older: true });
         if (request !== jump || conversation?.id !== chatId || getActiveView() !== "crm") return;
-        if (history.error || cursor === history.nextBefore) break;
+        if (history.error || (cursor === history.nextBefore && boundaryId === history.nextBeforeId)) break;
       }
       if (!nodes.has(id)) return toast(history.hasMore ? "Vuelve a pulsar la cita para buscar más atrás."
         : "El original no está disponible en este chat.");

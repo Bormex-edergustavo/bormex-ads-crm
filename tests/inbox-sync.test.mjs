@@ -258,6 +258,49 @@ test("A session reset invalidates in-flight results, timers and the version cach
 
 const mergeNames = ["mergeRemoteRows", "mergeRemoteRow", "newestRecordTime"];
 
+test("A delegated name submission updates only its original chat, even after switching chats", async () => {
+  const pending = deferred(), requests = [];
+  const input = { value: "  Mía & Andrés  " }, button = {};
+  const form = {
+    dataset: { chatId: "a" }, elements: { namedItem: key => key === "name" && input },
+    querySelector: () => button, isConnected: true,
+  };
+  // The listener belongs to document, not to the form that submitted.
+  const event = { target: form, currentTarget: {}, preventDefault() {} };
+  let chats = [{ ...conversation, customName: "Anterior" }, { id: "b", customName: "Otro" }];
+  let active = 0;
+  const h = load([...mergeNames, "saveContactName"], {
+    savingNames: new Set(), nameDrafts: new Map(), remoteSession: 1,
+    getActiveConversation: () => chats[active], getActiveView: () => "crm", renderCrm() {}, toast() {},
+    api(path, { method, body }) {
+      requests.push({ path, method, body: JSON.parse(body) });
+      return pending.promise;
+    },
+    applyRemoteState(delta) { chats = h.mergeRemoteRows(chats, delta.conversations); },
+  });
+  const saves = [h.saveContactName(event), h.saveContactName(event)];
+  active = 1;
+  form.isConnected = false;
+  pending.resolve({ conversations: [{ id: "a", customName: "Mía & Andrés", customNameUpdatedAt: stamp(3) }] });
+  await Promise.all(saves);
+  assert.deepEqual(requests, [{
+    path: "/api/conversations/a", method: "POST", body: { customName: "Mía & Andrés", previousName: "Anterior" },
+  }]);
+  assert.equal(chats[0].customName, "Mía & Andrés");
+  assert.equal(chats[1].customName, "Otro");
+  assert.equal(h.nameDrafts.has("a"), false);
+});
+
+test("An old alias on a newer message cannot undo a confirmed rename", () => {
+  const { mergeRemoteRow, getConversationDisplayName } = load([...mergeNames, "getConversationDisplayName"]);
+  const saved = { ...conversation, customName: "Nuevo", customNameUpdatedAt: stamp(3) };
+  const arrival = { ...conversation, customName: "Anterior", customNameUpdatedAt: stamp(1), lastAt: stamp(4), lastMessage: "Gracias" };
+  for (const row of [mergeRemoteRow(saved, arrival), mergeRemoteRow(arrival, saved)]) {
+    assert.equal(getConversationDisplayName(row), "Nuevo");
+    assert.equal(row.lastMessage, "Gracias");
+  }
+});
+
 test("A slow history response cannot downgrade a read receipt to sent", () => {
   const { mergeRemoteRow } = load(mergeNames);
   const sent = { ...message("one"), direction: "outbound", status: "sent", sentAt: stamp(1) };
@@ -283,7 +326,7 @@ test("A forced refresh while paging older messages is retried once and preserves
     },
   });
   const meta = h.getConversationMessageState("a");
-  Object.assign(meta, { loaded: true, hasMore: true, nextBefore: stamp(-1) });
+  Object.assign(meta, { loaded: true, hasMore: true, nextBefore: stamp(-1), nextBeforeId: "wamid.abc+/=" });
   const loads = [
     h.loadConversationMessages("a", { older: true }),
     h.loadConversationMessages("a", { force: true, silent: true }),
@@ -291,7 +334,8 @@ test("A forced refresh while paging older messages is retried once and preserves
   ];
   assert.equal(calls.length, 1);
   assert.match(calls[0].path, /before=/);
-  calls[0].resolve({ messages: [{ ...message("old"), at: stamp(-2) }], hasMore: true, nextBefore: stamp(-2) });
+  assert.match(calls[0].path, /beforeId=wamid.abc%2B%2F%3D/);
+  calls[0].resolve({ messages: [{ ...message("old"), at: stamp(-2) }], hasMore: true, nextBefore: stamp(-2), nextBeforeId: "wamid.2" });
   await advance(100);
   assert.equal(calls.length, 2);
   assert.doesNotMatch(calls[1].path, /before=/);
@@ -301,5 +345,6 @@ test("A forced refresh while paging older messages is retried once and preserves
   assert.equal(calls.length, 2);
   assert.equal(meta.loading, false);
   assert.equal(meta.nextBefore, stamp(-2));
+  assert.equal(meta.nextBeforeId, "wamid.2");
   assert.deepEqual(Array.from(h.state.messages, row => row.id).sort(), ["new", "old"]);
 });

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../stages.js", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-const search = app.slice(app.indexOf("function normalizeInboxSearch"), app.indexOf("function renderCrmTagFilter"));
+const search = app.slice(app.indexOf("function normalizeInboxSearch"), app.indexOf("function getConversationLead("));
 const makeBoard = () => ({
   revision: 4,
   stages: [{ id: "new", name: "Nuevos", color: "#035fd9" }, { id: "order", name: "Pedidos", color: "#22995c" }],
@@ -42,7 +42,7 @@ function harness() {
     getActiveView: () => "crm", accessRole: "sales", crmMobileThreadOpen: false, crmContactInfoOpen: false,
     renderConversationAvatar: () => "<crm-avatar></crm-avatar>", chatPreviewText: s => s, formatChatListTime: () => "12:00",
     openInboxConversation: id => { context.opened = id; },
-    getConversationDisplayName: row => row.name, getConversationAttribution: () => null, conversationTags: () => [],
+    getConversationDisplayName: row => row.name, getConversationAttribution: () => null,
     escapeHtml: s => String(s).replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
     toast() {}, setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
     state: { conversations: [{ id: "recent", name: "Árbol", channel: "whatsapp" }, { id: "legacy", channel: "messenger" }] },

@@ -18,7 +18,7 @@ const threadMedia = (() => {
     const link = `href="${src}" target="_blank" rel="noreferrer noopener" download="${name}" data-save-file`;
     const save = `<a class="thread-save" ${link} title="Descargar" aria-label="Descargar ${name}">${saveIcon}</a>`;
     if (type === "image") return `<a class="message-media-link" href="${src}" target="_blank" rel="noreferrer noopener" aria-label="Abrir ${name}">
-      <img class="message-media" src="${src}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
+      <img class="message-media" src="${src}" alt="${name}" loading="lazy" ${attachment.oldPhoto ? "data-old-photo" : ""} referrerpolicy="no-referrer" data-media-preview />
     </a>`;
     if (type === "video") return `<div class="message-video-card">
       <video class="message-media" controls playsinline preload="none" src="${src}" aria-label="${name}" data-media-preview></video>
@@ -79,8 +79,24 @@ const threadMedia = (() => {
     return url.href;
   }
 
-  function failed(media, card) {
+  async function failed(media, card) {
     if (card.hidden || !card.isConnected) return;
+    // A lazy photo may first come into view after its signed link expired.
+    if (media.tagName === "IMG" && !media.dataset.retried && media.src) {
+      const url = new URL(media.src);
+      const ticket = url.searchParams.get("ticket");
+      if (ticket && (!media.hasAttribute("data-old-photo") || Number(ticket.split(".")[0]) <= Date.now()/1000 + 60)) {
+        media.dataset.retried = "true";
+        try {
+          const src = await refreshUrl(media.src, true);
+          if (!card.isConnected) return;
+          if (card === media) download.href = src;
+          else if (card.matches("a")) card.href = src;
+          media.src = src;
+          return;
+        } catch { /* leave a manual retry in the message */ }
+      }
+    }
     const type = { IMG: "la foto", VIDEO: "el video", AUDIO: "el audio" }[media.tagName];
     const fallback = document.createElement("div");
     fallback.className = "thread-media-recovery";
@@ -90,6 +106,9 @@ const threadMedia = (() => {
     fallback.querySelector("p").textContent = media.error?.code === 3
       ? "El navegador no pudo reproducir " + type + "."
       : "No se pudo cargar " + type + ".";
+    if (media.hasAttribute("data-old-photo")) {
+      fallback.querySelector("p").textContent = "Foto antigua sin acceso. El enlace puede haber vencido. Revisa el original en WhatsApp.";
+    }
     const save = fallback.querySelector("a");
     save.href = media.src;
     save.download = media.alt || media.getAttribute("aria-label") || "archivo";
@@ -179,7 +198,8 @@ const threadMedia = (() => {
         : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
         : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
       const note = anchor.closest(".thread-media-recovery")?.querySelector("p");
-      if (note) note.textContent = message;
+      if (note && !anchor.closest("[data-received-photo]")?.querySelector("[data-old-photo]")) note.textContent = message;
+      else if (note) toast(message);
       else if (gallery.open) gallery.querySelector("[role=status]").textContent = message;
       else toast(message);
     } finally { anchor.removeAttribute("aria-busy"); }
