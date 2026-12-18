@@ -168,6 +168,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   leadIndex = null;
   paymentReviews.lock();
   window.crmStages?.reset();
+  window.crmTeam?.reset();
   resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
@@ -249,7 +250,8 @@ async function adsControlApi(path, options = {}) {
 }
 
 async function apiForm(path, formData, options = {}) {
-  const headers = {};
+  const session = remoteSession;
+  const headers = { ...options.headers };
   if (panelCode) {
     headers.Authorization = `Basic ${btoa(`panel:${panelCode}`)}`;
   }
@@ -264,6 +266,7 @@ async function apiForm(path, formData, options = {}) {
   const payload = contentType.includes("application/json")
     ? await response.json()
     : { error: await response.text() };
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   if (response.status === 401) {
     panelCode = "";
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -276,13 +279,15 @@ async function apiForm(path, formData, options = {}) {
   return payload;
 }
 
-async function apiBlob(path) {
-  const headers = {};
+async function apiBlob(path, { signal, headers: extra } = {}) {
+  const session = remoteSession;
+  const headers = { ...extra };
   if (panelCode) {
     headers.Authorization = `Basic ${btoa(`panel:${panelCode}`)}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, { headers });
+  const response = await fetch(`${API_BASE}${path}`, { headers, signal });
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   if (response.status === 401) {
     panelCode = "";
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -290,9 +295,15 @@ async function apiBlob(path) {
     showAuthGate();
     throw new Error("Ingresa el código del panel");
   }
-  if (!response.ok) throw new Error((await response.text()) || "No se pudo descargar el archivo");
+  if (!response.ok) {
+    const error = new Error((await response.text()) || "No se pudo descargar el archivo");
+    error.status = response.status;
+    throw error;
+  }
+  const blob = await response.blob();
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   hideAuthGate();
-  return response.blob();
+  return blob;
 }
 
 function getApiBase() {
@@ -489,7 +500,7 @@ async function syncFromServer() {
     mergeRemoteState(remoteState);
     lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
     inboxSync.start(lastCompactSyncAt);
-    if (getActiveView() === "crm") window.crmStages?.refresh();
+    if (getActiveView() === "crm" && accessRole !== "guest") { window.crmStages?.refresh(); startTeam(); }
     renderConnectionStatus(config, remoteState, remoteCoexistenceSetup);
     saveState();
     const activeConversationChanged = Array.isArray(remoteState.conversations)
@@ -2019,7 +2030,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -2041,6 +2052,7 @@ function setView(view) {
   if (view === "reviews") paymentReviews.open();
   if (!guest && view === "crm" && serverAvailable) {
     window.crmStages?.refresh();
+    startTeam();
     inboxSync.wake();
     if (activeConversationId) loadConversationMessages(activeConversationId, { force:true, silent:true });
   }
@@ -2074,6 +2086,7 @@ function getChannelLabel(channel) {
 
 function crmIcon(name) {
   const paths = {
+    team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
@@ -2612,6 +2625,31 @@ function redrawAfterDrag() {
   });
 }
 
+function startTeam() {
+  const enabled = (remoteConfig?.teamEnabled !== false || remoteConfig?.teamRequiresKey) && accessRole !== "guest";
+  document.body.classList.toggle("team-disabled", !enabled);
+  if (enabled) window.crmTeam?.start();
+  else window.crmTeam?.reset();
+}
+
+function openTeamConversation(conversation) {
+  if (!conversation?.id || accessRole === "guest" || getActiveView() !== "crm") return;
+  crmContactInfoOpen = false;
+  mergeRemoteState({ partial: true, conversations: [conversation] });
+  window.crmStages?.reveal?.(conversation.id);
+  openInboxConversation(conversation.id);
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-team-open], [data-team-create]");
+  if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
+  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir Equipo.");
+  window.crmStages?.closePreview();
+  if (button.hasAttribute("data-team-open")) return window.crmTeam.open();
+  const chat = getActiveConversation();
+  if (chat) window.crmTeam.create(chat);
+});
+
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
   const refresh = changed && conversationMessageState.get(id)?.loaded;
@@ -2704,6 +2742,7 @@ function renderCrm({ listOnly = false } = {}) {
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
+        <button class="chat-icon-button" data-team-create type="button" title="Solicitar al equipo" aria-label="Solicitar al equipo">${crmIcon("team")}</button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -2724,7 +2763,9 @@ function renderCrm({ listOnly = false } = {}) {
           <button class="secondary-button compact" type="submit" ${saving ? "disabled" : ""}>${saving ? "Guardando…" : "Guardar nombre"}</button>
         </form>
       </div>
-      <div class="contact-commercial-section"><h3>Herramientas del CRM</h3><button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
+      <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
+        <button type="button" class="contact-sale-button" data-team-create>${crmIcon("team")} Solicitar al equipo</button>
+        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
       </div>`;

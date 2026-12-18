@@ -489,10 +489,17 @@ Deno.serve(async (req) => {
 
     if (!isPublicPath(pathname) && !accessRole) return unauthorized();
     if (!isPublicPath(pathname) && !isPathAllowed(pathname, req.method, accessRole)) {
+      if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
+        return teamJson({ error: "Acceso no permitido para este usuario." }, 403);
+      }
       return text("Acceso no permitido para este usuario", 403);
     }
 
     if (renew) return json({ ticket: await mediaTicket(scope) });
+
+    if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
+      return await teamRoute(req, url, pathname, accessRole);
+    }
 
     if ((pathname === "/" || pathname === "/index.html") && req.method === "GET") {
       return html(frontendRedirectHtml());
@@ -1005,6 +1012,10 @@ function configPayload(role = "") {
     metaWebhookPath: "/webhooks/meta",
     graphVersion: graphVersion(),
     panelAuthConfigured: Boolean(Deno.env.get("PANEL_PASSWORD")),
+    teamEnabled: Boolean(Deno.env.get("PANEL_PASSWORD") &&
+      (role === "ads" || (role === "sales" && Deno.env.get("SALES_PANEL_PASSWORD")))),
+    teamRequiresKey: Boolean(Deno.env.get("PANEL_PASSWORD") && role === "sales" && !Deno.env.get("SALES_PANEL_PASSWORD")),
+    teamSalesConfigured: role === "ads" ? Boolean(Deno.env.get("SALES_PANEL_PASSWORD")) : undefined,
     adsSyncIntervalMinutes: Number(Deno.env.get("ADS_SYNC_INTERVAL_MINUTES") || 15),
     role,
   };
@@ -1025,8 +1036,9 @@ function isPublicPath(pathname: string) {
 }
 
 function getAccessRole(req: Request, pathname = "") {
+  const team = pathname === "/api/team" || pathname.startsWith("/api/team/");
   const password = Deno.env.get("PANEL_PASSWORD") || "";
-  if (!password) return "ads";
+  if (!password) return team ? "" : "ads";
   const header = req.headers.get("authorization") || "";
   let encodedCredentials = header.startsWith("Basic ") ? header.slice(6) : "";
   if (!encodedCredentials && req.method === "GET" && /^\/api\/media\/(whatsapp|message|file)\//.test(pathname)) {
@@ -1040,17 +1052,24 @@ function getAccessRole(req: Request, pathname = "") {
     return "";
   }
   const separator = decoded.indexOf(":");
+  if (team && separator < 0) return "";
   const username = decoded.slice(0, separator);
   const incomingPassword = decoded.slice(separator + 1);
   const expectedUser = Deno.env.get("PANEL_USERNAME") || "";
   const userMatches = expectedUser ? username === expectedUser : true;
   if (!userMatches) return "";
   if (incomingPassword === password) return "ads";
-  if (incomingPassword === (Deno.env.get("SALES_PANEL_PASSWORD") || "1234")) return "sales";
+  const sales = Deno.env.get("SALES_PANEL_PASSWORD") || "1234";
+  if (sales && incomingPassword === sales) return "sales";
   return "";
 }
 
 function isPathAllowed(pathname: string, method: string, role: string) {
+  if (pathname === "/api/team/members") return role === "ads" && ["GET","POST"].includes(method);
+  if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
+    return ["ads","sales"].includes(role) &&
+      (method === "GET" || (method === "POST" && pathname === "/api/team"));
+  }
   if (role === "ads") return true;
   if (role !== "sales") return false;
   if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/privacy.html"].includes(pathname)) return true;
@@ -1320,6 +1339,275 @@ async function readConversationMessages(
     nextBefore: oldest?.at || "",
     nextBeforeId: oldest?.at && rows[requested]?.data?.at === oldest.at ? oldest.id : "",
   };
+}
+
+// Team chats require panel authentication. Shared fallback sales credentials
+// also require an active member key, checked afresh for every request.
+const TEAM_FILE_LIMIT = 8 * 1024 * 1024;
+const TEAM_UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const TEAM_TYPES = ["image/jpeg","image/png","image/webp","application/pdf"];
+
+function teamJson(data: unknown, status = 200) {
+  const response = json(data, status);
+  response.headers.set("cache-control", "private, no-store");
+  return response;
+}
+
+async function teamRpc(name: "list" | "detail" | "file" | "write" | "cleanup" | "member", params: Record<string, unknown>) {
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_team_" + name, {
+    method: "POST", body: JSON.stringify(params),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudo confirmar la operación del equipo. Vuelve a intentarlo.");
+  const data = await response.json();
+  if (name === "member") {
+    if (data?.denied || (!data && params.p_action === "access")) throw teamKeyRequired();
+    if (data?.missing) throw new HttpError(404, "No se encontró al integrante.");
+    if (data?.invalid) throw new HttpError(400, "Revisa el nombre del integrante.");
+    if (data?.limited) throw new HttpError(429, "Ya hay 100 claves activas. Revoca una antes de crear otra.");
+  }
+  if (!data || data.missing) throw new HttpError(404, "No se encontró el hilo, contacto o archivo.");
+  if (data.conflict) throw new HttpError(409, "La solicitud o el estado del hilo cambió. Actualiza y revisa antes de continuar.");
+  if (data.invalid) throw new HttpError(400, "Revisa los campos y el estado del hilo.");
+  if (data.limited) throw new HttpError(429, "Hay muchas solicitudes. Espera un minuto y vuelve a intentarlo.");
+  return data;
+}
+
+function teamKeyRequired() {
+  return new HttpError(403, "Necesitas una clave de Equipo vigente para continuar.");
+}
+
+async function teamMembers(req: Request) {
+  const params = { p_name: null, p_id: null, p_hash: null };
+  if (req.method === "GET") {
+    const { members } = await teamRpc("member", { ...params, p_action:"list" });
+    return teamJson({ members: members.map(({id,name}: {id:string; name:string}) => ({id,name})) });
+  }
+  const bytes = await teamRequestBytes(req, 4096, "Solicitud de integrante demasiado grande.");
+  const data = await new Response(bytes).json().catch(() => null);
+  if (data?.action === "create" && typeof data.name === "string") {
+    const name = data.name.trim();
+    if (!name || [...name].length > 60 || /[\x00-\x1f\x7f]/.test(name)) {
+      throw new HttpError(400, "Escribe un nombre de hasta 60 caracteres.");
+    }
+    // 128 random bits. The raw key exists only for this one response.
+    const code = [...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const member = await teamRpc("member", { ...params, p_action:"create", p_name:name, p_hash:await sha256Hex(code) });
+    return teamJson({ id:member.id, name:member.name, code });
+  }
+  if (data?.action === "revoke" && typeof data.id === "string" && TEAM_UUID.test(data.id)) {
+    const { ok } = await teamRpc("member", { ...params, p_action:"revoke", p_id:data.id });
+    return teamJson({ ok });
+  }
+  throw new HttpError(400, "Solicitud de integrante inválida.");
+}
+
+async function teamRoute(req: Request, url: URL, pathname: string, role: string) {
+  try {
+    if (pathname === "/api/team/members" && role === "ads") return await teamMembers(req);
+    let memberName = "";
+    if (role === "sales" && !Deno.env.get("SALES_PANEL_PASSWORD")) {
+      const code = req.headers.get("x-team-key") || "";
+      if (!/^[a-f0-9]{32}$/i.test(code)) throw teamKeyRequired();
+      const member = await teamRpc("member", { p_action:"access", p_name:null, p_id:null, p_hash:await sha256Hex(code) });
+      if (typeof member.name !== "string" || !member.name.trim()) throw teamKeyRequired();
+      memberName = member.name;
+    }
+    if (pathname === "/api/team/access" && req.method === "GET") return teamJson({ name:memberName });
+    if (pathname === "/api/team" && req.method === "POST") return await writeTeamEntry(req,memberName);
+    if (pathname === "/api/team" && req.method === "GET") {
+      const q = url.searchParams;
+      const kind = q.get("kind") ?? "preview";
+      const closed = q.get("closed") ?? "0";
+      const offset = q.get("offset") ?? "0";
+      const limit = q.get("limit") ?? "50";
+      if (!["preview","purchase"].includes(kind) || !["0","1"].includes(closed) ||
+        !/^\d{1,7}$/.test(offset) || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit)>100) {
+        throw new HttpError(400, "Revisa el tipo de hilo y la página solicitada.");
+      }
+      const page = await teamRpc("list", { p_kind: kind, p_closed: closed==="1", p_offset: Number(offset), p_limit: Number(limit) });
+      if (page.cleanup) {
+        const cleanup = cleanTeamUploads(null);
+        if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(cleanup);
+        else await cleanup;
+      }
+      return teamJson({ items: page.items, hasMore: page.hasMore, counts: page.counts });
+    }
+    const match = pathname.match(/^\/api\/team\/(files\/)?([^/]+)$/);
+    if (req.method === "GET" && match && TEAM_UUID.test(match[2])) {
+      if (match[1]) return await downloadTeamFile(match[2]);
+      return teamJson(await teamRpc("detail", { p_id: match[2] }));
+    }
+    throw new HttpError(404,"Ruta de equipo no encontrada.");
+  } catch (error) {
+    if (error instanceof HttpError) return teamJson({ error: error.message },error.status);
+    // Network errors can include private Storage paths. Do not forward or log them.
+    return teamJson({ error: "No se pudo confirmar la operación del equipo. Vuelve a intentarlo." },503);
+  }
+}
+
+async function teamRequestBytes(req: Request, max: number, limitMessage: string) {
+  if (!req.body) throw new HttpError(400, "Solicitud de equipo vacía.");
+  const tooLarge = new HttpError(413,limitMessage);
+  if (Number(req.headers.get("content-length")) > max) throw tooLarge;
+  // Enforce the same bound when the sender streams without Content-Length.
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const {done,value} = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      reader.releaseLock();
+      throw tooLarge;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk,offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
+async function teamForm(req: Request) {
+  const type = req.headers.get("content-type") || "";
+  if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(400, "Formulario de equipo inválido.");
+  const bytes = await teamRequestBytes(req, TEAM_FILE_LIMIT + 64 * 1024, "El archivo debe pesar hasta 8 MB.");
+  const form = await new Response(bytes, { headers: { "content-type": type } }).formData()
+    .catch(() => { throw new HttpError(400, "Formulario de equipo inválido."); });
+  const fields = new Set<string>();
+  for (const [key,value] of form) {
+    // At most 4,000 Unicode characters, even when every one is a surrogate pair.
+    if (typeof value === "string" && value.length > 8000) throw new HttpError(400, "El texto es demasiado largo.");
+    if (fields.has(key) || (key === "file" ? !(value instanceof File) : typeof value !== "string")
+      || !["file","requestId","action","author","body","title","kind","conversationId","itemId","status","previousStatus"].includes(key)) {
+      throw new HttpError(400, "Envía un solo archivo y un valor por campo.");
+    }
+    fields.add(key);
+  }
+  return form;
+}
+
+async function teamAttachment(file: File) {
+  if (file.size > TEAM_FILE_LIMIT) throw new HttpError(413, "El archivo debe pesar hasta 8 MB.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start,end));
+  let type = "";
+  if (bytes.length >= 5 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255 &&
+      bytes.at(-2)===255 && bytes.at(-1)===217) type = "image/jpeg";
+  if (ascii(0,8)==="\x89PNG\r\n\x1a\n") type = "image/png";
+  if (ascii(0,4)==="RIFF" && /^WEBPVP8[ LX]$/.test(ascii(8,16))) type = "image/webp";
+  if (ascii(0,5)==="%PDF-" && ascii(-1024,bytes.length).includes("%%EOF")) type = "application/pdf";
+  if (!type || !["","application/octet-stream",type].includes(file.type)) {
+    throw new HttpError(415,"Adjunta una imagen JPG, PNG o WebP, o un PDF válido.");
+  }
+  const safe = file.name.replace(/[\\/\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,"_").trim();
+  const ext = type === "image/jpeg" ? "jpg" : type.split("/")[1];
+  const name = (safe.replace(/\.[^.]*$/, "").slice(0,160).trim() || "archivo") + "." +
+    (type==="image/jpeg" && /\.jpeg$/i.test(safe) ? "jpeg" : ext);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  const digest = [...hash].map(byte => byte.toString(16).padStart(2,"0")).join("");
+  return { name, type, size: file.size, digest };
+}
+
+// Only delete keys returned by the reservation RPC, never by guessing whether
+// a timed-out commit succeeded. Failed cleanup is retried on a later list read.
+async function cleanTeamUploads(abort: string | null) {
+  try {
+    const ids: string[] = await teamRpc("cleanup", { p_abort: abort, p_removed: [] });
+    if (!ids.length || !ids.every(id => TEAM_UUID.test(id))) return;
+    const result = await crmStorageFetch("/object/" + CRM_MEDIA_BUCKET, {
+      method: "DELETE", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prefixes: ids.map(id=>"team/"+id) }),
+    });
+    if (!result.ok) throw new Error();
+    await teamRpc("cleanup", { p_abort: null, p_removed: ids });
+  } catch {
+    console.error("team_cleanup_pending");
+  }
+}
+
+async function writeTeamEntry(req: Request, memberName: string) {
+  const form = await teamForm(req);
+  const field = (name: string) => String(form.get(name) || "").trim();
+  const request = field("requestId");
+  const action = field("action");
+  const author = memberName || field("author");
+  const body = field("body");
+  if (!TEAM_UUID.test(request) || !["create","comment","status"].includes(action) ||
+      !author || [...author].length>60 || /[\x00-\x1f\x7f]/.test(author) || [...body].length>4000 || body.includes("\0")) {
+    throw new HttpError(400,"Revisa el autor, mensaje y tipo de acción.");
+  }
+  const input: Record<string, unknown> = { action, author, body };
+  if (action === "create") {
+    const title = field("title");
+    const kind = field("kind");
+    const conversationId = field("conversationId");
+    if (!["preview","purchase"].includes(kind) || !title || [...title].length>120 || /[\x00-\x1f\x7f]/.test(title)
+        || (conversationId && !validActionId(conversationId))) throw new HttpError(400, "Revisa el título, tipo y contacto.");
+    Object.assign(input,{ title,kind,conversationId: conversationId || null });
+  } else {
+    const itemId = field("itemId");
+    if (!TEAM_UUID.test(itemId)) throw new HttpError(400, "Elige un hilo válido.");
+    input.itemId = itemId;
+    if (action === "status") {
+      const status = field("status");
+      const previousStatus = field("previousStatus");
+      if (![status,previousStatus].every(value => ["open","working","ready","paid","closed"].includes(value))) {
+        throw new HttpError(400, "Revisa el estado anterior y el nuevo.");
+      }
+      Object.assign(input,{ status,previousStatus });
+    } else if (!body && !form.has("file")) throw new HttpError(400,"Escribe un mensaje o añade un archivo.");
+  }
+  const file = form.get("file");
+  const metadata = file instanceof File ? await teamAttachment(file) : null;
+  if (metadata) input.file = metadata;
+  const write = (upload: string | null) => teamRpc("write", { p_request: request, p_input: input, p_upload: upload });
+  let result = await write(null);
+  if (result.upload) {
+    const id = result.upload;
+    if (!TEAM_UUID.test(id) || !metadata || !(file instanceof File)) throw new HttpError(503,"No se pudo reservar el archivo.");
+    let uploading = false;
+    try {
+      const bucket = await crmStorageFetch("/bucket/" + CRM_MEDIA_BUCKET);
+      if (!bucket.ok || (await bucket.json()).public !== false) throw new HttpError(503,"El almacenamiento privado no está disponible.");
+      uploading = true;
+      const upload = await crmStorageFetch("/object/" + CRM_MEDIA_BUCKET + "/team/" + id, {
+        method: "POST", headers: { "content-type": metadata.type, "x-upsert": "false", "cache-control": "no-store" },
+        body: file,
+      });
+      uploading = false;
+      if (!upload.ok) throw new HttpError(502, "No se pudo guardar el archivo privado. Vuelve a intentarlo.");
+      result = await write(id);
+      if (result.duplicate) await cleanTeamUploads(id);
+    } catch (error) {
+      // A disconnected Storage request can still finish. In that case leave
+      // cleanup to the reservation timeout instead of racing the in-flight upload.
+      if (!uploading) await cleanTeamUploads(id);
+      throw error;
+    }
+  }
+  return teamJson({ item: result.item, entries: result.entries, conversation: result.conversation });
+}
+
+async function downloadTeamFile(entryId: string) {
+  const meta = await teamRpc("file", { p_id: entryId });
+  if (!TEAM_UUID.test(meta.id) || !TEAM_TYPES.includes(meta.type) ||
+      !Number.isInteger(meta.size) || meta.size<1 || meta.size>TEAM_FILE_LIMIT) {
+    throw new HttpError(404,"Archivo no disponible.");
+  }
+  const file = await crmStorageFetch("/object/authenticated/" + CRM_MEDIA_BUCKET + "/team/" + meta.id);
+  if (!file.ok || !file.body || (file.headers.has("content-length") && Number(file.headers.get("content-length"))!==meta.size)) {
+    throw new HttpError(502,"No se pudo abrir el archivo del equipo.");
+  }
+  const name = String(meta.name).replace(/[^A-Za-z0-9_.-]/g,"_");
+  return cors(new Response(file.body, { headers: {
+    "content-type":meta.type, "content-disposition":'attachment; filename="' + name + '"',
+    "cache-control":"private, no-store", "x-content-type-options":"nosniff", "referrer-policy":"no-referrer",
+  } }));
 }
 
 async function stageRpc(name: string, params: Record<string, unknown> = {}) {
@@ -5368,7 +5656,7 @@ function text(payload: string, status = 200, headers: HeadersInit = {}) {
 function cors(response: Response) {
   if (response.status === 204) response.headers.set("access-control-max-age", "600");
   response.headers.set("access-control-allow-origin", "*");
-  response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret");
+  response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret, x-team-key");
   response.headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
   return response;
 }

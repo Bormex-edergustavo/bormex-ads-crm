@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="stages.css?v=20261218-counts-1" />
     <link rel="stylesheet" href="crm-motion.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="reviews-motion.css?v=20261218-profile-1" />
+    <link rel="stylesheet" href="team.css?v=20261218-team-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -171,6 +172,9 @@
               <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
               <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
+            <button type="button" id="openTeam" data-team-open title="Equipo · Previas y Compras" aria-label="Equipo · Previas y Compras" aria-haspopup="dialog">
+              <i data-lucide="users-round"></i><span>Equipo</span><b id="teamPending" data-team-count hidden></b>
+            </button>
             <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
@@ -661,11 +665,12 @@
     <script src="thread-media.js?v=20261218-profile-1"></script>
     <script src="message-actions.js?v=20261218-profile-1"></script>
     <script src="composer.js?v=20261218-fast-1"></script>
-    <script src="stages.js?v=20261218-counts-1"></script>
+    <script src="stages.js?v=20261218-team-1"></script>
     <script src="payment-reviews.js?v=20261218-profile-1"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script src="crm-motion.js?v=20261218-profile-1"></script>
-    <script src="app.js?v=20261218-counts-1"></script>
+    <script src="team.js?v=20261218-team-1"></script>
+    <script src="app.js?v=20261218-team-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

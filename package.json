@@ -6,7 +6,7 @@
   "scripts": {
     "build:edge": "node scripts/build-edge.mjs",
     "build:static": "node scripts/build-static.mjs",
-    "check": "node --check server.mjs && node --check app.js && node --check crm-motion.js && node --check payment-reviews.js && node --check thread-media.js && node --check message-actions.js && node --check stages.js && node --check composer.js && node --check media-tools.js && node --check video-tools.js && node --check upload-tools.js && node scripts/build-edge.mjs",
+    "check": "node --check server.mjs && node --check app.js && node --check crm-motion.js && node --check payment-reviews.js && node --check thread-media.js && node --check message-actions.js && node --check team.js && node --check stages.js && node --check composer.js && node --check media-tools.js && node --check video-tools.js && node --check upload-tools.js && node scripts/build-edge.mjs",
     "test": "node --test tests/avatars.test.mjs tests/inbox-sync.test.mjs tests/composer.test.mjs tests/stages.test.mjs && node tests/media-tools.test.mjs && node tests/video-tools.test.mjs && node tests/upload-tools.test.mjs && node tests/inbox-media.test.mjs && node --test tests/payment-reviews.test.mjs",
     "build:video": "node scripts/build-video.mjs"
   },

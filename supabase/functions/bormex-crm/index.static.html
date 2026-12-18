@@ -3388,6 +3388,327 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 }
 
 </style>
+    <style>
+/* The team dialog belongs to the CRM, but has its own indigo controls and
+   private editor. Keep these selectors out of the customer conversation. */
+body.team-disabled [data-team-open], body.team-disabled [data-team-create] { display: none !important; }
+/* Keep the account menu, including Salir, above the search and read filters. */
+#crmView .crm-list-panel > .inbox-heading { z-index: 4; }
+#stageBar #openTeam {
+  position: relative; flex: none; color: #4048a7; background: #eef0ff;
+  font-weight: 600; padding-inline: 12px; gap: 6px;
+}
+#stageBar #openTeam:hover { background: #dee3ff; }
+#stageBar #openTeam:focus-visible { outline-color: #4f56ce; }
+#stageBar #teamPending {
+  display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px;
+  background: #4c53bd; color: white; border-radius: 14px; font-size: 11px; min-width: 19px;
+}
+#crmView button[data-team-create] { color: #424bad; }
+#crmView .contact-sale-button[data-team-create] { background: #eef0ff; margin-bottom: 9px; }
+#crmView .contact-sale-button[data-team-create]:hover { background: #dee3ff; }
+@media (max-width: 760px) {
+  #stageBar #openTeam { width: 36px; padding: 0; }
+  #stageBar #openTeam span { display: none; }
+  #stageBar #teamPending { position: absolute; right: -4px; top: -5px; padding: 2px 4px; min-width: 16px; font-size: 10px; }
+}
+@media (max-width: 360px) {
+  /* Tapping the name opens the same contact panel as the trailing menu. */
+  body:not(.team-disabled) #crmView .thread-header-actions [data-toggle-contact-info] { display: none; }
+  #crmView .thread-header [data-open-avatar] { margin-right: 0; }
+  #stageBar { padding-inline: 3px; gap: 1px; }
+  #stageBar button[data-stage-edit] { width: 30px; }
+  #stageFilters [data-stage-filter] { padding-inline: 5px; font-size: 12px; }
+  #stageFilters [data-stage-count] { font-size: 11px; padding-inline: 3px; gap: 2px; }
+  #stageFilters .stage-label > span { max-width: 112px; }
+}
+
+#teamDialog, #teamViewer {
+  --team-ink: #1e2840; --team-sub: #606c83; --team-accent: #484fbd;
+  --team-soft: #eef0ff; --team-line: #e4e8f0; --team-bg: #f6f7fb;
+  width: min(1060px, calc(100vw - 54px)); height: min(780px, calc(100dvh - 50px));
+  max-width: none; max-height: none; padding: 0; color: var(--team-ink); background: #fff;
+  border: 1px solid #ffffff90; border-radius: 22px; box-shadow: 0 28px 100px #0a15384a;
+  font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow: hidden;
+}
+:is(#teamDialog,#teamViewer)[open] { display: flex; flex-direction: column; }
+:is(#teamDialog,#teamViewer)::backdrop { background: #17243f61; backdrop-filter: blur(4px); }
+:is(#teamDialog,#teamViewer) [hidden] { display: none !important; }
+:is(#teamDialog,#teamViewer) :is(h2,h3,h4,p) { margin: 0; color: inherit; }
+:is(#teamDialog,#teamViewer) svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+:is(#teamDialog,#teamViewer) :is(button,a) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; padding: 0 12px; font-size: 13px; font-weight: 500;
+  color: var(--team-sub); background: transparent; border: none; border-radius: 10px;
+  text-decoration: none; box-shadow: none;
+}
+:is(#teamDialog,#teamViewer) :is(button,a):hover { color: var(--team-ink); background: var(--team-bg); }
+:is(#teamDialog,#teamViewer) :is(button,a,.team-history):focus-visible { outline: 2px solid var(--team-accent); outline-offset: -2px; }
+:is(#teamDialog,#teamViewer) .team-icon { width: 36px; padding: 0; flex: none; border-radius: 50%; }
+#teamDialog .team-primary { background: var(--team-accent); color: #fff; font-weight: 600; }
+#teamDialog .team-primary:hover { background: #343caa; color: #fff; }
+#teamDialog :is(input,textarea) {
+  font-size: 14px; line-height: 1.5; font-weight: 400; min-height: 40px; border-radius: 12px;
+  color: var(--team-ink); border: 1px solid #d6ddea; padding: 10px 13px; background: #fff; box-shadow: none;
+}
+#teamDialog :is(input,textarea):focus { border-color: var(--team-accent); box-shadow: 0 0 0 3px #545dc018; }
+#teamDialog :is(input,textarea)::placeholder { color: #727e94; }
+#teamDialog .team-top {
+  display: flex; align-items: center; gap: 11px; padding: 14px 20px 14px 22px;
+  background: #fff; border-bottom: 1px solid var(--team-line);
+}
+#teamDialog .team-symbol {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px;
+  border-radius: 13px; background: var(--team-soft); color: var(--team-accent);
+}
+#teamDialog .team-symbol svg { width: 23px; height: 23px; }
+#teamDialog .team-heading { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+#teamDialog h2 { font-size: 21px; font-weight: 650; letter-spacing: -.5px; }
+#teamDialog .team-heading span, #teamDialog footer span {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--team-sub);
+}
+#teamDialog .team-heading span { padding-left: 14px; border-left: 1px solid var(--team-line); }
+#teamDialog :is(.team-heading,footer) span svg { width: 14px; height: 14px; }
+#teamDialog .team-signature { position: relative; margin-left: auto; max-width: 185px; min-width: 0; }
+#teamDialog .team-signature input {
+  border-radius: 24px; padding: 7px 34px 7px 14px; min-height: 36px;
+  font-size: 13px; background: var(--team-bg); border-color: transparent;
+}
+#teamDialog .team-signature input:focus { background: #fff; border-color: var(--team-accent); }
+#teamDialog .team-signature button { position: absolute; right: 0; top: 0; }
+#teamDialog .team-signature svg { width: 15px; }
+#teamDialog .team-notice {
+  display: flex; gap: 8px; align-items: center; padding: 4px 10px 4px 20px;
+  font-size: 13px; background: #fff5e4; color: #8e450a; max-height: 24%; overflow: auto;
+}
+#teamDialog .team-notice span { margin-right: auto; overflow-wrap: anywhere; }
+#teamDialog .team-notice button { color: inherit; }
+#teamDialog .team-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(300px, 34%, 360px) minmax(0, 1fr); }
+#teamDialog aside, #teamDialog .team-main, #teamDialog form[data-team-request] {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden;
+}
+#teamDialog aside { border-right: 1px solid var(--team-line); }
+#teamDialog .team-main { background: var(--team-bg); }
+#teamDialog .team-groups {
+  display: flex; align-items: center; gap: 10px; padding-inline: 16px; border-bottom: 1px solid var(--team-line);
+}
+#teamDialog .team-groups button {
+  position: relative; flex: 1; padding: 0 2px; min-height: 55px; border-radius: 0; font-size: 14px; gap: 7px;
+}
+#teamDialog .team-groups b {
+  font-size: 11px; font-weight: 600; border-radius: 20px; background: #edf0f5; padding: 2px 6px;
+  font-variant-numeric: tabular-nums; min-width: 20px;
+}
+#teamDialog .team-groups [aria-pressed=true] { color: var(--team-accent); font-weight: 650; }
+#teamDialog .team-groups [aria-pressed=true] b { background: #e5e8ff; }
+#teamDialog .team-groups [aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 3px;
+  border-radius: 4px 4px 0 0; background: currentColor;
+}
+#teamDialog .team-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 14px 16px; }
+#teamDialog .team-filters { display: flex; border-radius: 10px; padding: 3px; background: #f0f2f7; }
+#teamDialog .team-filters button { min-height: 30px; border-radius: 8px; padding-inline: 12px; }
+#teamDialog .team-filters [aria-pressed=true] { background: #fff; box-shadow: 0 1px 4px #18244a1f; color: var(--team-ink); font-weight: 600; }
+#teamDialog .team-list, #teamDialog .team-history, #teamDialog .team-form-body {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #ccd2df transparent;
+}
+#teamDialog .team-list { padding: 0 8px 8px; }
+#teamDialog [data-team-item] {
+  display: grid; width: 100%; gap: 4px; grid-template-columns: minmax(0,1fr); padding: 13px 12px;
+  text-align: left; border-radius: 13px; margin-bottom: 2px; line-height: 1.35; color: var(--team-sub);
+}
+#teamDialog [data-team-item][aria-current=true] { background: var(--team-soft); box-shadow: inset 0 0 0 1px #dbe0ff; }
+#teamDialog [data-team-item] :is(strong,.team-snippet,.team-contact), :is(#teamDialog,#teamViewer) .team-file-info strong {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#teamDialog [data-team-item] strong { color: var(--team-ink); font-size: 15px; font-weight: 600; }
+#teamDialog .team-contact { font-size: 12px; color: #4753a4; }
+#teamDialog .team-contact svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 5px; }
+#teamDialog .team-row-head, #teamDialog .team-entry header { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+#teamDialog time { font-size: 11px; font-weight: 400; color: var(--team-sub); white-space: nowrap; }
+#teamDialog .team-badge {
+  display: inline-flex; align-items: center; gap: 5px; width: max-content; font-size: 11px;
+  font-weight: 600; background: #f1f3f7; color: #54637b; padding: 3px 8px; border-radius: 20px;
+}
+#teamDialog .team-badge::before { content: ""; width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+#teamDialog [data-state="open"] { background: #fff2d9; color: #935009; }
+#teamDialog [data-state="working"] { background: #e0edff; color: #245ba8; }
+#teamDialog :is([data-state="paid"],[data-state="ready"]) { background: #d9f6ea; color: #006850; }
+#teamDialog .team-pager { display: flex; align-items: center; gap: 14px; justify-content: center; padding: 5px; font-size: 12px; border-top: 1px solid var(--team-line); }
+#teamDialog .team-empty, #teamDialog .team-loading {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  margin: auto; text-align: center; padding: 24px; max-width: 345px; gap: 9px; color: var(--team-sub);
+}
+#teamDialog .team-list .team-empty { padding-top: 60px; }
+#teamDialog .team-empty > svg { width: 54px; height: 54px; padding: 13px; background: #e8ecff; color: var(--team-accent); border-radius: 17px; margin-bottom: 7px; }
+#teamDialog .team-empty button { margin-top: 9px; }
+#teamDialog .team-empty strong { color: var(--team-ink); font-size: 16px; }
+#teamDialog h3 { font-size: 20px; color: var(--team-ink); letter-spacing: -.35px; font-weight: 650; line-height: 1.25; }
+
+#teamDialog .team-section-title, #teamDialog .team-detail-kind, #teamDialog .team-actions,
+#teamDialog .team-entry-state, #teamDialog .team-action-heading, #teamDialog footer,
+#teamDialog .team-attachment, #teamDialog .team-file-picked { display: flex; align-items: center; gap: 9px; }
+#teamDialog [data-team-back] { display: none; }
+#teamDialog .team-details { padding: 18px 24px 14px; background: #fff; border-bottom: 1px solid var(--team-line); overflow: auto; flex: none; max-height: 40%; }
+#teamDialog .team-section-title > div { min-width: 0; }
+#teamDialog .team-section-title h3 { overflow-wrap: anywhere; }
+#teamDialog .team-detail-kind { font-size: 13px; color: var(--team-accent); margin-bottom: 6px; font-weight: 600; }
+#teamDialog [data-team-client], #teamDialog .team-client {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; margin-top: 5px;
+  color: var(--team-accent); font-size: 13px; min-height: 28px; white-space: nowrap;
+}
+#teamDialog [data-team-client] span { color: var(--team-sub); overflow: hidden; text-overflow: ellipsis; }
+#teamDialog [data-team-client] svg { width: 15px; height: 15px; }
+#teamDialog .team-actions { margin-top: 10px; flex-wrap: wrap; gap: 7px; }
+#teamDialog .team-actions button { min-height: 33px; padding-inline: 10px; }
+#teamDialog .team-actions button:not(.team-primary), #teamDialog .team-attachment [data-team-pick] { box-shadow: inset 0 0 0 1px #d6ddea; color: #37425a; }
+#teamDialog .team-actions svg { width: 16px; height: 16px; }
+#teamDialog [data-team-status=closed] { margin-left: auto; }
+#teamDialog .team-history { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; }
+#teamDialog .team-entry {
+  max-width: min(88%, 560px); min-width: 160px; align-self: flex-start; padding: 11px 14px;
+  background: white; border-radius: 5px 16px 16px; box-shadow: 0 1px 3px #17244617; overflow-wrap: anywhere;
+}
+#teamDialog .team-entry.team-mine { align-self: flex-end; background: #e3e7ff; border-radius: 16px 5px 16px 16px; }
+#teamDialog .team-entry header { font-size: 12px; margin-bottom: 5px; }
+#teamDialog .team-entry header strong { color: #3843a2; font-weight: 600; }
+#teamDialog .team-entry-state { color: #35469f; font-size: 12px; font-weight: 600; margin-bottom: 4px; gap: 4px; }
+#teamDialog .team-entry-state svg { width: 15px; height: 15px; }
+#teamDialog .team-entry p { white-space: pre-wrap; }
+#teamDialog .team-file {
+  display: flex; justify-content: flex-start; min-width: 0; width: 100%; gap: 10px; padding: 9px;
+  border-radius: 11px; color: var(--team-accent); background: #f5f6ff; text-align: left;
+}
+#teamDialog .team-entry .team-file { margin-top: 7px; max-width: 290px; }
+#teamDialog .team-file:hover { background: #d6dcff; }
+#teamDialog .team-file > :first-child { width: 34px; height: 34px; object-fit: cover; border-radius: 7px; }
+#teamDialog .team-file > svg:first-child { background: #e5e9ff; padding: 7px; }
+:is(#teamDialog,#teamViewer) .team-file-info { display: grid; min-width: 0; gap: 2px; margin-right: auto; font-size: 13px; color: var(--team-ink); }
+:is(#teamDialog,#teamViewer) .team-file-info span { font-size: 12px; color: var(--team-sub); }
+#teamDialog .team-file-picked { width: 100%; }
+#teamDialog form[data-team-request] { background: white; }
+#teamDialog [data-team-request] .team-section-title { border-bottom: 1px solid var(--team-line); padding: 23px 30px; }
+#teamDialog .team-form-body { padding: 20px 30px; }
+#teamDialog .team-client { margin: 0 0 16px; padding: 7px 10px; background: var(--team-soft); border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
+#teamDialog :is(.team-field,label) { display: grid; gap: 8px; margin-bottom: 18px; font-size: 13px; font-weight: 600; color: var(--team-ink); }
+#teamDialog .team-target { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#teamDialog .team-target button { min-height: 44px; box-shadow: inset 0 0 0 1px #d6ddea; }
+#teamDialog .team-target [aria-pressed=true] { color: #3944b0; background: var(--team-soft); box-shadow: inset 0 0 0 1px #888fe3; font-weight: 600; }
+#teamDialog .team-attachment { flex-wrap: wrap; }
+#teamDialog .team-attachment small { font-size: 12px; color: var(--team-sub); }
+#teamDialog footer { padding: 16px 30px; border-top: 1px solid var(--team-line); justify-content: space-between; }
+#teamDialog footer .team-primary { min-height: 40px; padding-inline: 16px; flex: none; white-space: nowrap; }
+#teamDialog :is([data-team-note],[data-team-transition]) {
+  padding: 13px 20px; background: #fff; border-top: 1px solid var(--team-line); overflow: auto; flex: none; max-height: 53%;
+}
+#teamDialog .team-action-heading { justify-content: space-between; }
+#teamDialog [data-team-transition] p { font-size: 13px; color: var(--team-sub); margin-bottom: 12px; }
+#teamDialog [data-team-transition] footer { padding: 10px 0 0; border: 0; justify-content: flex-end; }
+#teamDialog .team-note-field { display: flex; gap: 5px; align-items: flex-end; }
+#teamDialog .team-note-field textarea {
+  min-height: 38px; max-height: min(124px, 24dvh); resize: none; padding: 8px 14px;
+  border: none; background: var(--team-bg); border-radius: 20px;
+}
+#teamDialog .team-note-field textarea:focus { box-shadow: inset 0 0 0 1px #8992eb; }
+#teamDialog .team-note-field [data-team-pick] { color: var(--team-accent); }
+#teamDialog :is([data-team-note],[data-team-transition]) .team-file-picked { margin-bottom: 8px; }
+#teamViewer { background: #172036; }
+#teamViewer header { display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: #fff; }
+#teamViewer .team-view-content { display: grid; flex: 1; min-height: 0; grid-template: 100% / 100%; overflow: auto; color: #fff; text-align: center; }
+#teamViewer .team-view-content p, #teamViewer .team-view-content img { margin: auto; }
+#teamViewer img { cursor: zoom-in; max-width: 100%; max-height: 100%; object-fit: contain; }
+#teamViewer img.team-zoomed { max-width: none; max-height: none; cursor: zoom-out; }
+#teamViewer object { width: 100%; height: 100%; }
+@media (max-width: 740px) {
+  #teamDialog, #teamViewer { width: 100vw; height: 100dvh; border: 0; border-radius: 0; padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); }
+  #teamDialog .team-layout { grid-template-columns: minmax(0, 1fr); }
+  #teamDialog[data-pane="detail"] aside, #teamDialog[data-pane="list"] .team-main { display: none; }
+  #teamDialog .team-top { padding: 9px 7px 9px 12px; gap: 7px; }
+  #teamDialog .team-heading { flex-direction: column; align-items: flex-start; gap: 0; }
+  #teamDialog .team-heading h2 { font-size: 18px; }
+  #teamDialog .team-heading span { border: 0; padding: 0; font-size: 11px; gap: 3px; }
+  #teamDialog :is(input,textarea), #teamDialog .team-signature input { font-size: 16px; }
+  #teamDialog .team-signature input { padding-block: 6px; }
+  #teamDialog .team-signature { max-width: 166px; }
+  #teamDialog [data-team-back] { display: inline-flex; }
+  #teamDialog .team-section-title { gap: 6px; }
+  #teamDialog [data-team-request] .team-section-title { padding: 10px; }
+  #teamDialog .team-form-body { padding: 16px; }
+  #teamDialog .team-details { padding: 9px 12px 10px; }
+  #teamDialog .team-actions { gap: 5px; margin-top: 7px; }
+  #teamDialog .team-detail-kind { margin-bottom: 3px; }
+  #teamDialog .team-actions button { padding-inline: 8px; font-size: 12px; gap: 4px; }
+  #teamDialog .team-actions button svg { width: 15px; }
+  #teamDialog h3 { font-size: 17px; }
+  #teamDialog .team-history { padding: 15px 12px; }
+  #teamDialog .team-entry { max-width: 94%; }
+  #teamDialog footer { padding: 12px 16px; }
+  #teamDialog :is([data-team-note],[data-team-transition]) { padding: 9px 10px; }
+}
+@media (max-width: 400px) {
+  #teamDialog .team-symbol, #teamDialog .team-actions button svg { display: none; }
+  #teamDialog footer .team-primary { padding-inline: 10px; }
+  #teamDialog .team-actions button { padding-inline: 7px; }
+  #teamDialog .team-filters button { padding-inline: 10px; }
+  #teamDialog .team-tools { padding-inline: 12px; }
+}
+@media (max-height: 520px) {
+  #teamDialog .team-main { overflow: auto; }
+  #teamDialog .team-history { flex: 1 0 108px; }
+  #teamDialog .team-details, #teamDialog :is([data-team-note],[data-team-transition]) { max-height: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(#teamDialog,#teamViewer)[open] { animation: team-enter 190ms cubic-bezier(.22,1,.36,1); }
+  :is(#teamDialog,#teamViewer) button { transition: color .16s, background-color .16s, scale .16s; }
+  :is(#teamDialog,#teamViewer) button:active { scale: .975; }
+}
+@keyframes team-enter { from { opacity: .4; transform: translateY(9px) scale(.986); } }
+
+#teamAccess {
+  width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
+  border: 0; border-radius: 20px; background: #fff; padding: 20px; color: #1e2840;
+  box-shadow: 0 24px 65px #0a15383d; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#teamAccess::backdrop { background: #17243f77; }
+#teamAccess header, #teamAccess .team-access-buttons, #teamAccess .team-members div {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between;
+}
+#teamAccess h2 { font-size: 19px; margin: 0; }
+#teamAccess p { margin: 10px 0 16px; color: #515f78; overflow-wrap: anywhere; }
+#teamAccess [role=alert] { color: #913835; }
+#teamAccess label { display: block; font-size: 13px; font-weight: 600; }
+#teamAccess input {
+  display: block; width: 100%; font-size: 16px; cursor: text;
+  margin: 5px 0 12px; padding: 10px; background: #fff; color: #1e2840; border: 1px solid #cdd5e1; border-radius: 10px;
+}
+#teamAccess input[readonly] { background: #f4f5ff; font: 13px monospace; }
+#teamAccess button, #teamDialog [data-team-members] {
+  border-radius: 10px; background: #eef0ff; color: #434baa; padding: 8px 12px; min-height: 36px;
+  font-size: 13px; box-shadow: none; border: 0; font-weight: 600;
+}
+#teamAccess button:hover, #teamDialog [data-team-members]:hover { background: #dee3ff; }
+#teamAccess button[type=submit] { background: #484fbd; color: #fff; width: 100%; }
+#teamAccess button:is([data-team-revoke],[data-team-confirm]) { background: #ffedec; color: #96312f; }
+#teamAccess[aria-busy=true] button:not(.team-icon) { opacity: .6; cursor: progress; }
+#teamAccess .team-icon { width: 34px; display: grid; place-items: center; padding: 0; }
+#teamAccess svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
+#teamAccess .team-members { margin-top: 16px; color: #596780; }
+#teamAccess .team-members div { border-top: 1px solid #e4e8f0; padding-block: 8px; overflow-wrap: anywhere; }
+#teamDialog .team-signature input[readonly] { padding-right: 10px; }
+#teamViewer a[data-team-open-pdf] { white-space: nowrap; background: #eef0ff; color: #434baa; }
+@media (max-width: 570px) {
+  #teamDialog [data-team-members] { width: 35px; flex: none; padding: 0; }
+  #teamDialog [data-team-members] span { display: none; }
+  #teamDialog .team-signature input { min-width: 0; width: 100%; }
+  #teamViewer header { padding: 9px; gap: 5px; }
+  #teamViewer a[data-team-open-pdf] { padding-inline: 8px; }
+}
+
+</style>
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -3547,6 +3868,9 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
               <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
               <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
+            <button type="button" id="openTeam" data-team-open title="Equipo · Previas y Compras" aria-label="Equipo · Previas y Compras" aria-haspopup="dialog">
+              <i data-lucide="users-round"></i><span>Equipo</span><b id="teamPending" data-team-count hidden></b>
+            </button>
             <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
@@ -6327,6 +6651,11 @@ window.crmStages = (() => {
 
   return {
     matches, button, render, refresh, requestTotals, reset, closePreview,
+    reveal(id) {
+      closePreview();
+      if (data) selected = current(id).id;
+      list.scrollTop = 0;
+    },
     get ready() { return Boolean(data); },
     get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
     get filtered() { return Boolean(data && selected !== data.defaultStageId); },
@@ -7227,6 +7556,884 @@ window.crmMotion = (() => {
 
 </script>
     <script>
+// Private requests have a separate form, history, and in-memory drafts.
+// The only hand-off to the inbox is an explicit click on "Abrir chat".
+window.crmTeam = (() => {
+  const dialog = document.createElement("dialog");
+  dialog.id = "teamDialog";
+  dialog.setAttribute("aria-labelledby", "teamHeading");
+  const viewer = document.createElement("dialog");
+  viewer.id = "teamViewer";
+  viewer.setAttribute("aria-label", "Archivo del equipo");
+  document.body.append(dialog, viewer);
+
+  const kinds = { preview: "Previas", purchase: "Compras" };
+  const statuses = { open: "Pendiente", working: "En proceso", ready: "Previa lista", paid: "Pagado", closed: "Cerrada" };
+  const paths = {
+    team: "M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M9 3a4 4 0 1 0 .01 8A4 4 0 0 0 9 3M16 3a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2",
+    lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
+    preview: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5q0-2 2-2M3 17l5-5 4 4 5-6 4 4M9 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2",
+    purchase: "M4 7h16l1 14H3L4 7m4 3V7a4 4 0 0 1 8 0v3",
+    x: "M6 6l12 12M18 6 6 18",
+    pencil: "m4 16 12-12a3 3 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4",
+    back: "M20 12H4l8-8m-8 8 8 8",
+    next: "M4 12h16l-8-8m8 8-8 8",
+    add: "M12 5v14M5 12h14",
+    check: "m4 12 5 5L20 6",
+    archive: "M3 4h18v5H3zM5 9v11h14V9m-9 4h4",
+    reopen: "M3 11a9 9 0 1 1 2 7M3 4v7h7",
+    user: "M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M12 3a4 4 0 1 0 .01 8A4 4 0 0 0 12 3",
+    chat: "M7 18H6l-4 4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM7 9h10M7 13h6",
+    attach: "m21 11-9 9A6 6 0 0 1 3.5 11.5l9-9a4.1 4.1 0 0 1 6 6l-9 9a2.1 2.1 0 0 1-3-3L15 6",
+    file: "M5 3h9l5 5v13H5zm9 0v6h5M9 13h6m-6 4h4",
+    download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+    send: "M12 20V4m-7 7 7-7 7 7",
+  };
+  const icon = key => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+  const iconButton = (attr, symbol, label) => `<button type="button" class="team-icon" ${attr} aria-label="${label}" title="${label}">${icon(symbol)}</button>`;
+  const $ = selector => dialog.querySelector(selector);
+  const mobile = matchMedia("(max-width: 740px)");
+  const number = new Intl.NumberFormat("es-MX");
+  const date = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" });
+  const time = new Intl.DateTimeFormat("es-MX", { hour: "numeric", minute: "2-digit" });
+  const types = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+  const drafts = new Map();
+  const pageSize = 50;
+  let lastList = "";
+  let started = false;
+  let timer, reading, sending;
+  let author = "";
+  let kind = "preview";
+  let closed = false;
+  let offset = 0;
+  let page = null;
+  let counts = null;
+  let selectedId = "";
+  let detail = null;
+  let creating = false;
+  let client = null;
+  let transition = "";
+  let localUrl = "";
+  let viewUrl = "";
+  let viewLoad;
+  let composeKey = "";
+
+  // The extra key lives in this tab's memory and is scoped to team requests.
+  const access = document.createElement("dialog");
+  access.id = "teamAccess";
+  access.setAttribute("aria-labelledby", "teamAccessTitle");
+  document.body.append(access);
+  let memberKey = "";
+  let accessRequest = null;
+  const needsKey = () => remoteConfig?.teamRequiresKey === true && !memberKey;
+  const managesKeys = () => accessRole === "ads" && remoteConfig?.teamSalesConfigured === false;
+
+  async function teamRequest(path, signal, form) {
+    const key = memberKey;
+    const options = { signal, headers: key ? { "x-team-key": key } : {} };
+    try {
+      if (form) return await apiForm(path, form, options);
+      if (path.startsWith("/api/team/files/")) return await apiBlob(path, options);
+      return await api(path, options);
+    } catch (error) {
+      if (error.status === 403 && key && memberKey === key) {
+        const active = started;
+        reset();
+        if (active) start();
+        toast("Acceso a Equipo vencido. Vuelve a entrar con tu clave.");
+      }
+      throw error;
+    }
+  }
+
+  function closeAccess() {
+    accessRequest?.abort();
+    accessRequest = null;
+    if (access.open) access.close();
+    access.replaceChildren();
+  }
+
+  function accessPanel(title, content) {
+    access.innerHTML = `<header><h2 id="teamAccessTitle">${title}</h2>
+      ${iconButton("data-team-access-close","x","Cerrar")}</header>
+      ${content}<p role="alert" hidden></p>`;
+    if (!access.open) access.showModal();
+  }
+
+  async function accessOperation(run) {
+    if (accessRequest) return;
+    const request = accessRequest = new AbortController();
+    const alert = access.querySelector('[role="alert"]');
+    alert.hidden = true;
+    access.setAttribute("aria-busy","true");
+    try {
+      await run(request.signal);
+    } catch (error) {
+      if (request !== accessRequest) return;
+      alert.textContent = error.status === 403 ? "Clave inválida o revocada. Pide otra al administrador." :
+        error.status ? error.message : "No se pudo confirmar la operación. Revisa la lista antes de reintentar.";
+      alert.hidden = false;
+    } finally {
+      if (accessRequest === request) accessRequest = null;
+      access.removeAttribute("aria-busy");
+    }
+  }
+
+  function enterTeam(resume) {
+    accessPanel("Entrar a Equipo", `<p>Usa la clave personal que te dio el administrador para entrar a Previas y Compras.</p>
+      <form><label>Clave de Equipo<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
+      <button type="submit" data-team-enter>Entrar</button></form>`);
+    const input = access.querySelector("input");
+    input.focus();
+    access.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      accessOperation(async signal => {
+        const code = input.value.trim().toLowerCase();
+        const result = await api("/api/team/access", { signal, headers: { "x-team-key": code } });
+        if (signal.aborted || !started) return;
+        if (!result.name) throw new Error("Falta el nombre del integrante.");
+        memberKey = code;
+        author = result.name;
+        closeAccess();
+        resume();
+      });
+    };
+  }
+
+  function manageMembers() {
+    if (!managesKeys()) return;
+    accessPanel("Accesos de Equipo", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
+      <form><label>Nombre del integrante<input name="name" placeholder="Nombre para sus notas" autocomplete="off" maxlength="60" required></label>
+      <button type="submit" data-team-add-member>Crear clave</button></form>
+      <section class="team-members" aria-label="Integrantes">Consultando accesos…</section>`);
+    const list = access.querySelector("section");
+    accessOperation(async signal => {
+      const { members } = await api("/api/team/members", { signal });
+      if (signal.aborted) return;
+      list.innerHTML = members.map(member => `<div><strong>${escapeHtml(member.name)}</strong>
+        <button type="button" data-team-revoke="${escapeHtml(member.id)}">Revocar</button></div>`).join("") || "Aún no hay claves activas.";
+    });
+    access.querySelector("form").onsubmit = event => {
+      event.preventDefault();
+      const name = event.currentTarget.elements.name.value.trim();
+      accessOperation(async signal => {
+        const result = await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "create", name }) });
+        if (signal.aborted) return;
+        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa en CRM → Equipo con el perfil de Ventas.</p>
+          <label>Clave personal<input readonly autocomplete="off"></label>
+          <div class="team-access-buttons"><button data-team-copy>Copiar clave</button><button data-team-return>Listo</button></div>`);
+        const code = access.querySelector("input");
+        code.value = result.code;
+        code.select();
+      });
+    };
+  }
+
+  access.addEventListener("click", async event => {
+    event.stopPropagation();
+    const target = event.target.closest("button");
+    if (target?.hasAttribute("data-team-access-close")) return closeAccess();
+    if (!target || accessRequest || !managesKeys()) return;
+    if (target.hasAttribute("data-team-copy")) {
+      const input = access.querySelector("input");
+      input.select();
+      try {
+        await navigator.clipboard.writeText(input.value);
+        target.textContent = "Copiada";
+      } catch { target.textContent = "Copia el texto seleccionado"; }
+    }
+    if (target.hasAttribute("data-team-return")) return manageMembers();
+    if (target.dataset.teamRevoke) {
+      const name = target.parentElement.querySelector("strong").textContent;
+      accessPanel("Revocar acceso", `<p>La clave de <strong>${escapeHtml(name)}</strong> dejará de funcionar. Se conservará su historial.</p>
+        <div class="team-access-buttons"><button data-team-return>Cancelar</button><button data-team-confirm="${escapeHtml(target.dataset.teamRevoke)}">Revocar clave</button></div>`);
+    } else if (target.dataset.teamConfirm) {
+      const id = target.dataset.teamConfirm;
+      await accessOperation(async signal => {
+        await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "revoke", id }) });
+        if (!signal.aborted) {
+          closeAccess();
+          manageMembers();
+        }
+      });
+    }
+  });
+  access.addEventListener("cancel", event => { event.preventDefault(); closeAccess(); });
+  for (const type of ["keydown", "paste", "submit"]) access.addEventListener(type, event => event.stopPropagation());
+
+  function timestamp(value, compact = false) {
+    const d = new Date(value);
+    if (!Number.isFinite(d.getTime())) return "";
+    const today = d.toDateString() === new Date().toDateString();
+    const label = today ? time.format(d) : compact ? date.format(d) : `${date.format(d)} · ${time.format(d)}`;
+    return `<time datetime="${d.toISOString()}" title="${escapeHtml(d.toLocaleString("es-MX"))}">${label}</time>`;
+  }
+
+  function badge(status) {
+    if (!Object.hasOwn(statuses, status)) return "";
+    return `<span class="team-badge" data-state="${status}">${statuses[status]}</span>`;
+  }
+
+  function showCount(next) {
+    counts = next;
+    const button = document.getElementById("openTeam");
+    const indicator = document.getElementById("teamPending");
+    if (!button || !indicator) return;
+    const n = next && Number(next.preview || 0) + Number(next.purchase || 0);
+    indicator.hidden = !n;
+    indicator.textContent = n ? number.format(n) : "";
+    const title = `Equipo · Previas y Compras${next ? ` · ${number.format(n)} ${n === 1 ? "solicitud activa" : "solicitudes activas"}` : ""}`;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+  }
+
+  function groupButtons(attr) {
+    return Object.keys(kinds).map(key => `<button type="button" ${attr}="${key}" aria-pressed="${key === kind}">
+      ${icon(key)}${kinds[key]}${attr === "data-team-kind" ? `<b data-team-total="${key}"></b>` : ""}
+    </button>`).join("");
+  }
+
+  function shell() {
+    lastList = "";
+    dialog.innerHTML = `<header class="team-top">
+      <div class="team-symbol">${icon("team")}</div>
+      <div class="team-heading"><h2 id="teamHeading">Equipo</h2><span>${icon("lock")}Solo equipo</span></div>
+      <div class="team-signature">
+        <input data-team-author ${memberKey ? "readonly" : ""} name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
+        ${memberKey ? "" : iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
+      </div>
+      ${managesKeys() ? `<button type="button" data-team-members title="Accesos de Equipo" aria-label="Accesos de Equipo">${icon("lock")}<span>Accesos</span></button>` : ""}
+      ${iconButton("data-team-close autofocus", "x", "Cerrar equipo")}
+    </header>
+    <div class="team-notice" role="alert" hidden></div>
+    <div class="team-layout">
+      <aside aria-label="Solicitudes del equipo">
+        <nav class="team-groups" aria-label="Grupos de trabajo">${groupButtons("data-team-kind")}</nav>
+        <div class="team-tools">
+          <div class="team-filters" role="group" aria-label="Ver solicitudes">
+            <button type="button" data-team-filter="active">Activas</button><button type="button" data-team-filter="closed">Cerradas</button>
+          </div>
+          <button type="button" data-team-new class="team-primary" title="Nueva solicitud" aria-label="Nueva solicitud">${icon("add")}Nueva</button>
+        </div>
+        <div class="team-list"></div>
+        <div class="team-pager" hidden>
+          ${iconButton("data-team-prev", "back", "Solicitudes anteriores")}<span></span>
+          ${iconButton("data-team-more", "next", "Más solicitudes")}
+        </div>
+      </aside>
+      <section class="team-main" aria-label="Detalle de la solicitud"></section>
+    </div>`;
+    renderList();
+    renderMain();
+  }
+
+  function notice(message = "", retry = false) {
+    if (!dialog.open) return;
+    const el = $(".team-notice");
+    el.hidden = !message;
+    el.innerHTML = `<span>${escapeHtml(message)}</span>${retry ? '<button type="button" data-team-retry>Actualizar</button>' : ""}
+      ${iconButton("data-team-dismiss", "x", "Ocultar aviso")}`;
+    el.toggleAttribute("data-refresh", retry);
+  }
+
+  function renderList() {
+    dialog.dataset.pane = creating || selectedId ? "detail" : "list";
+    dialog.querySelectorAll("[data-team-kind]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamKind === kind)));
+    dialog.querySelectorAll("[data-team-filter]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamFilter === (closed ? "closed" : "active"))));
+    dialog.querySelectorAll("[data-team-total]").forEach(el => {
+      const total = counts ? Number(counts[el.dataset.teamTotal] || 0) : null;
+      el.textContent = total === null ? "—" : number.format(total);
+      el.title = total === null ? "Consultando solicitudes" : `${el.textContent} ${total === 1 ? "solicitud activa" : "solicitudes activas"}`;
+    });
+    const list = $(".team-list");
+    const pager = $(".team-pager");
+    pager.hidden = !(page && (offset || page.hasMore));
+    if (!pager.hidden) {
+      $("[data-team-prev]").disabled = !offset;
+      $("[data-team-more]").disabled = !page.hasMore;
+      $(".team-pager span").textContent = `${offset + 1} – ${offset + page.items.length}`;
+    }
+    const focused = document.activeElement?.dataset?.teamItem;
+    const html = !page ? '<p class="team-empty">Buscando solicitudes…</p>'
+      : !page.items.length ? `<div class="team-empty">${icon(closed ? "archive" : kind)}<strong>Sin solicitudes ${closed ? "cerradas" : "activas"}</strong><p>${closed ? "Aquí podrás consultar el historial de este grupo." : `Crea una solicitud para ${kinds[kind]}.`}</p></div>`
+      : page.items.map(item => {
+        const last = item.lastBody || (item.status === "open" ? "Solicitud creada" : statuses[item.status]);
+        return `<button type="button" data-team-item="${escapeHtml(item.id)}" aria-current="${selectedId === item.id}">
+          <span class="team-row-head">${badge(item.status)}${timestamp(item.updatedAt, true)}</span>
+          <strong>${escapeHtml(item.title)}</strong>
+          ${item.contactName ? `<span class="team-contact">${icon("user")}${escapeHtml(item.contactName)}</span>` : ""}
+          <span class="team-snippet">${escapeHtml(item.lastAuthor || item.author)} · ${escapeHtml(last)}</span>
+        </button>`;
+      }).join("");
+    if (lastList === html) return;
+    lastList = html;
+    list.innerHTML = html;
+    if (focused) [...list.children].find(el => el.dataset.teamItem === focused)?.focus({ preventScroll: true });
+  }
+
+  function draftKey(status = transition) {
+    return creating ? JSON.stringify(["new", kind, client?.id || ""]) : JSON.stringify(["note", selectedId, status]);
+  }
+
+  function draftFor(key) {
+    if (!drafts.has(key)) drafts.set(key, { title: "", body: "", file: null });
+    return drafts.get(key);
+  }
+
+  function clearLocal() {
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    localUrl = "";
+    composeKey = "";
+  }
+
+  function fileLabel(file) {
+    const size = file.size < 1048576 ? `${Math.ceil(file.size / 1024)} KB` : `${(file.size / 1048576).toFixed(1)} MB`;
+    return `<span class="team-file-info"><strong>${escapeHtml(file.name)}</strong><span>${file.type === "application/pdf" ? "PDF" : "Imagen"} · ${size}</span></span>`;
+  }
+
+  function fileField() {
+    return `<input type="file" name="file" accept="${types.join(",")}" hidden />
+      <div class="team-file-picked" hidden></div>`;
+  }
+
+  function renderFile() {
+    const holder = $(".team-file-picked");
+    if (!holder || !composeKey) return;
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    const { file } = draftFor(composeKey);
+    holder.hidden = !file;
+    localUrl = file ? URL.createObjectURL(file) : "";
+    holder.innerHTML = file ? `<button type="button" class="team-file" data-team-local>
+      ${file.type === "application/pdf" ? icon("file") : `<img src="${localUrl}" alt="">`}${fileLabel(file)}
+    </button>${iconButton("data-team-remove", "x", "Quitar archivo")}` : "";
+  }
+
+  const back = () => iconButton("data-team-back", "back", "Volver a las solicitudes");
+
+  function renderRequest() {
+    composeKey = draftKey();
+    const draft = draftFor(composeKey);
+    const link = client ? `<span class="team-client">${icon("chat")}${escapeHtml(client.name)}</span>` : "";
+    return `<form data-team-request autocomplete="off">
+      <div class="team-section-title">${back()}<h3>Nueva solicitud</h3></div>
+      <div class="team-form-body">
+        ${link}
+        <div class="team-field">Grupo<div class="team-target" role="group" aria-label="Grupo de la solicitud">${groupButtons("data-team-target")}</div></div>
+        <label>Asunto<input name="title" required maxlength="120" value="${escapeHtml(draft.title)}" placeholder="${kind === "preview" ? "Ej. Previa de bordado para gorras" : "Ej. Compra de tela para el pedido"}" /></label>
+        <label>Instrucciones<textarea name="body" maxlength="4000" rows="5" placeholder="Incluye medidas, cantidades o fechas para el equipo.">${escapeHtml(draft.body)}</textarea></label>
+        <div class="team-attachment">${fileField()}<button type="button" data-team-pick>${icon("attach")}Adjuntar archivo</button><small>JPG, PNG, WebP o PDF · hasta 8 MB</small></div>
+      </div>
+      <footer><span>${icon("lock")}Solo lo verá el equipo</span><button type="submit" class="team-primary">${icon("add")}Crear solicitud</button></footer>
+    </form>`;
+  }
+
+  function controls(item) {
+    const action = (status, symbol, label, style = "") => `<button type="button" class="${style}" data-team-status="${status}">${icon(symbol)}${label}</button>`;
+    if (item.status === "closed") return action("open", "reopen", "Reabrir solicitud", "team-primary");
+    const target = item.kind === "preview" ? "ready" : "paid";
+    return [
+      item.status === "working" ? "" : action("working", "user", item.status === "open" ? "Tomar trabajo" : "Retomar"),
+      item.status === target ? "" : action(target, "check", target === "ready" ? "Previa lista" : "Avisar de pago", "team-primary"),
+      action("closed", "archive", "Cerrar"),
+    ].join("");
+  }
+
+  function renderComposer(item) {
+    if (item.status === "closed") return "";
+    composeKey = draftKey();
+    const draft = draftFor(composeKey);
+    const proof = transition === "paid";
+    const placeholder = proof ? "Monto o referencia del pago (opcional)" : transition ? "Agrega una nota para el equipo (opcional)" : "Escribe una nota interna";
+    return `<form ${transition ? "data-team-transition" : "data-team-note"} autocomplete="off">
+      ${transition ? `<div class="team-action-heading"><h4>${proof ? "Avisar de un pago" : "Marcar previa lista"}</h4>${iconButton("data-team-cancel", "x", "Cancelar cambio de estado")}</div>
+      <p>${proof ? "Adjunta el comprobante si lo tienes. Este aviso no mueve dinero." : "Puedes adjuntar la previa para que el equipo la revise."}</p>` : ""}
+      ${fileField()}
+      <div class="team-note-field">
+        ${iconButton("data-team-pick", "attach", proof ? "Adjuntar comprobante" : "Adjuntar imagen o PDF")}
+        <textarea name="body" rows="1" maxlength="4000" aria-label="${placeholder}" placeholder="${placeholder}">${escapeHtml(draft.body)}</textarea>
+        ${transition ? "" : '<button type="submit" class="team-primary team-icon" title="Publicar nota interna" aria-label="Publicar nota interna">' + icon("send") + "</button>"}
+      </div>
+      ${transition ? `<footer><button type="button" data-team-cancel>Cancelar</button><button type="submit" class="team-primary">${icon("check")}${proof ? "Marcar pagado" : "Confirmar previa"}</button></footer>` : ""}
+    </form>`;
+  }
+
+  function history(entries) {
+    return entries.map((entry, index) => {
+      const file = entry.file;
+      const changed = entry.status === "open" ? "Reabierta" : statuses[entry.status];
+      const title = index === 0 ? "Solicitud creada" : entry.status ? changed : "";
+      return `<article class="team-entry${entry.author === author.trim() ? " team-mine" : ""}">
+        <header><strong>${escapeHtml(entry.author)}</strong>${timestamp(entry.createdAt)}</header>
+        ${title ? `<div class="team-entry-state">${icon(index ? "check" : "add")}${escapeHtml(title)}</div>` : ""}
+        ${entry.body ? `<p>${escapeHtml(entry.body)}</p>` : ""}
+        ${file ? `<button type="button" class="team-file" data-team-file="${escapeHtml(entry.id)}" title="Ver o descargar archivo">
+          ${icon(file.type === "application/pdf" ? "file" : "preview")}${fileLabel(file)}${icon("next")}</button>` : ""}
+      </article>`;
+    }).join("");
+  }
+
+  function renderMain(follow = true) {
+    clearLocal();
+    const main = $(".team-main");
+    if (creating) {
+      main.innerHTML = renderRequest();
+    } else if (!selectedId) {
+      main.innerHTML = `<div class="team-empty">${icon(kind)}<h3>${kinds[kind]}</h3><p>${page?.items.length ? "Abre una solicitud para ver sus notas." : "Organiza el trabajo con tu equipo en un espacio privado."}</p>
+        <button type="button" data-team-new class="team-primary">${icon("add")}Nueva solicitud</button></div>`;
+    } else if (!detail) {
+      main.innerHTML = `<div class="team-loading">${back()}<p>Abriendo solicitud…</p></div>`;
+    } else {
+      const { item, entries, conversation } = detail;
+      const original = $(".team-history");
+      const previousTop = original?.scrollTop || 0;
+      const atBottom = !original || original.scrollHeight - original.scrollTop - original.clientHeight < 60;
+      const linked = conversation && conversation.id === item.conversationId;
+      main.innerHTML = `<div class="team-details">
+        <header class="team-section-title">${back()}<div><span class="team-detail-kind">${kinds[item.kind]} ${badge(item.status)}</span>
+          <h3>${escapeHtml(item.title)}</h3></div>
+        </header>
+        ${linked ? `<button type="button" data-team-client title="Abrir conversación en el CRM">${icon("chat")}<span>${escapeHtml(getConversationDisplayName(conversation))}</span>Abrir chat${icon("next")}</button>`
+          : item.contactName ? `<small>${escapeHtml(item.contactName)}</small>` : ""}
+        <div class="team-actions">${controls(item)}</div>
+      </div>
+      <div class="team-history" role="log" tabindex="0" aria-label="Historial interno">${history(entries)}</div>
+      ${renderComposer(item)}`;
+      const log = $(".team-history");
+      log.scrollTop = follow || atBottom ? log.scrollHeight : previousTop;
+    }
+    renderFile();
+    setBusy();
+    sizeNote();
+  }
+
+  function sizeNote() {
+    const field = $(".team-note-field textarea");
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }
+
+  function refreshDetail(next, force = false) {
+    const previous = detail;
+    detail = next;
+    if (force || !previous || previous.item.status !== next.item.status) {
+      transition = "";
+      renderMain(force || !previous);
+      if (!force && previous && next.item.status === "closed") notice("El equipo cerró esta solicitud. Puedes reabrirla para continuar.");
+      return;
+    }
+    if (JSON.stringify(previous.entries) !== JSON.stringify(next.entries)) {
+      const log = $(".team-history");
+      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      log.innerHTML = history(next.entries);
+      if (atBottom) log.scrollTop = log.scrollHeight;
+    }
+    if (next.conversation && $("[data-team-client] span")) {
+      $("[data-team-client] span").textContent = getConversationDisplayName(next.conversation);
+    }
+  }
+
+  function clearSelection() {
+    selectedId = transition = "";
+    detail = client = null;
+    creating = false;
+    clearLocal();
+  }
+
+  function choose(id) {
+    clearSelection();
+    selectedId = id;
+    renderList();
+    renderMain();
+    refresh();
+  }
+
+  function create(chat) {
+    if (!started || sending) return;
+    if (needsKey()) return enterTeam(() => create(chat));
+    clearSelection();
+    closed = false;
+    offset = 0;
+    page = null;
+    creating = true;
+    if (chat?.id) client = { id: chat.id, name: getConversationDisplayName(chat) };
+    open();
+    if (!mobile.matches) (author.trim() ? $('[name="title"]') : $("[data-team-author]")).focus();
+  }
+
+  function cancelRead() {
+    clearTimeout(timer);
+    reading?.abort();
+    reading = null;
+  }
+
+  // The closed dialog reads just the count with one sample. Refresh only the
+  // current page and thread while visible, without rebuilding the editor.
+  async function refresh() {
+    cancelRead();
+    if (!started || sending || document.hidden || needsKey()) return;
+    const request = reading = new AbortController();
+    const get = path => teamRequest(path, request.signal);
+    const visible = dialog.open;
+    const query = new URLSearchParams({ kind, closed: visible && closed ? 1 : 0, offset: visible ? offset : 0, limit: visible ? pageSize : 1 });
+    try {
+      const [listResult, detailResult] = await Promise.allSettled([
+        get(`/api/team?${query}`),
+        visible && selectedId ? get(`/api/team/${encodeURIComponent(selectedId)}`) : null,
+      ]);
+      if (request !== reading) return;
+      if (listResult.status === "fulfilled") {
+        showCount(listResult.value.counts);
+        if (!visible) return;
+        page = listResult.value;
+        if (!page.items.length && offset) {
+          offset = Math.max(0, offset - pageSize);
+          return refresh();
+        }
+        renderList();
+        if (!creating && !selectedId && page.items.length && !mobile.matches) {
+          selectedId = page.items[0].id;
+          renderList();
+          renderMain();
+          const result = await get(`/api/team/${encodeURIComponent(selectedId)}`);
+          if (request !== reading) return;
+          refreshDetail(result);
+        }
+      }
+      if (!visible) return;
+      if (detailResult.status === "fulfilled" && detailResult.value?.item?.id === selectedId) refreshDetail(detailResult.value);
+      if (listResult.status === "rejected" || detailResult.status === "rejected") throw new Error();
+      if ($(".team-notice").hasAttribute("data-refresh")) notice();
+    } catch {
+      if (reading === request && visible) notice("No se pudo actualizar el equipo.", true);
+    } finally {
+      if (reading === request) {
+        reading = null;
+        timer = setTimeout(refresh, dialog.open ? 6000 : 30000);
+      }
+    }
+  }
+
+  function setBusy() {
+    if (!dialog.open) return;
+    dialog.setAttribute("aria-busy", String(Boolean(sending)));
+    for (const control of dialog.querySelectorAll("form input, form button, form textarea, [data-team-status], [data-team-author]")) {
+      control.disabled = Boolean(sending);
+    }
+  }
+
+  async function submit(status = transition) {
+    if (!started || sending || !dialog.open) return;
+    const input = $("[data-team-author]");
+    author = input.value.trim();
+    if (!author) {
+      notice("Escribe tu nombre para que el equipo reconozca tus notas.");
+      return input.focus();
+    }
+    const action = creating ? "create" : status ? "status" : "comment";
+    const key = draftKey(status);
+    const draft = draftFor(key);
+    const fields = { action, author, body: draft.body.trim() };
+    if (creating) {
+      if (!draft.title.trim()) {
+        notice("Escribe el asunto de la solicitud.");
+        return $('[name="title"]').focus();
+      }
+      Object.assign(fields, { title: draft.title.trim(), kind });
+      if (client) fields.conversationId = client.id;
+    } else {
+      if (!detail || selectedId !== detail.item.id) return;
+      fields.itemId = selectedId;
+      if (status) Object.assign(fields, { status, previousStatus: detail.item.status });
+      else if (!fields.body && !draft.file) {
+        notice("Escribe una nota o adjunta un archivo.");
+        return $('[name="body"]').focus();
+      }
+    }
+    // Retrying the same submission reuses its key, including after a network
+    // timeout. Editing its payload or replacing the file starts a new attempt.
+    const fingerprint = JSON.stringify(fields);
+    if (fingerprint !== draft.fingerprint) {
+      draft.requestId = crypto.randomUUID();
+      draft.fingerprint = fingerprint;
+    }
+    const form = new FormData();
+    form.set("requestId", draft.requestId);
+    for (const [name, value] of Object.entries(fields)) form.set(name, value);
+    if (draft.file) form.set("file", draft.file);
+    cancelRead();
+    const request = sending = new AbortController();
+    setBusy();
+    notice();
+    try {
+      const next = await teamRequest("/api/team", request.signal, form);
+      if (sending !== request) return;
+      drafts.delete(key);
+      if (!next?.item?.id) throw new Error("Actualiza para consultar la solicitud.");
+      const { item } = next;
+      if (creating || closed !== (item.status === "closed")) {
+        offset = 0;
+        closed = item.status === "closed";
+        page = null;
+      }
+      creating = false;
+      client = null;
+      selectedId = item.id;
+      kind = item.kind;
+      if (dialog.open) {
+        renderList();
+        refreshDetail(next, true);
+      } else {
+        detail = next;
+        transition = "";
+      }
+    } catch (error) {
+      if (sending !== request) return;
+      notice(error.status === 409 ? "El equipo cambió la solicitud. Revisa su estado e inténtalo de nuevo." :
+        error.status ? error.message : "No se pudo confirmar el guardado. Revisa el historial antes de reintentar.");
+    } finally {
+      if (sending === request) {
+        sending = null;
+        setBusy();
+        refresh();
+      }
+    }
+  }
+
+  function pick(files) {
+    if (!composeKey || !files.length || sending) return;
+    const [file] = files;
+    if (files.length > 1) return notice("Adjunta un archivo por nota.");
+    if (!types.includes(file.type) || !file.size || file.size > 8 * 1024 * 1024) {
+      return notice("Selecciona un JPG, PNG, WebP o PDF de hasta 8 MB.");
+    }
+    const draft = draftFor(composeKey);
+    draft.file = file;
+    draft.fingerprint = "";
+    notice();
+    renderFile();
+  }
+
+  function closeViewer() {
+    viewLoad?.abort();
+    viewLoad = null;
+    if (viewer.open) viewer.close();
+    viewer.replaceChildren();
+    if (viewUrl) URL.revokeObjectURL(viewUrl);
+    viewUrl = "";
+  }
+
+  async function viewFile(entryId) {
+    const entry = detail?.entries.find(e => e.id === entryId);
+    const file = entryId ? entry?.file : draftFor(composeKey).file;
+    if (!file || !types.includes(file.type)) return;
+    closeViewer();
+    const request = viewLoad = new AbortController();
+    viewer.innerHTML = `<header>${fileLabel(file)}
+      <a class="team-icon" download="${escapeHtml(file.name)}" hidden aria-label="Descargar archivo" title="Descargar archivo">${icon("download")}</a>
+      ${iconButton("data-team-close-file", "x", "Cerrar archivo")}</header>
+      <div class="team-view-content"><p role="status">Abriendo archivo…</p></div>`;
+    viewer.showModal();
+    const content = viewer.querySelector(".team-view-content");
+    try {
+      const blob = entryId ? await teamRequest(`/api/team/files/${encodeURIComponent(entryId)}`, request.signal) : file;
+      if (request !== viewLoad) return;
+      // Never embed arbitrary server content as a same-origin HTML document.
+      viewUrl = URL.createObjectURL(blob.slice(0, blob.size, file.type));
+      const save = viewer.querySelector("a");
+      save.href = viewUrl;
+      save.hidden = false;
+      if (file.type === "application/pdf") {
+        const link = document.createElement("a");
+        link.dataset.teamOpenPdf = "";
+        link.href = viewUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Abrir PDF";
+        save.before(link);
+      }
+      content.innerHTML = file.type === "application/pdf"
+        ? `<object data="${viewUrl}" type="application/pdf" aria-label="Vista previa del PDF"><p>Descarga el PDF para abrirlo en tu dispositivo.</p></object>`
+        : `<img src="${viewUrl}" alt="${escapeHtml(file.name)}">`;
+    } catch {
+      if (request === viewLoad) content.textContent = "No se pudo abrir el archivo. Ciérralo e inténtalo de nuevo.";
+    }
+  }
+
+  function close() {
+    closeViewer();
+    if (!dialog.open) return;
+    cancelRead();
+    dialog.close();
+    dialog.replaceChildren();
+    clearLocal();
+    // A client-specific draft can only be resumed from that same client.
+    if (creating && client && !sending) clearSelection();
+    if (started && !sending) timer = setTimeout(refresh, 30000);
+  }
+
+  function open() {
+    if (!started) return;
+    if (needsKey()) return enterTeam(open);
+    window.crmStages?.closePreview();
+    shell();
+    if (!dialog.open) dialog.showModal();
+    setBusy();
+    sizeNote();
+    const log = $(".team-history");
+    if (log) log.scrollTop = log.scrollHeight;
+    refresh();
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    refresh();
+  }
+
+  function leave() {
+    closeAccess();
+    started = false;
+    cancelRead();
+    close();
+  }
+
+  function reset() {
+    memberKey = "";
+    leave();
+    sending?.abort();
+    sending = null;
+    drafts.clear();
+    lastList = "";
+    clearSelection();
+    showCount(null);
+    author = "";
+    page = null;
+    kind = "preview";
+    closed = false;
+    offset = 0;
+  }
+
+  dialog.addEventListener("click", event => {
+    event.stopPropagation();
+    const target = event.target.closest("button");
+    if (event.target === dialog || target?.hasAttribute("data-team-close")) return close();
+    if (!target || sending) return;
+    const d = target.dataset;
+    if (d.teamMembers !== undefined) return manageMembers();
+    if (d.teamDismiss !== undefined) return notice();
+    if (d.teamRetry !== undefined) return refresh();
+    if (d.teamChangeAuthor !== undefined) {
+      $("[data-team-author]").focus();
+      return $("[data-team-author]").select();
+    }
+    if (d.teamNew !== undefined) return create();
+    if (d.teamFile || d.teamLocal !== undefined) return viewFile(d.teamFile);
+    if (d.teamClient !== undefined) {
+      const conversation = detail?.conversation;
+      if (conversation && detail.item.conversationId === conversation.id) {
+        close();
+        openTeamConversation(conversation);
+      }
+      return;
+    }
+    if (d.teamBack !== undefined) return choose("");
+    if (d.teamItem) return choose(d.teamItem);
+    if (d.teamKind || d.teamTarget || d.teamFilter || d.teamPrev !== undefined || d.teamMore !== undefined) {
+      const targetKind = d.teamTarget || d.teamKind;
+      if (targetKind) kind = targetKind;
+      if (d.teamTarget) closed = false;
+      else clearSelection();
+      if (d.teamFilter) closed = d.teamFilter === "closed";
+      offset = d.teamMore !== undefined ? offset + pageSize : d.teamPrev !== undefined ? Math.max(0, offset - pageSize) : 0;
+      page = null;
+      renderList();
+      renderMain();
+      refresh();
+      return;
+    }
+    if (d.teamPick !== undefined) return $('[name="file"]').click();
+    if (d.teamRemove !== undefined) {
+      const draft = draftFor(composeKey);
+      draft.file = null;
+      draft.fingerprint = "";
+      renderFile();
+      return;
+    }
+    if (d.teamStatus || d.teamCancel !== undefined) {
+      if (d.teamStatus && !["ready", "paid"].includes(d.teamStatus)) return submit(d.teamStatus);
+      transition = d.teamStatus || "";
+      renderMain(false);
+      if (!mobile.matches) $('[name="body"]')?.focus();
+    }
+  });
+
+  dialog.addEventListener("input", event => {
+    const { name, value } = event.target;
+    if (name === "author") author = value;
+    if (composeKey && (name === "body" || name === "title")) draftFor(composeKey)[name] = value;
+    sizeNote();
+  });
+
+  dialog.addEventListener("change", event => {
+    if (event.target.name !== "file") return;
+    pick([...event.target.files]);
+    event.target.value = "";
+  });
+
+  dialog.addEventListener("submit", event => {
+    event.stopPropagation();
+    event.preventDefault();
+    submit();
+  });
+
+  dialog.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.closest("[data-team-note] textarea")) {
+      event.preventDefault();
+      if (!event.repeat) submit();
+    }
+  });
+
+  dialog.addEventListener("paste", event => {
+    event.stopPropagation();
+    if (!composeKey || !event.clipboardData?.files.length || event.target.name === "author") return;
+    event.preventDefault();
+    pick([...event.clipboardData.files]);
+  });
+  // Browser paste can target body after an editor is disabled for upload.
+  document.addEventListener("paste", event => {
+    if (dialog.open && !dialog.contains(event.target)) event.stopImmediatePropagation();
+  }, true);
+  for (const name of ["dragover", "drop"]) dialog.addEventListener(name, event => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (name === "drop") pick([...event.dataTransfer.files]);
+  });
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    close();
+  });
+  viewer.addEventListener("keydown", event => event.stopPropagation());
+  viewer.addEventListener("click", event => {
+    event.stopPropagation();
+    if (event.target === viewer || event.target.closest("[data-team-close-file]")) closeViewer();
+    if (event.target.matches("img")) event.target.classList.toggle("team-zoomed");
+  });
+  viewer.addEventListener("cancel", event => {
+    event.preventDefault();
+    closeViewer();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (started && !document.hidden) refresh();
+  });
+
+  return { start, reset, leave, open, create };
+})();
+
+</script>
+    <script>
 const STORAGE_KEY = "ventas_ads_ui_state_v2";
 const LEGACY_STORAGE_KEY = "ventas_ads_state_v1";
 const AUTH_STORAGE_KEY = "ventas_ads_panel_code_v1";
@@ -7397,6 +8604,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   leadIndex = null;
   paymentReviews.lock();
   window.crmStages?.reset();
+  window.crmTeam?.reset();
   resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
@@ -7478,7 +8686,8 @@ async function adsControlApi(path, options = {}) {
 }
 
 async function apiForm(path, formData, options = {}) {
-  const headers = {};
+  const session = remoteSession;
+  const headers = { ...options.headers };
   if (panelCode) {
     headers.Authorization = `Basic ${btoa(`panel:${panelCode}`)}`;
   }
@@ -7493,6 +8702,7 @@ async function apiForm(path, formData, options = {}) {
   const payload = contentType.includes("application/json")
     ? await response.json()
     : { error: await response.text() };
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   if (response.status === 401) {
     panelCode = "";
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -7505,13 +8715,15 @@ async function apiForm(path, formData, options = {}) {
   return payload;
 }
 
-async function apiBlob(path) {
-  const headers = {};
+async function apiBlob(path, { signal, headers: extra } = {}) {
+  const session = remoteSession;
+  const headers = { ...extra };
   if (panelCode) {
     headers.Authorization = `Basic ${btoa(`panel:${panelCode}`)}`;
   }
 
-  const response = await fetch(`${API_BASE}${path}`, { headers });
+  const response = await fetch(`${API_BASE}${path}`, { headers, signal });
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   if (response.status === 401) {
     panelCode = "";
     localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -7519,9 +8731,15 @@ async function apiBlob(path) {
     showAuthGate();
     throw new Error("Ingresa el código del panel");
   }
-  if (!response.ok) throw new Error((await response.text()) || "No se pudo descargar el archivo");
+  if (!response.ok) {
+    const error = new Error((await response.text()) || "No se pudo descargar el archivo");
+    error.status = response.status;
+    throw error;
+  }
+  const blob = await response.blob();
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
   hideAuthGate();
-  return response.blob();
+  return blob;
 }
 
 function getApiBase() {
@@ -7718,7 +8936,7 @@ async function syncFromServer() {
     mergeRemoteState(remoteState);
     lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
     inboxSync.start(lastCompactSyncAt);
-    if (getActiveView() === "crm") window.crmStages?.refresh();
+    if (getActiveView() === "crm" && accessRole !== "guest") { window.crmStages?.refresh(); startTeam(); }
     renderConnectionStatus(config, remoteState, remoteCoexistenceSetup);
     saveState();
     const activeConversationChanged = Array.isArray(remoteState.conversations)
@@ -9248,7 +10466,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -9270,6 +10488,7 @@ function setView(view) {
   if (view === "reviews") paymentReviews.open();
   if (!guest && view === "crm" && serverAvailable) {
     window.crmStages?.refresh();
+    startTeam();
     inboxSync.wake();
     if (activeConversationId) loadConversationMessages(activeConversationId, { force:true, silent:true });
   }
@@ -9303,6 +10522,7 @@ function getChannelLabel(channel) {
 
 function crmIcon(name) {
   const paths = {
+    team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
@@ -9841,6 +11061,31 @@ function redrawAfterDrag() {
   });
 }
 
+function startTeam() {
+  const enabled = (remoteConfig?.teamEnabled !== false || remoteConfig?.teamRequiresKey) && accessRole !== "guest";
+  document.body.classList.toggle("team-disabled", !enabled);
+  if (enabled) window.crmTeam?.start();
+  else window.crmTeam?.reset();
+}
+
+function openTeamConversation(conversation) {
+  if (!conversation?.id || accessRole === "guest" || getActiveView() !== "crm") return;
+  crmContactInfoOpen = false;
+  mergeRemoteState({ partial: true, conversations: [conversation] });
+  window.crmStages?.reveal?.(conversation.id);
+  openInboxConversation(conversation.id);
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-team-open], [data-team-create]");
+  if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
+  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir Equipo.");
+  window.crmStages?.closePreview();
+  if (button.hasAttribute("data-team-open")) return window.crmTeam.open();
+  const chat = getActiveConversation();
+  if (chat) window.crmTeam.create(chat);
+});
+
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
   const refresh = changed && conversationMessageState.get(id)?.loaded;
@@ -9933,6 +11178,7 @@ function renderCrm({ listOnly = false } = {}) {
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
+        <button class="chat-icon-button" data-team-create type="button" title="Solicitar al equipo" aria-label="Solicitar al equipo">${crmIcon("team")}</button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -9953,7 +11199,9 @@ function renderCrm({ listOnly = false } = {}) {
           <button class="secondary-button compact" type="submit" ${saving ? "disabled" : ""}>${saving ? "Guardando…" : "Guardar nombre"}</button>
         </form>
       </div>
-      <div class="contact-commercial-section"><h3>Herramientas del CRM</h3><button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
+      <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
+        <button type="button" class="contact-sale-button" data-team-create>${crmIcon("team")} Solicitar al equipo</button>
+        <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
       </div>`;

@@ -778,6 +778,11 @@ window.crmStages = (() => {
 
   return {
     matches, button, render, refresh, requestTotals, reset, closePreview,
+    reveal(id) {
+      closePreview();
+      if (data) selected = current(id).id;
+      list.scrollTop = 0;
+    },
     get ready() { return Boolean(data); },
     get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
     get filtered() { return Boolean(data && selected !== data.defaultStageId); },

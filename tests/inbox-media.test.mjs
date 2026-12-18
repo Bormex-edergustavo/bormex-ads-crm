@@ -1284,6 +1284,142 @@ await test("A burst of photos in the same second stays complete when history spa
   assert.equal((await h.request(path+'&beforeId=missing-time')).status,400);
 });
 
+function teamFixture() {
+  const h = harness({SALES_PANEL_PASSWORD:'test-sales'});
+  const rpc = [];
+  const baseFetch = h.c.fetch;
+  const itemId = webcrypto.randomUUID(), storageId = webcrypto.randomUUID();
+  const detail = {item:{id:itemId},entries:[],conversation:null};
+  const mock = {list:{items:[],hasMore:false,counts:{preview:0,purchase:0},cleanup:false},detail,write:detail,cleanup:[]};
+  h.c.fetch = async (input, options) => {
+    const path = new URL(input).pathname;
+    if (path === '/storage/v1/bucket/bormex-crm-media') return Response.json({public:false});
+    if (!path.startsWith('/rest/v1/rpc/bormex_team_')) return baseFetch(input,options);
+    const action = path.split('_').at(-1);
+    const params = JSON.parse(options.body);
+    rpc.push({action,params});
+    if (action === 'write' && params.p_input.file && !params.p_upload) return Response.json({upload:storageId});
+    return Response.json(mock[action]);
+  };
+  function form(fields){
+    const f = new FormData();
+    for (const [k,v] of Object.entries({author:'Diseño',requestId:webcrypto.randomUUID(),...fields})) f.set(k,v);
+    return f;
+  }
+  return {...h,mock,rpc,itemId,storageId,form};
+}
+
+await test('Team threads need explicit panel access and reject public links and media credentials',async()=>{
+  const h=teamFixture();
+  const url='/api/team?kind=purchase&closed=1&limit=10&offset=30';
+  assert.equal((await h.request(url,'GET',null,false)).status,401);
+  assert.equal((await h.request('/api/team/files/'+h.itemId+'?media_token='+btoa('panel:test-password'),'GET',null,false)).status,401);
+  assert.equal((await h.request('/api/team','DELETE')).status,403);
+  assert.equal((await h.request('/api/team?limit=110')).status,400);
+  assert.equal((await h.request('/api/team?kind=other')).status,400);
+  assert.equal(h.rpc.length,0);
+  const sales={authorization:'Basic '+btoa('panel:test-sales')};
+  const page=await h.request(url,'GET',null,false,sales);
+  assert.equal(page.status,200);
+  assert.match(page.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(h.rpc[0],{action:'list',params:{p_kind:'purchase',p_closed:true,p_limit:10,p_offset:30}});
+  const config=await (await h.request('/api/config')).json();
+  assert.equal(config.teamEnabled,true);
+  assert.equal(config.teamSalesConfigured,true);
+  h.env.SALES_PANEL_PASSWORD='';
+  assert.equal((await h.request(url,'GET',null,false,sales)).status,401);
+  h.env.PANEL_PASSWORD='';
+  assert.equal((await h.request(url)).status,401);
+});
+
+await test('Team requests link the selected contact without writing to the inbox, sending messages or processing payments',async()=>{
+  const h=teamFixture();
+  const create={action:'create',kind:'preview',title:'Diseño',conversationId:'whatsapp_contact',body:' Boceto '};
+  const f=h.form(create);
+  assert.equal((await h.request('/api/team','POST',f)).status,200);
+  assert.deepEqual(h.rpc[0].params,{p_input:{...create,body:'Boceto',author:'Diseño'},p_request:f.get('requestId'),p_upload:null});
+  assert.equal((await h.request('/api/team','POST',h.form({...create,stageId:'client'}))).status,400);
+  assert.equal((await h.request('/api/team','POST',h.form({action:'comment',itemId:h.itemId,body:' '}))).status,400);
+  h.mock.write={conflict:true};
+  const paid=h.form({action:'status',itemId:h.itemId,status:'paid',previousStatus:'working'});
+  assert.equal((await h.request('/api/team','POST',paid)).status,409);
+  assert.equal(h.rpc.length,2);
+  assert.equal(h.rpc[1].params.p_input.status,'paid');
+  assert.equal((await h.request('/api/team/'+h.itemId)).status,200);
+  h.mock.detail=null;
+  assert.equal((await h.request('/api/team/'+h.itemId)).status,404);
+  assert.equal(h.calls.length,0);
+});
+
+await test('Team receipts use private objects, validate bytes and size, never return a storage path',async()=>{
+  const h=teamFixture();
+  const post=(data,type='application/pdf')=>h.request('/api/team','POST',h.form({action:'comment',itemId:h.itemId,file:new File([data],'nota.pdf',{type})}));
+  assert.equal((await post('<html>')).status,415);
+  assert.equal((await post(new Uint8Array(8*1024*1024+1))).status,413);
+  const bytes='%PDF-1.4\n%%EOF';
+  assert.equal((await post(bytes,'image/png')).status,415);
+  assert.equal(h.rpc.length,0);
+  const saved=await post(bytes);
+  assert.equal(saved.status,200);
+  assert(!(await saved.text()).includes(h.storageId));
+  assert.equal(h.rpc[1].params.p_upload,h.storageId);
+  assert.equal(h.rpc[0].params.p_request,h.rpc[1].params.p_request);
+  assert.equal(h.rpc[0].params.p_input.file.digest.length,64);
+  h.mock.file={name:'nota.pdf',size:bytes.length,type:'application/pdf',id:h.storageId};
+  const file=await h.request('/api/team/files/'+h.itemId);
+  assert.equal(await file.text(),bytes);
+  assert.match(file.headers.get('content-disposition'),/^attachment/);
+  assert.match(file.headers.get('cache-control'),/no-store/);
+  assert(h.calls.every(x=>new URL(x.url).pathname.startsWith('/storage/v1/')));
+});
+
+await test('Only the owner manages member keys. Issued codes are never sent to storage or shown a second time',async()=>{
+  const h=teamFixture();
+  h.mock.member={id:h.itemId,name:'Prueba'};
+  const url='/api/team/members', create={action:'create',name:'Prueba'};
+  const sales={authorization:'Basic '+btoa('panel:test-sales')};
+  assert.equal((await h.request(url,'POST',create,false,sales)).status,403);
+  assert.equal((await h.request(url,'GET',null,false,sales)).status,403);
+  assert.equal((await h.request(url,'GET',null,false)).status,401);
+  assert.equal((await h.request(url,'POST',{...create,name:''})).status,400);
+  const created=await h.request(url,'POST',create);
+  assert.equal(created.status,200);
+  assert.match(created.headers.get('cache-control'),/no-store/);
+  const {code}=await created.json();
+  assert.match(code,/^[a-f0-9]{32}$/);
+  assert.deepEqual(h.rpc[0].params,{p_action:'create',p_name:'Prueba',p_id:null,p_hash:await h.c.sha256Hex(code)});
+  assert(!JSON.stringify(h.rpc).includes(code));
+  h.mock.member={members:[{id:h.itemId,name:'Prueba',code,hash:'private'}]};
+  assert.deepEqual(await (await h.request(url)).json(),{members:[{id:h.itemId,name:'Prueba'}]});
+  h.mock.member={ok:true};
+  assert.deepEqual(await (await h.request(url,'POST',{action:'revoke',id:h.itemId})).json(),{ok:true});
+  assert.equal(h.rpc.at(-1).params.p_id,h.itemId);
+  assert.match((await h.request(url,'OPTIONS')).headers.get('access-control-allow-headers'),/x-team-key/);
+});
+
+await test('A sales session without an explicit staff password needs a current member key even to download files',async()=>{
+  const h=teamFixture();
+  h.env.SALES_PANEL_PASSWORD='';
+  // Simulate a sales session at the route boundary, after the CRM login.
+  const call=(path,key,body)=>h.c.teamRoute(new Request('https://crm.test'+path,{
+    method:body?'POST':'GET',headers:key?{'x-team-key':key}:{},body}),new URL('https://crm.test'+path),path,'sales');
+  const key=webcrypto.randomUUID().replaceAll('-','');
+  assert.equal(h.c.configPayload('sales').teamRequiresKey,true);
+  assert.equal((await call('/api/team')).status,403);
+  assert.equal((await call('/api/team/access','invalid')).status,403);
+  assert.equal(h.rpc.length,0);
+  h.mock.member={name:'Ana'};
+  assert.deepEqual(await (await call('/api/team/access',key)).json(),{name:'Ana'});
+  assert.equal(h.rpc[0].params.p_hash,await h.c.sha256Hex(key));
+  const body=h.form({action:'comment',author:'Otro',itemId:h.itemId,body:'Lista'});
+  assert.equal((await call('/api/team',key,body)).status,200);
+  assert.equal(h.rpc.at(-1).params.p_input.author,'Ana');
+  h.mock.member={denied:true};
+  assert.equal((await call('/api/team/files/'+h.itemId,key)).status,403);
+  assert.equal((await call('/api/team',key)).status,403);
+  assert.equal(h.calls.length,0);
+});
+
 for(const check of checks)console.log(check.pass?'PASS':'FAIL',check.name,check.error||'');
 if(checks.some(c=>!c.pass))process.exitCode=1;
 
