@@ -59,148 +59,21 @@ window.crmTeam = (() => {
   let viewLoad;
   let composeKey = "";
 
-  // The extra key lives in this tab's memory and is scoped to team requests.
-  const access = document.createElement("dialog");
-  access.id = "teamAccess";
-  access.setAttribute("aria-labelledby", "teamAccessTitle");
-  document.body.append(access);
-  let memberKey = "";
-  let accessRequest = null;
-  const needsKey = () => remoteConfig?.teamRequiresKey === true && !memberKey;
-  const managesKeys = () => accessRole === "ads" && remoteConfig?.teamSalesConfigured === false;
+  // A display name signs notes in both groups. Access still comes from the
+  // CRM session. Never use a signature to grant privileges or identify a login.
+  const signatureKey = "bormex.crm.team.signature";
+  function signature(value) {
+    const name = value.trim();
+    return name && [...name].length <= 60 && !/[\x00-\x1f\x7f]/.test(name) ? name : "";
+  }
 
-  async function teamRequest(path, signal, form) {
-    const key = memberKey;
-    const options = { signal, headers: key ? { "x-team-key": key } : {} };
+  function rememberAuthor(value) {
+    author = signature(value);
     try {
-      if (form) return await apiForm(path, form, options);
-      if (path.startsWith("/api/team/files/")) return await apiBlob(path, options);
-      return await api(path, options);
-    } catch (error) {
-      if (error.status === 403 && key && memberKey === key) {
-        const active = started;
-        reset();
-        if (active) start();
-        toast("Acceso a Previas y Compras vencido. Vuelve a entrar con tu clave.");
-      }
-      throw error;
-    }
+      if (author) sessionStorage.setItem(signatureKey, author);
+      else sessionStorage.removeItem(signatureKey);
+    } catch { /* In-memory signature still works when tab storage is blocked. */ }
   }
-
-  function closeAccess() {
-    accessRequest?.abort();
-    accessRequest = null;
-    if (access.open) access.close();
-    access.replaceChildren();
-  }
-
-  function accessPanel(title, content) {
-    access.innerHTML = `<header><h2 id="teamAccessTitle">${title}</h2>
-      ${iconButton("data-team-access-close","x","Cerrar")}</header>
-      ${content}<p role="alert" hidden></p>`;
-    if (!access.open) access.showModal();
-  }
-
-  async function accessOperation(run) {
-    if (accessRequest) return;
-    const request = accessRequest = new AbortController();
-    const alert = access.querySelector('[role="alert"]');
-    alert.hidden = true;
-    access.setAttribute("aria-busy","true");
-    try {
-      await run(request.signal);
-    } catch (error) {
-      if (request !== accessRequest) return;
-      alert.textContent = error.status === 403 ? "Clave inválida o revocada. Pide otra al administrador." :
-        error.status ? error.message : "No se pudo confirmar la operación. Revisa la lista antes de reintentar.";
-      alert.hidden = false;
-    } finally {
-      if (accessRequest === request) accessRequest = null;
-      access.removeAttribute("aria-busy");
-    }
-  }
-
-  function enterTeam(target, resume) {
-    accessPanel(`Entrar a ${kinds[target]}`, `<p>Usa tu clave personal. La misma clave da acceso a Previas y Compras.</p>
-      <form><label>Clave personal<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
-      <button type="submit" data-team-enter>Entrar</button></form>`);
-    const input = access.querySelector("input");
-    input.focus();
-    access.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      accessOperation(async signal => {
-        const code = input.value.trim().toLowerCase();
-        const result = await api("/api/team/access", { signal, headers: { "x-team-key": code } });
-        if (signal.aborted || !started) return;
-        if (!result.name) throw new Error("Falta el nombre del integrante.");
-        memberKey = code;
-        author = result.name;
-        closeAccess();
-        resume();
-      });
-    };
-  }
-
-  function manageMembers() {
-    if (!managesKeys()) return;
-    accessPanel("Accesos a Previas y Compras", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
-      <form><label>Nombre del integrante<input name="name" placeholder="Nombre para sus notas" autocomplete="off" maxlength="60" required></label>
-      <button type="submit" data-team-add-member>Crear clave</button></form>
-      <section class="team-members" aria-label="Integrantes">Consultando accesos…</section>`);
-    const list = access.querySelector("section");
-    accessOperation(async signal => {
-      const { members } = await api("/api/team/members", { signal });
-      if (signal.aborted) return;
-      list.innerHTML = members.map(member => `<div><strong>${escapeHtml(member.name)}</strong>
-        <button type="button" data-team-revoke="${escapeHtml(member.id)}">Revocar</button></div>`).join("") || "Aún no hay claves activas.";
-    });
-    access.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      const name = event.currentTarget.elements.name.value.trim();
-      accessOperation(async signal => {
-        const result = await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "create", name }) });
-        if (signal.aborted) return;
-        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa al abrir Previas o Compras en el CRM con el perfil de Ventas.</p>
-          <label>Clave personal<input readonly autocomplete="off"></label>
-          <div class="team-access-buttons"><button data-team-copy>Copiar clave</button><button data-team-return>Listo</button></div>`);
-        const code = access.querySelector("input");
-        code.value = result.code;
-        code.select();
-      });
-    };
-  }
-
-  access.addEventListener("click", async event => {
-    event.stopPropagation();
-    const target = event.target.closest("button");
-    if (target?.hasAttribute("data-team-access-close")) return closeAccess();
-    if (!target || accessRequest || !managesKeys()) return;
-    if (target.hasAttribute("data-team-copy")) {
-      const input = access.querySelector("input");
-      input.select();
-      try {
-        await navigator.clipboard.writeText(input.value);
-        target.textContent = "Copiada";
-      } catch { target.textContent = "Copia el texto seleccionado"; }
-    }
-    if (target.hasAttribute("data-team-return")) return manageMembers();
-    if (target.dataset.teamRevoke) {
-      const name = target.parentElement.querySelector("strong").textContent;
-      accessPanel("Revocar acceso", `<p>La clave de <strong>${escapeHtml(name)}</strong> dejará de funcionar. Se conservará su historial.</p>
-        <div class="team-access-buttons"><button data-team-return>Cancelar</button><button data-team-confirm="${escapeHtml(target.dataset.teamRevoke)}">Revocar clave</button></div>`);
-    } else if (target.dataset.teamConfirm) {
-      const id = target.dataset.teamConfirm;
-      await accessOperation(async signal => {
-        await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "revoke", id }) });
-        if (!signal.aborted) {
-          closeAccess();
-          manageMembers();
-        }
-      });
-    }
-  });
-  access.addEventListener("cancel", event => { event.preventDefault(); closeAccess(); });
-  for (const type of ["keydown", "paste", "submit"]) access.addEventListener(type, event => event.stopPropagation());
 
   function timestamp(value, compact = false) {
     const d = new Date(value);
@@ -241,10 +114,9 @@ window.crmTeam = (() => {
       <div class="team-symbol"></div>
       <div class="team-heading"><h2 id="teamHeading"></h2><span>${icon("lock")}Uso interno</span></div>
       <div class="team-signature">
-        <input data-team-author ${memberKey ? "readonly" : ""} name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
-        ${memberKey ? "" : iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
+        <input data-team-author name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
+        ${iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
       </div>
-      ${managesKeys() ? `<button type="button" data-team-members title="Accesos a Previas y Compras" aria-label="Accesos a Previas y Compras">${icon("lock")}<span>Accesos</span></button>` : ""}
       ${iconButton("data-team-close autofocus", "x", "Cerrar solicitudes")}
     </header>
     <div class="team-notice" role="alert" hidden></div>
@@ -498,7 +370,6 @@ window.crmTeam = (() => {
   function create(chat, target = kind) {
     if (!started || !Object.hasOwn(kinds, target)) return;
     if (sending) return toast("Espera a que se guarde la solicitud.");
-    if (needsKey()) return enterTeam(target, () => create(chat, target));
     clearSelection();
     kind = target;
     closed = false;
@@ -520,9 +391,9 @@ window.crmTeam = (() => {
   // current page and thread while visible, without rebuilding the editor.
   async function refresh() {
     cancelRead();
-    if (!started || sending || document.hidden || needsKey()) return;
+    if (!started || sending || document.hidden) return;
     const request = reading = new AbortController();
-    const get = path => teamRequest(path, request.signal);
+    const get = path => api(path, { signal: request.signal });
     const visible = dialog.open;
     const query = new URLSearchParams({ kind, closed: visible && closed ? 1 : 0, offset: visible ? offset : 0, limit: visible ? pageSize : 1 });
     try {
@@ -574,11 +445,12 @@ window.crmTeam = (() => {
   async function submit(status = transition) {
     if (!started || sending || !dialog.open) return;
     const input = $("[data-team-author]");
-    author = input.value.trim();
+    rememberAuthor(input.value);
     if (!author) {
       notice("Escribe tu nombre para que el equipo reconozca tus notas.");
       return input.focus();
     }
+    input.value = author;
     const action = creating ? "create" : status ? "status" : "comment";
     const key = draftKey(status);
     const draft = draftFor(key);
@@ -615,7 +487,7 @@ window.crmTeam = (() => {
     setBusy();
     notice();
     try {
-      const next = await teamRequest("/api/team", request.signal, form);
+      const next = await apiForm("/api/team", form, { signal: request.signal });
       if (sending !== request) return;
       drafts.delete(key);
       if (!next?.item?.id) throw new Error("Actualiza para consultar la solicitud.");
@@ -685,7 +557,7 @@ window.crmTeam = (() => {
     viewer.showModal();
     const content = viewer.querySelector(".team-view-content");
     try {
-      const blob = entryId ? await teamRequest(`/api/team/files/${encodeURIComponent(entryId)}`, request.signal) : file;
+      const blob = entryId ? await apiBlob(`/api/team/files/${encodeURIComponent(entryId)}`, { signal: request.signal }) : file;
       if (request !== viewLoad) return;
       // Never embed arbitrary server content as a same-origin HTML document.
       viewUrl = URL.createObjectURL(blob.slice(0, blob.size, file.type));
@@ -724,7 +596,6 @@ window.crmTeam = (() => {
   function open(target = kind) {
     if (!started || !Object.hasOwn(kinds, target)) return;
     if (sending) return toast("Espera a que se guarde la solicitud.");
-    if (needsKey()) return enterTeam(target, () => open(target));
     // Keep all keyed drafts but never show the other group's thread or page.
     clearSelection();
     kind = target;
@@ -748,18 +619,19 @@ window.crmTeam = (() => {
   function start() {
     if (started) return;
     started = true;
+    if (!author) {
+      try { author = signature(sessionStorage.getItem(signatureKey) || ""); } catch {}
+    }
     refresh();
   }
 
   function leave() {
-    closeAccess();
     started = false;
     cancelRead();
     close();
   }
 
   function reset() {
-    memberKey = "";
     leave();
     sending?.abort();
     sending = null;
@@ -767,7 +639,7 @@ window.crmTeam = (() => {
     lastList = "";
     clearSelection();
     showCount(null);
-    author = "";
+    rememberAuthor("");
     page = null;
     kind = "preview";
     closed = false;
@@ -780,7 +652,6 @@ window.crmTeam = (() => {
     if (event.target === dialog || target?.hasAttribute("data-team-close")) return close();
     if (!target || sending) return;
     const d = target.dataset;
-    if (d.teamMembers !== undefined) return manageMembers();
     if (d.teamDismiss !== undefined) return notice();
     if (d.teamRetry !== undefined) return refresh();
     if (d.teamChangeAuthor !== undefined) {
@@ -830,12 +701,21 @@ window.crmTeam = (() => {
 
   dialog.addEventListener("input", event => {
     const { name, value } = event.target;
-    if (name === "author") author = value;
+    if (name === "author") rememberAuthor(value);
     if (composeKey && (name === "body" || name === "title")) draftFor(composeKey)[name] = value;
     sizeNote();
   });
 
   dialog.addEventListener("change", event => {
+    if (event.target.name === "author") {
+      rememberAuthor(event.target.value);
+      event.target.value = author;
+      // Recolor the current thread without rebuilding the editor or losing drafts.
+      dialog.querySelectorAll(".team-entry").forEach(entry => {
+        entry.classList.toggle("team-mine", entry.querySelector("header strong").textContent === author);
+      });
+      return;
+    }
     if (event.target.name !== "file") return;
     pick([...event.target.files]);
     event.target.value = "";
@@ -849,6 +729,15 @@ window.crmTeam = (() => {
 
   dialog.addEventListener("keydown", event => {
     event.stopPropagation();
+    if (event.key === "Enter" && !event.isComposing && event.target.name === "author") {
+      event.preventDefault();
+      if (!event.repeat && signature(event.target.value)) {
+        const field = $('[name="title"]') || $('[name="body"]');
+        if (field) field.focus();
+        else event.target.blur();
+      }
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.closest("[data-team-note] textarea")) {
       event.preventDefault();
       if (!event.repeat) submit();

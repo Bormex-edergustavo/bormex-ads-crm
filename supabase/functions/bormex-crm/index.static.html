@@ -3051,6 +3051,43 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 #waTemplateReview [data-wa-confirm] { width:100%; height:42px; background:#00735e; color:white; font-size:14px; }
 #waTemplateReview [data-wa-confirm]:disabled { opacity:.48; cursor:default; }
 
+#crmView [data-msgr-window] {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 16px;
+  margin-bottom: 7px;
+  padding: 8px 12px;
+  max-height: 30dvh;
+  overflow: auto;
+  color: #273e59;
+  background: #eef5ff;
+  border: 1px solid #c5daf5;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+#crmView [data-msgr-window] strong { margin-right: 8px; color: #1757a6; }
+#crmView [data-msgr-window] label {
+  order: 2; display: flex; align-items: center; gap: 9px; width: 100%;
+  min-height: 32px; font: inherit; color: #153958; cursor: pointer;
+}
+#crmView [data-msgr-agent] {
+  flex: 0 0 19px; width: 19px; min-height: 19px; height: 19px;
+  margin: 0; padding: 0; accent-color: #1757a6; cursor: pointer;
+}
+#crmView [data-msgr-window] nav { display: flex; align-items: center; gap: 14px; margin-left: auto; }
+#crmView [data-msgr-window] :is(a,button) {
+  padding: 4px 0; min-height: 26px; color: #1858a7; background: none;
+  border: 0; box-shadow: none; font-size: 12px; font-weight: 600; line-height: 1.4;
+}
+#crmView [data-msgr-window] [hidden], #crmView [data-msgr-window][hidden] { display: none !important; }
+@media (max-width: 740px) {
+  #crmView [data-msgr-window] { padding: 6px 9px; font-size: 12px; gap: 3px; }
+  #crmView [data-msgr-window] nav { order: 3; margin: 0; }
+}
+
 </style>
     <style>
 /* Keep the composer anchored as the stage bar appears and on narrow screens. */
@@ -3627,6 +3664,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   border-radius: 24px; padding: 7px 34px 7px 14px; min-height: 36px;
   font-size: 13px; background: var(--team-bg); border-color: transparent;
 }
+#teamDialog .team-signature input:placeholder-shown { background: #f8f9ff; border-color: #c5caf7; }
+#teamDialog .team-signature input::placeholder { color: #4c5483; }
 #teamDialog .team-signature input:focus { background: #fff; border-color: var(--team-accent); }
 #teamDialog .team-signature button { position: absolute; right: 0; top: 0; }
 #teamDialog .team-signature svg { width: 15px; }
@@ -3818,41 +3857,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 }
 @keyframes team-enter { from { opacity: .4; transform: translateY(9px) scale(.986); } }
 
-#teamAccess {
-  width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
-  border: 0; border-radius: 20px; background: #fff; padding: 20px; color: #1e2840;
-  box-shadow: 0 24px 65px #0a15383d; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-#teamAccess::backdrop { background: #17243f77; }
-#teamAccess header, #teamAccess .team-access-buttons, #teamAccess .team-members div {
-  display: flex; gap: 8px; align-items: center; justify-content: space-between;
-}
-#teamAccess h2 { font-size: 19px; margin: 0; }
-#teamAccess p { margin: 10px 0 16px; color: #515f78; overflow-wrap: anywhere; }
-#teamAccess [role=alert] { color: #913835; }
-#teamAccess label { display: block; font-size: 13px; font-weight: 600; }
-#teamAccess input {
-  display: block; width: 100%; font-size: 16px; cursor: text;
-  margin: 5px 0 12px; padding: 10px; background: #fff; color: #1e2840; border: 1px solid #cdd5e1; border-radius: 10px;
-}
-#teamAccess input[readonly] { background: #f4f5ff; font: 13px monospace; }
-#teamAccess button, #teamDialog [data-team-members] {
-  border-radius: 10px; background: #eef0ff; color: #434baa; padding: 8px 12px; min-height: 36px;
-  font-size: 13px; box-shadow: none; border: 0; font-weight: 600;
-}
-#teamAccess button:hover, #teamDialog [data-team-members]:hover { background: #dee3ff; }
-#teamAccess button[type=submit] { background: #484fbd; color: #fff; width: 100%; }
-#teamAccess button:is([data-team-revoke],[data-team-confirm]) { background: #ffedec; color: #96312f; }
-#teamAccess[aria-busy=true] button:not(.team-icon) { opacity: .6; cursor: progress; }
-#teamAccess .team-icon { width: 34px; display: grid; place-items: center; padding: 0; }
-#teamAccess svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
-#teamAccess .team-members { margin-top: 16px; color: #596780; }
-#teamAccess .team-members div { border-top: 1px solid #e4e8f0; padding-block: 8px; overflow-wrap: anywhere; }
-#teamDialog .team-signature input[readonly] { padding-right: 10px; }
 #teamViewer a[data-team-open-pdf] { white-space: nowrap; background: #eef0ff; color: #434baa; }
 @media (max-width: 570px) {
-  #teamDialog [data-team-members] { width: 35px; flex: none; padding: 0; }
-  #teamDialog [data-team-members] span { display: none; }
   #teamDialog .team-signature input { min-width: 0; width: 100%; }
   #teamViewer header { padding: 9px; gap: 5px; }
   #teamViewer a[data-team-open-pdf] { padding-inline: 8px; }
@@ -4115,6 +4121,14 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                     <button type="button" data-pick="mediaFile" title="Añadir archivos" aria-label="Añadir archivos"><i data-lucide="plus"></i></button>
                   </div>
                 </section>
+                <aside data-msgr-window hidden aria-label="Respuesta de Messenger">
+                  <div><strong>Messenger</strong><span data-msgr-hint role="status"></span></div>
+                  <label hidden><input type="checkbox" data-msgr-agent autocomplete="off">Respondo personalmente a una consulta pendiente, sin promociones.</label>
+                  <nav aria-label="Opciones de Messenger">
+                    <a data-msgr-inbox target="_blank" rel="noopener noreferrer">Abrir bandeja de Meta</a>
+                    <button data-msgr-refresh type="button">Actualizar</button>
+                  </nav>
+                </aside>
                 <aside data-wa-window hidden role="status">
                   <div><strong>WhatsApp · Plazo de 24 horas cerrado</strong><span data-wa-hint></span></div>
                   <button type="button" data-wa-template hidden>Usar plantilla</button>
@@ -5370,6 +5384,12 @@ function createChatComposer({
       addFiles(active, [file]);
     },
   });
+  const messenger = createMessengerWindow({api, refreshButtons:updateButtons, getActiveConversation,
+    clearRejection(draft) {
+      if (draft.messengerError) setFeedback(draft);
+      draft.messengerError = false;
+    },
+  });
   bindReplyKeyboard(input, submit, canEdit);
 
   function renderQuote() {
@@ -5485,8 +5505,10 @@ function createChatComposer({
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
     replyWindow.updateShare(disabled ? null : selected(draft));
-    submit.disabled = disabled || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
-    const title = draft?.sending ? "Enviando…" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
+    messenger.lock(disabled);
+    submit.disabled = disabled || messenger.blocked || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
+    const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
+      messenger.confirmed ? "Enviar respuesta de agente" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -5737,6 +5759,7 @@ function createChatComposer({
     if (active && active.conversation.id === conversation?.id) {
       active.conversation = conversation;
       replyWindow.select(conversation);
+      messenger.select(active);
       updateButtons();
       return;
     }
@@ -5751,6 +5774,7 @@ function createChatComposer({
       drafts.set(conversation.id, active);
     }
     replyWindow.select(conversation);
+    messenger.select(active);
     refresh();
   }
 
@@ -5758,6 +5782,7 @@ function createChatComposer({
     viewVersion++;
     closeReview();
     replyWindow.select(null);
+    messenger.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
       capture.keep = true;
@@ -6365,16 +6390,22 @@ function createChatComposer({
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
-    if (!mediaTemplate && replyWindow.pending) {
+    const pendingCheck = replyWindow.pending || messenger.pending;
+    if (!mediaTemplate && pendingCheck) {
       if (draft.checking) return;
       const value = input.value, items = draft.items.slice(), reply = draft.reply;
       draft.checking = true;
-      try { await replyWindow.pending; } finally { draft.checking = false; }
+      const confirmed = messenger.confirmed;
+      try { await pendingCheck; } finally { draft.checking = false; }
+      if (messenger.pending || confirmed !== messenger.confirmed) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
     if (replyWindow.closed !== Boolean(mediaTemplate)) return;
+    // This opt-in belongs only to this chat and the manually submitted batch.
+    const agent = draft.conversation.channel === "messenger" && messenger.consume(draft);
+    draft.messengerError = false;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
@@ -6388,6 +6419,7 @@ function createChatComposer({
           }, 4000);
           try {
             if (mediaTemplate) payload.mediaTemplate = mediaTemplate;
+            if (agent) payload.messengerAgent = true;
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
             clearTimeout(timer);
@@ -6423,8 +6455,13 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
-      const pending = draft.items.length && !expired && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
-      const reason = error.message || "No se pudo completar el envío";
+      const messengerClosed = draft.conversation.channel === "messenger" && [2018278,2534022].includes(Number(error.code));
+      if (messengerClosed) messenger.reject(draft);
+      if (agent && error.status === 409) messenger.recheck(draft);
+      const pending = draft.items.length && !expired && !messengerClosed && !agent && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const reason = messengerClosed && !agent && messenger.offersAgent(draft)
+        ? "Venció el envío normal. Si respondes a una consulta pendiente, marca la casilla y pulsa Enviar."
+        : error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
       const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
       const uncertain = `No se pudo confirmar el envío de «${subject}». Revisa el chat antes de continuar. El mensaje no se reenviará.`;
@@ -6443,7 +6480,10 @@ function createChatComposer({
   }
 
   return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
-    observeWindow: replyWindow.observe, recoveryActions: replyWindow.actions };
+    observeWindow(messages) {
+      replyWindow.observe(messages);
+      messenger.observe(messages);
+    }, recoveryActions: replyWindow.actions };
 }
 
 // Only a customer message renews the service window. The server checks the
@@ -6645,6 +6685,135 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     observe,
     get pending() { return session?.pending; },
     get closed() { return !!session?.closed; },
+  };
+}
+
+
+// Meta determines whether a standard response is accepted. Some ad threads
+// stay open longer than 24 hours. A tagged reply always needs an agent's
+// explicit choice and a fresh server-side check for each outgoing message.
+function createMessengerWindow({api, refreshButtons, getActiveConversation, clearRejection}) {
+  const panel = document.querySelector("[data-msgr-window]");
+  const hint = panel.querySelector("[data-msgr-hint]");
+  const agent = panel.querySelector("[data-msgr-agent]");
+  const label = agent.closest("label");
+  const inbox = panel.querySelector("[data-msgr-inbox]");
+  const check = panel.querySelector("[data-msgr-refresh]");
+  let state = null;
+  const current = s => s && s === state && s.id === getActiveConversation()?.id;
+  const confirmed = () => Boolean(current(state) && state.eligible && agent.checked);
+
+  function render(s) {
+    if (!current(s)) return;
+    panel.hidden = !(s.eligible || s.expired || s.draft.messengerClosed || s.error);
+    label.hidden = !s.eligible;
+    if (!s.eligible) agent.checked = false;
+    inbox.hidden = !s.pageId;
+    if (s.pageId) inbox.href = "https://business.facebook.com/latest/inbox/messenger?asset_id=" + encodeURIComponent(s.pageId);
+    hint.textContent = s.error || (s.expired ? "Pasaron 7 días. Espera un mensaje nuevo del cliente."
+      : s.eligible ? "Respuesta de agente hasta el " + new Date(s.until).toLocaleString("es-MX",
+          {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) + "."
+      : "Meta cerró el plazo. Espera un mensaje del cliente o actualiza el chat.");
+    refreshButtons();
+  }
+
+  function verify(s) {
+    if (!current(s)) return;
+    s.pending = readWindow(s);
+  }
+
+  async function readWindow(s) {
+    clearTimeout(s.timer);
+    s.request?.abort();
+    const request = s.request = new AbortController();
+    check.disabled = true;
+    const timeout = setTimeout(() => request.abort(), 7500);
+    try {
+      const info = await api("/api/conversations/" + encodeURIComponent(s.id) + "/window?channel=messenger", {signal:request.signal});
+      if (!current(s) || request !== s.request) return;
+      const at = Date.parse(info.lastInboundAt), now = Date.parse(info.serverTime);
+      s.pageId = info.pageId;
+      s.until = Date.parse(info.agentUntil);
+      s.error = "";
+      s.expired = s.draft.messengerExpired = s.until <= now;
+      s.eligible = info.agentEligible === true && s.until > now;
+      if (at && at > (s.draft.closedAtInbound || 0) && now - at < 86400000) {
+        s.draft.messengerClosed = false;
+        clearRejection(s.draft);
+      }
+      if (at) s.lastInbound = at;
+      const next = s.eligible ? s.until : at + 86400000;
+      if (next > now) s.timer = setTimeout(() => verify(s), Math.min(next - now + 1000, 604801000));
+    } catch {
+      if (!current(s) || request !== s.request) return;
+      s.eligible = false;
+      s.error = "No se pudo comprobar el plazo. Pulsa Actualizar para volver a consultarlo.";
+    } finally {
+      clearTimeout(timeout);
+      if (current(s) && request === s.request) {
+        s.pending = null;
+        check.disabled = false;
+        render(s);
+      }
+    }
+  }
+
+  function select(draft) {
+    const chat = draft?.conversation;
+    if (draft && state?.draft === draft && state.id === chat.id) return;
+    clearTimeout(state?.timer);
+    state?.request?.abort();
+    state = null;
+    panel.hidden = true;
+    label.hidden = true;
+    agent.checked = false;
+    inbox.removeAttribute("href");
+    if (chat?.channel !== "messenger") return;
+    state = { draft, id:chat.id, pageId:chat.businessAccountId, latest:null, expired:draft.messengerExpired };
+    verify(state);
+  }
+
+  function observe(messages) {
+    const s = state;
+    if (!current(s)) return;
+    const m = messages.findLast(m => m.conversationId === s.id && m.direction === "inbound" && !m.reaction);
+    if (!m || m.id === s.latest) return;
+    const previous = s.latest;
+    s.latest = m.id;
+    if (Date.parse(m.at) > (s.lastInbound || 0) && (previous || s.lastInbound)) {
+      agent.checked = false;
+      s.eligible = false;
+      label.hidden = true;
+      verify(s);
+    }
+  }
+
+  agent.addEventListener("change", () => {
+    if (confirmed()) clearRejection(state.draft);
+    refreshButtons();
+  });
+  check.addEventListener("click", () => { agent.checked = false; refreshButtons(); verify(state); });
+  return {
+    select, observe,
+    lock(disabled) { agent.disabled = disabled; },
+    get blocked() { return Boolean(state && (state.expired || state.draft.messengerClosed) && !confirmed()); },
+    offersAgent(draft) { return state?.draft === draft && state.eligible; },
+    get pending() { return state?.pending; },
+    get confirmed() { return confirmed(); },
+    consume(draft) {
+      const selected = state?.draft === draft && confirmed();
+      agent.checked = false;
+      return selected;
+    },
+    reject(draft) {
+      draft.messengerClosed = true;
+      draft.messengerError = true;
+      if (state?.draft !== draft) return;
+      draft.closedAtInbound = state.lastInbound;
+      render(state);
+      if (!state.eligible) verify(state);
+    },
+    recheck(draft) { if (state?.draft === draft) verify(state); },
   };
 }
 
@@ -8396,148 +8565,21 @@ window.crmTeam = (() => {
   let viewLoad;
   let composeKey = "";
 
-  // The extra key lives in this tab's memory and is scoped to team requests.
-  const access = document.createElement("dialog");
-  access.id = "teamAccess";
-  access.setAttribute("aria-labelledby", "teamAccessTitle");
-  document.body.append(access);
-  let memberKey = "";
-  let accessRequest = null;
-  const needsKey = () => remoteConfig?.teamRequiresKey === true && !memberKey;
-  const managesKeys = () => accessRole === "ads" && remoteConfig?.teamSalesConfigured === false;
+  // A display name signs notes in both groups. Access still comes from the
+  // CRM session. Never use a signature to grant privileges or identify a login.
+  const signatureKey = "bormex.crm.team.signature";
+  function signature(value) {
+    const name = value.trim();
+    return name && [...name].length <= 60 && !/[\x00-\x1f\x7f]/.test(name) ? name : "";
+  }
 
-  async function teamRequest(path, signal, form) {
-    const key = memberKey;
-    const options = { signal, headers: key ? { "x-team-key": key } : {} };
+  function rememberAuthor(value) {
+    author = signature(value);
     try {
-      if (form) return await apiForm(path, form, options);
-      if (path.startsWith("/api/team/files/")) return await apiBlob(path, options);
-      return await api(path, options);
-    } catch (error) {
-      if (error.status === 403 && key && memberKey === key) {
-        const active = started;
-        reset();
-        if (active) start();
-        toast("Acceso a Previas y Compras vencido. Vuelve a entrar con tu clave.");
-      }
-      throw error;
-    }
+      if (author) sessionStorage.setItem(signatureKey, author);
+      else sessionStorage.removeItem(signatureKey);
+    } catch { /* In-memory signature still works when tab storage is blocked. */ }
   }
-
-  function closeAccess() {
-    accessRequest?.abort();
-    accessRequest = null;
-    if (access.open) access.close();
-    access.replaceChildren();
-  }
-
-  function accessPanel(title, content) {
-    access.innerHTML = `<header><h2 id="teamAccessTitle">${title}</h2>
-      ${iconButton("data-team-access-close","x","Cerrar")}</header>
-      ${content}<p role="alert" hidden></p>`;
-    if (!access.open) access.showModal();
-  }
-
-  async function accessOperation(run) {
-    if (accessRequest) return;
-    const request = accessRequest = new AbortController();
-    const alert = access.querySelector('[role="alert"]');
-    alert.hidden = true;
-    access.setAttribute("aria-busy","true");
-    try {
-      await run(request.signal);
-    } catch (error) {
-      if (request !== accessRequest) return;
-      alert.textContent = error.status === 403 ? "Clave inválida o revocada. Pide otra al administrador." :
-        error.status ? error.message : "No se pudo confirmar la operación. Revisa la lista antes de reintentar.";
-      alert.hidden = false;
-    } finally {
-      if (accessRequest === request) accessRequest = null;
-      access.removeAttribute("aria-busy");
-    }
-  }
-
-  function enterTeam(target, resume) {
-    accessPanel(`Entrar a ${kinds[target]}`, `<p>Usa tu clave personal. La misma clave da acceso a Previas y Compras.</p>
-      <form><label>Clave personal<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
-      <button type="submit" data-team-enter>Entrar</button></form>`);
-    const input = access.querySelector("input");
-    input.focus();
-    access.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      accessOperation(async signal => {
-        const code = input.value.trim().toLowerCase();
-        const result = await api("/api/team/access", { signal, headers: { "x-team-key": code } });
-        if (signal.aborted || !started) return;
-        if (!result.name) throw new Error("Falta el nombre del integrante.");
-        memberKey = code;
-        author = result.name;
-        closeAccess();
-        resume();
-      });
-    };
-  }
-
-  function manageMembers() {
-    if (!managesKeys()) return;
-    accessPanel("Accesos a Previas y Compras", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
-      <form><label>Nombre del integrante<input name="name" placeholder="Nombre para sus notas" autocomplete="off" maxlength="60" required></label>
-      <button type="submit" data-team-add-member>Crear clave</button></form>
-      <section class="team-members" aria-label="Integrantes">Consultando accesos…</section>`);
-    const list = access.querySelector("section");
-    accessOperation(async signal => {
-      const { members } = await api("/api/team/members", { signal });
-      if (signal.aborted) return;
-      list.innerHTML = members.map(member => `<div><strong>${escapeHtml(member.name)}</strong>
-        <button type="button" data-team-revoke="${escapeHtml(member.id)}">Revocar</button></div>`).join("") || "Aún no hay claves activas.";
-    });
-    access.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      const name = event.currentTarget.elements.name.value.trim();
-      accessOperation(async signal => {
-        const result = await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "create", name }) });
-        if (signal.aborted) return;
-        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa al abrir Previas o Compras en el CRM con el perfil de Ventas.</p>
-          <label>Clave personal<input readonly autocomplete="off"></label>
-          <div class="team-access-buttons"><button data-team-copy>Copiar clave</button><button data-team-return>Listo</button></div>`);
-        const code = access.querySelector("input");
-        code.value = result.code;
-        code.select();
-      });
-    };
-  }
-
-  access.addEventListener("click", async event => {
-    event.stopPropagation();
-    const target = event.target.closest("button");
-    if (target?.hasAttribute("data-team-access-close")) return closeAccess();
-    if (!target || accessRequest || !managesKeys()) return;
-    if (target.hasAttribute("data-team-copy")) {
-      const input = access.querySelector("input");
-      input.select();
-      try {
-        await navigator.clipboard.writeText(input.value);
-        target.textContent = "Copiada";
-      } catch { target.textContent = "Copia el texto seleccionado"; }
-    }
-    if (target.hasAttribute("data-team-return")) return manageMembers();
-    if (target.dataset.teamRevoke) {
-      const name = target.parentElement.querySelector("strong").textContent;
-      accessPanel("Revocar acceso", `<p>La clave de <strong>${escapeHtml(name)}</strong> dejará de funcionar. Se conservará su historial.</p>
-        <div class="team-access-buttons"><button data-team-return>Cancelar</button><button data-team-confirm="${escapeHtml(target.dataset.teamRevoke)}">Revocar clave</button></div>`);
-    } else if (target.dataset.teamConfirm) {
-      const id = target.dataset.teamConfirm;
-      await accessOperation(async signal => {
-        await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "revoke", id }) });
-        if (!signal.aborted) {
-          closeAccess();
-          manageMembers();
-        }
-      });
-    }
-  });
-  access.addEventListener("cancel", event => { event.preventDefault(); closeAccess(); });
-  for (const type of ["keydown", "paste", "submit"]) access.addEventListener(type, event => event.stopPropagation());
 
   function timestamp(value, compact = false) {
     const d = new Date(value);
@@ -8578,10 +8620,9 @@ window.crmTeam = (() => {
       <div class="team-symbol"></div>
       <div class="team-heading"><h2 id="teamHeading"></h2><span>${icon("lock")}Uso interno</span></div>
       <div class="team-signature">
-        <input data-team-author ${memberKey ? "readonly" : ""} name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
-        ${memberKey ? "" : iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
+        <input data-team-author name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
+        ${iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
       </div>
-      ${managesKeys() ? `<button type="button" data-team-members title="Accesos a Previas y Compras" aria-label="Accesos a Previas y Compras">${icon("lock")}<span>Accesos</span></button>` : ""}
       ${iconButton("data-team-close autofocus", "x", "Cerrar solicitudes")}
     </header>
     <div class="team-notice" role="alert" hidden></div>
@@ -8835,7 +8876,6 @@ window.crmTeam = (() => {
   function create(chat, target = kind) {
     if (!started || !Object.hasOwn(kinds, target)) return;
     if (sending) return toast("Espera a que se guarde la solicitud.");
-    if (needsKey()) return enterTeam(target, () => create(chat, target));
     clearSelection();
     kind = target;
     closed = false;
@@ -8857,9 +8897,9 @@ window.crmTeam = (() => {
   // current page and thread while visible, without rebuilding the editor.
   async function refresh() {
     cancelRead();
-    if (!started || sending || document.hidden || needsKey()) return;
+    if (!started || sending || document.hidden) return;
     const request = reading = new AbortController();
-    const get = path => teamRequest(path, request.signal);
+    const get = path => api(path, { signal: request.signal });
     const visible = dialog.open;
     const query = new URLSearchParams({ kind, closed: visible && closed ? 1 : 0, offset: visible ? offset : 0, limit: visible ? pageSize : 1 });
     try {
@@ -8911,11 +8951,12 @@ window.crmTeam = (() => {
   async function submit(status = transition) {
     if (!started || sending || !dialog.open) return;
     const input = $("[data-team-author]");
-    author = input.value.trim();
+    rememberAuthor(input.value);
     if (!author) {
       notice("Escribe tu nombre para que el equipo reconozca tus notas.");
       return input.focus();
     }
+    input.value = author;
     const action = creating ? "create" : status ? "status" : "comment";
     const key = draftKey(status);
     const draft = draftFor(key);
@@ -8952,7 +8993,7 @@ window.crmTeam = (() => {
     setBusy();
     notice();
     try {
-      const next = await teamRequest("/api/team", request.signal, form);
+      const next = await apiForm("/api/team", form, { signal: request.signal });
       if (sending !== request) return;
       drafts.delete(key);
       if (!next?.item?.id) throw new Error("Actualiza para consultar la solicitud.");
@@ -9022,7 +9063,7 @@ window.crmTeam = (() => {
     viewer.showModal();
     const content = viewer.querySelector(".team-view-content");
     try {
-      const blob = entryId ? await teamRequest(`/api/team/files/${encodeURIComponent(entryId)}`, request.signal) : file;
+      const blob = entryId ? await apiBlob(`/api/team/files/${encodeURIComponent(entryId)}`, { signal: request.signal }) : file;
       if (request !== viewLoad) return;
       // Never embed arbitrary server content as a same-origin HTML document.
       viewUrl = URL.createObjectURL(blob.slice(0, blob.size, file.type));
@@ -9061,7 +9102,6 @@ window.crmTeam = (() => {
   function open(target = kind) {
     if (!started || !Object.hasOwn(kinds, target)) return;
     if (sending) return toast("Espera a que se guarde la solicitud.");
-    if (needsKey()) return enterTeam(target, () => open(target));
     // Keep all keyed drafts but never show the other group's thread or page.
     clearSelection();
     kind = target;
@@ -9085,18 +9125,19 @@ window.crmTeam = (() => {
   function start() {
     if (started) return;
     started = true;
+    if (!author) {
+      try { author = signature(sessionStorage.getItem(signatureKey) || ""); } catch {}
+    }
     refresh();
   }
 
   function leave() {
-    closeAccess();
     started = false;
     cancelRead();
     close();
   }
 
   function reset() {
-    memberKey = "";
     leave();
     sending?.abort();
     sending = null;
@@ -9104,7 +9145,7 @@ window.crmTeam = (() => {
     lastList = "";
     clearSelection();
     showCount(null);
-    author = "";
+    rememberAuthor("");
     page = null;
     kind = "preview";
     closed = false;
@@ -9117,7 +9158,6 @@ window.crmTeam = (() => {
     if (event.target === dialog || target?.hasAttribute("data-team-close")) return close();
     if (!target || sending) return;
     const d = target.dataset;
-    if (d.teamMembers !== undefined) return manageMembers();
     if (d.teamDismiss !== undefined) return notice();
     if (d.teamRetry !== undefined) return refresh();
     if (d.teamChangeAuthor !== undefined) {
@@ -9167,12 +9207,21 @@ window.crmTeam = (() => {
 
   dialog.addEventListener("input", event => {
     const { name, value } = event.target;
-    if (name === "author") author = value;
+    if (name === "author") rememberAuthor(value);
     if (composeKey && (name === "body" || name === "title")) draftFor(composeKey)[name] = value;
     sizeNote();
   });
 
   dialog.addEventListener("change", event => {
+    if (event.target.name === "author") {
+      rememberAuthor(event.target.value);
+      event.target.value = author;
+      // Recolor the current thread without rebuilding the editor or losing drafts.
+      dialog.querySelectorAll(".team-entry").forEach(entry => {
+        entry.classList.toggle("team-mine", entry.querySelector("header strong").textContent === author);
+      });
+      return;
+    }
     if (event.target.name !== "file") return;
     pick([...event.target.files]);
     event.target.value = "";
@@ -9186,6 +9235,15 @@ window.crmTeam = (() => {
 
   dialog.addEventListener("keydown", event => {
     event.stopPropagation();
+    if (event.key === "Enter" && !event.isComposing && event.target.name === "author") {
+      event.preventDefault();
+      if (!event.repeat && signature(event.target.value)) {
+        const field = $('[name="title"]') || $('[name="body"]');
+        if (field) field.focus();
+        else event.target.blur();
+      }
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target.closest("[data-team-note] textarea")) {
       event.preventDefault();
       if (!event.repeat) submit();
@@ -11862,7 +11920,7 @@ function redrawAfterDrag() {
 }
 
 function startTeam() {
-  const enabled = (remoteConfig?.teamEnabled !== false || remoteConfig?.teamRequiresKey) && accessRole !== "guest";
+  const enabled = remoteConfig?.teamEnabled !== false && accessRole !== "guest";
   document.body.classList.toggle("team-disabled", !enabled);
   if (enabled) window.crmTeam?.start();
   else window.crmTeam?.reset();
@@ -11883,7 +11941,7 @@ function openTeamConversation(conversation) {
 
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-team-open], [data-team-create]");
-  if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
+  if (!button || accessRole === "guest" || getActiveView() !== "crm" || remoteConfig?.teamEnabled === false) return;
   if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir las solicitudes.");
   window.crmStages?.closePreview();
   if (button.dataset.teamOpen) return window.crmTeam.open(button.dataset.teamOpen);

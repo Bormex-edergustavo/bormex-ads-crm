@@ -498,7 +498,7 @@ Deno.serve(async (req) => {
     if (renew) return json({ ticket: await mediaTicket(scope) });
 
     if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
-      return await teamRoute(req, url, pathname, accessRole);
+      return await teamRoute(req, url, pathname);
     }
 
     if ((pathname === "/" || pathname === "/index.html") && req.method === "GET") {
@@ -639,7 +639,14 @@ Deno.serve(async (req) => {
 
     const windowMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/window$/);
     if (windowMatch && req.method === "GET") {
-      return await readWhatsAppWindow(decodeURIComponent(windowMatch[1]));
+      const chatId = decodeURIComponent(windowMatch[1]);
+      if (url.searchParams.get("channel") === "messenger") {
+        const target = await messengerChat(chatId);
+        const response = json(await messengerWindow(chatId, target.to, target.pageId));
+        response.headers.set("cache-control", "private, no-store");
+        return response;
+      }
+      return await readWhatsAppWindow(chatId);
     }
 
     const conversationMessagesMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
@@ -1024,10 +1031,8 @@ function configPayload(role = "") {
     metaWebhookPath: "/webhooks/meta",
     graphVersion: graphVersion(),
     panelAuthConfigured: Boolean(Deno.env.get("PANEL_PASSWORD")),
-    teamEnabled: Boolean(Deno.env.get("PANEL_PASSWORD") &&
-      (role === "ads" || (role === "sales" && Deno.env.get("SALES_PANEL_PASSWORD")))),
-    teamRequiresKey: Boolean(Deno.env.get("PANEL_PASSWORD") && role === "sales" && !Deno.env.get("SALES_PANEL_PASSWORD")),
-    teamSalesConfigured: role === "ads" ? Boolean(Deno.env.get("SALES_PANEL_PASSWORD")) : undefined,
+    teamEnabled: Boolean(Deno.env.get("PANEL_PASSWORD") && ["ads","sales"].includes(role)),
+    teamRequiresKey: false,
     adsSyncIntervalMinutes: Number(Deno.env.get("ADS_SYNC_INTERVAL_MINUTES") || 15),
     role,
   };
@@ -1079,7 +1084,6 @@ function getAccessRole(req: Request, pathname = "") {
 }
 
 function isPathAllowed(pathname: string, method: string, role: string) {
-  if (pathname === "/api/team/members") return role === "ads" && ["GET","POST"].includes(method);
   if (pathname === "/api/team" || pathname.startsWith("/api/team/")) {
     return ["ads","sales"].includes(role) &&
       (method === "GET" || (method === "POST" && pathname === "/api/team"));
@@ -1368,18 +1372,12 @@ function teamJson(data: unknown, status = 200) {
   return response;
 }
 
-async function teamRpc(name: "list" | "detail" | "file" | "write" | "cleanup" | "member", params: Record<string, unknown>) {
+async function teamRpc(name: "list" | "detail" | "file" | "write" | "cleanup", params: Record<string, unknown>) {
   const response = await supabaseFetch("/rest/v1/rpc/bormex_team_" + name, {
     method: "POST", body: JSON.stringify(params),
   });
   if (!response.ok) throw new HttpError(503, "No se pudo confirmar la operación del equipo. Vuelve a intentarlo.");
   const data = await response.json();
-  if (name === "member") {
-    if (data?.denied || (!data && params.p_action === "access")) throw teamKeyRequired();
-    if (data?.missing) throw new HttpError(404, "No se encontró al integrante.");
-    if (data?.invalid) throw new HttpError(400, "Revisa el nombre del integrante.");
-    if (data?.limited) throw new HttpError(429, "Ya hay 100 claves activas. Revoca una antes de crear otra.");
-  }
   if (!data || data.missing) throw new HttpError(404, "No se encontró el hilo, contacto o archivo.");
   if (data.conflict) throw new HttpError(409, "La solicitud o el estado del hilo cambió. Actualiza y revisa antes de continuar.");
   if (data.invalid) throw new HttpError(400, "Revisa los campos y el estado del hilo.");
@@ -1387,48 +1385,11 @@ async function teamRpc(name: "list" | "detail" | "file" | "write" | "cleanup" | 
   return data;
 }
 
-function teamKeyRequired() {
-  return new HttpError(403, "Necesitas una clave de Equipo vigente para continuar.");
-}
-
-async function teamMembers(req: Request) {
-  const params = { p_name: null, p_id: null, p_hash: null };
-  if (req.method === "GET") {
-    const { members } = await teamRpc("member", { ...params, p_action:"list" });
-    return teamJson({ members: members.map(({id,name}: {id:string; name:string}) => ({id,name})) });
-  }
-  const bytes = await teamRequestBytes(req, 4096, "Solicitud de integrante demasiado grande.");
-  const data = await new Response(bytes).json().catch(() => null);
-  if (data?.action === "create" && typeof data.name === "string") {
-    const name = data.name.trim();
-    if (!name || [...name].length > 60 || /[\x00-\x1f\x7f]/.test(name)) {
-      throw new HttpError(400, "Escribe un nombre de hasta 60 caracteres.");
-    }
-    // 128 random bits. The raw key exists only for this one response.
-    const code = [...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
-    const member = await teamRpc("member", { ...params, p_action:"create", p_name:name, p_hash:await sha256Hex(code) });
-    return teamJson({ id:member.id, name:member.name, code });
-  }
-  if (data?.action === "revoke" && typeof data.id === "string" && TEAM_UUID.test(data.id)) {
-    const { ok } = await teamRpc("member", { ...params, p_action:"revoke", p_id:data.id });
-    return teamJson({ ok });
-  }
-  throw new HttpError(400, "Solicitud de integrante inválida.");
-}
-
-async function teamRoute(req: Request, url: URL, pathname: string, role: string) {
+// Only authenticated CRM staff reach this route. The name is an editable
+// signature on each action, not a second login or a verified identity.
+async function teamRoute(req: Request, url: URL, pathname: string) {
   try {
-    if (pathname === "/api/team/members" && role === "ads") return await teamMembers(req);
-    let memberName = "";
-    if (role === "sales" && !Deno.env.get("SALES_PANEL_PASSWORD")) {
-      const code = req.headers.get("x-team-key") || "";
-      if (!/^[a-f0-9]{32}$/i.test(code)) throw teamKeyRequired();
-      const member = await teamRpc("member", { p_action:"access", p_name:null, p_id:null, p_hash:await sha256Hex(code) });
-      if (typeof member.name !== "string" || !member.name.trim()) throw teamKeyRequired();
-      memberName = member.name;
-    }
-    if (pathname === "/api/team/access" && req.method === "GET") return teamJson({ name:memberName });
-    if (pathname === "/api/team" && req.method === "POST") return await writeTeamEntry(req,memberName);
+    if (pathname === "/api/team" && req.method === "POST") return await writeTeamEntry(req);
     if (pathname === "/api/team" && req.method === "GET") {
       const q = url.searchParams;
       const kind = q.get("kind") ?? "preview";
@@ -1545,12 +1506,12 @@ async function cleanTeamUploads(abort: string | null) {
   }
 }
 
-async function writeTeamEntry(req: Request, memberName: string) {
+async function writeTeamEntry(req: Request) {
   const form = await teamForm(req);
   const field = (name: string) => String(form.get(name) || "").trim();
   const request = field("requestId");
   const action = field("action");
-  const author = memberName || field("author");
+  const author = field("author");
   const body = field("body");
   if (!TEAM_UUID.test(request) || !["create","comment","status"].includes(action) ||
       !author || [...author].length>60 || /[\x00-\x1f\x7f]/.test(author) || [...body].length>4000 || body.includes("\0")) {
@@ -2586,7 +2547,15 @@ async function sendMediaTemplate(to: string, media: any, option: any) {
 async function sendCrmMessage(body: any, role = "") {
   const channel = String(body.channel || "").trim();
   const conversationId = String(body.conversationId || "").trim();
-  const to = normalizeChannelRecipient(channel, body.to || body.phone || body.contactId || "");
+  const agent = body.messengerAgent === true;
+  if (body.messengerAgent !== undefined && (!agent || channel !== "messenger")) {
+    throw new HttpError(400, "Selecciona una respuesta manual de Messenger.", false);
+  }
+  const messenger = channel === "messenger" ? await messengerChat(conversationId) : null;
+  if (messenger && [body.to, body.contactId].some(value => value && String(value).trim() !== messenger.to)) {
+    throw new HttpError(400, "El destinatario no corresponde a este chat de Messenger.", false);
+  }
+  const to = messenger?.to || normalizeChannelRecipient(channel, body.to || body.phone || body.contactId || "");
   let textBody = String(body.text || "").trim();
   const media = normalizeOutgoingMedia(body);
   const shareLink = body.shareLink === true;
@@ -2669,7 +2638,15 @@ async function sendCrmMessage(body: any, role = "") {
     await pauseAdsFaq(conversationId);
     providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId);
   }
-  else if (channel === "messenger") providerMessageId = await sendMessengerMessage(to, textBody, media, replyToId);
+  else if (messenger) {
+    if (media.id || (!media.url && !textBody) || (media.url && textBody)) {
+      throw new HttpError(400, "Envía el texto y el adjunto de Messenger por separado.", false);
+    }
+    if (agent && !(await messengerWindow(conversationId,to,messenger.pageId)).agentEligible) {
+      throw new HttpError(409, "La respuesta de agente requiere una consulta de hace más de 24 horas y menos de 7 días. Actualiza el chat.", false);
+    }
+    providerMessageId = await sendMessengerMessage(to, textBody, media, replyToId, agent);
+  }
   else if (channel === "instagram") providerMessageId = await sendInstagramMessage(to, textBody, media, replyToId);
   else throw new Error(`Canal no soportado: ${channel}`);
 
@@ -2690,6 +2667,7 @@ async function sendCrmMessage(body: any, role = "") {
     replyTo: target ? quotePreview(target.message) : null,
     record: {
       id: providerMessageId,
+      ...(agent ? {messengerAgent:true} : {}),
       ...(template ? {mediaTemplate:{name:template.name,language:template.language,category:template.category}} : {}),
       ...(replyToId ? { replyToId } : {}),
       conversationId,
@@ -3211,38 +3189,72 @@ function formatWhatsAppSendError(payload: any, context: { to?: string; media?: {
   return [code ? `(${code})` : "", message, details].filter(Boolean).join(" ") || "Meta no acepto el mensaje de WhatsApp";
 }
 
-async function sendMessengerText(to: string, textBody: string) {
-  return await sendMessengerMessage(to, textBody, { type: "", url: "", filename: "" });
+// A Messenger PSID belongs to a specific page. Never derive it from a phone
+// number, the signed-in user or an unrelated conversation in the browser.
+async function messengerChat(chatId: string) {
+  if (!validActionId(chatId)) throw new HttpError(400, "Selecciona un chat de Messenger.", false);
+  const pageId = messengerPageId();
+  if (!pageId || !messengerAccessToken()) throw new HttpError(503, "Revisa la conexión de la página de Messenger.", false);
+  let chat;
+  try { chat = await readItemById("conversations", chatId); }
+  catch { throw new HttpError(503, "No se pudo confirmar el contacto de Messenger. Inténtalo de nuevo.", false); }
+  const to = String(chat?.contactId || "");
+  if (chat?.id !== chatId || chat.channel !== "messenger" || !validActionId(to) || to === pageId ||
+      (chat.businessAccountId && String(chat.businessAccountId) !== pageId)) {
+    throw new HttpError(400, "El chat no corresponde a esta página de Messenger.", false);
+  }
+  return { to, pageId };
 }
 
-async function sendMessengerMessage(to: string, textBody: string, media: { type: string; url: string; filename?: string }, replyToId = "") {
-  const target = await socialTarget("messenger");
-  const token = target.token;
-  let lastMessageId = "";
-  if (textBody) {
-    lastMessageId = await sendMessengerApiMessage(token, to, { text: textBody }, "Meta no acepto el mensaje de Messenger", replyToId);
-  }
-  if (media.url) {
-    const attachmentType = media.type === "document" ? "file" : media.type;
-    lastMessageId = await sendMessengerApiMessage(
-      token,
-      to,
-      { attachment: { type: attachmentType, payload: { url: media.url, is_reusable: true } } },
-      "Meta no acepto el adjunto de Messenger", replyToId,
-    );
-  }
-  return lastMessageId || crypto.randomUUID();
-}
+const MESSENGER_DAY = 24 * 60 * 60 * 1000;
 
-async function sendMessengerApiMessage(token: string, to: string, message: Record<string, unknown>, fallbackError: string, replyToId = "") {
-  const target = await socialTarget("messenger");
-  const payload = await socialGraph(target, `/${target.accountId}/messages`, "POST", {
-      messaging_type: "RESPONSE",
-      recipient: { id: to },
-      ...(replyToId ? { reply_to: { mid: replyToId } } : {}),
-      message,
+// This is eligibility for a manually confirmed HUMAN_AGENT reply only. Meta
+// also permits some standard ad conversations beyond 24 hours. Never convert
+// a normal send into a tagged one, or retry a rejected message automatically.
+async function messengerWindow(chatId: string, to: string, pageId: string) {
+  const params = new URLSearchParams({
+    select:"data", "data->>conversationId":"eq." + chatId,
+    "data->>direction":"eq.inbound", "data->>from":"eq." + to,
+    order:"data->>at.desc,id.desc", limit:"16",
   });
-  if (!payload.message_id) throw new Error("Meta no confirmó el envío de Messenger");
+  let inbound = 0;
+  try {
+    const result = await supabaseFetch("/rest/v1/bormex_messages?" + params, {signal:AbortSignal.timeout(3500)});
+    if (!result.ok) throw new Error();
+    for (const { data:m } of await result.json()) {
+      if (m?.conversationId !== chatId || m.channel !== "messenger" || m.direction !== "inbound" ||
+          String(m.from) !== to || (m.to && String(m.to) !== pageId) || m.reaction || m.deleted ||
+          m.is_echo || m.echo || m.fromMe || m.from_me || m.windowEligible === false ||
+          ["system","reaction","status","delivery","read"].includes(m.type) ||
+          ["failed","deleted"].includes(m.status)) continue;
+      const at = Date.parse(m.at);
+      if (at > 0 && at <= Date.now()) { inbound = at; break; }
+    }
+  } catch {
+    throw new HttpError(503, "No se pudo consultar el plazo de Messenger. Inténtalo de nuevo.", false);
+  }
+  const now = Date.now();
+  const until = inbound + 7 * MESSENGER_DAY;
+  return {
+    lastInboundAt: inbound ? new Date(inbound).toISOString() : null,
+    serverTime: new Date(now).toISOString(), pageId,
+    agentUntil: inbound ? new Date(until).toISOString() : null,
+    agentEligible: !!inbound && now >= inbound + MESSENGER_DAY && now < until,
+  };
+}
+
+async function sendMessengerMessage(to: string, textBody: string, media: {type:string; url:string}, replyToId: string, agent: boolean) {
+  const target = await socialTarget("messenger");
+  const message = media.url ? {attachment:{
+    type:media.type === "document" ? "file" : media.type, payload:{url:media.url,is_reusable:true},
+  }} : {text:textBody};
+  const payload = await socialGraph(target, "/" + target.pageId + "/messages", "POST", {
+    ...(agent ? {messaging_type:"MESSAGE_TAG",tag:"HUMAN_AGENT"} : {messaging_type:"RESPONSE"}),
+    recipient:{id:to}, ...(replyToId ? {reply_to:{mid:replyToId}} : {}), message,
+  });
+  if (!validActionId(payload?.message_id) || (payload.recipient_id && String(payload.recipient_id) !== to)) {
+    throw new HttpError(502, "Messenger no confirmó el envío. Revisa el chat antes de reintentar.", true);
+  }
   return payload.message_id;
 }
 
@@ -3266,27 +3278,6 @@ async function sendInstagramMessage(to: string, textBody: string, media: { type:
     if (!id) throw new Error("Meta no confirmó el envío de Instagram");
   }
   return id;
-}
-
-async function sendInstagramTextViaMessengerApi(to: string, textBody: string, token: string) {
-  return await sendMessengerStyleInstagramMessage(to, textBody, { type: "", url: "" }, token);
-}
-
-async function sendMessengerStyleInstagramMessage(to: string, textBody: string, media: { type: string; url: string }, token: string) {
-  let lastMessageId = "";
-  if (textBody) {
-    lastMessageId = await sendMessengerApiMessage(token, to, { text: textBody }, "Meta no acepto el mensaje de Instagram");
-  }
-  if (media.url) {
-    const attachmentType = media.type === "document" ? "file" : media.type;
-    lastMessageId = await sendMessengerApiMessage(
-      token,
-      to,
-      { attachment: { type: attachmentType, payload: { url: media.url, is_reusable: true } } },
-      "Meta no acepto el adjunto de Instagram",
-    );
-  }
-  return lastMessageId || crypto.randomUUID();
 }
 
 async function runFollowUpNotifications() {
@@ -5863,7 +5854,7 @@ function text(payload: string, status = 200, headers: HeadersInit = {}) {
 function cors(response: Response) {
   if (response.status === 204) response.headers.set("access-control-max-age", "600");
   response.headers.set("access-control-allow-origin", "*");
-  response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret, x-team-key");
+  response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret");
   response.headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
   return response;
 }
@@ -5890,9 +5881,34 @@ async function socialGraph(target: SocialTarget, path: string, method = "GET", b
   if (secret) url.searchParams.set("appsecret_proof", await metaAppSecretProof(target.token, secret));
   const headers = new Headers({ authorization: `Bearer ${target.token}` });
   if (body) headers.set("content-type", "application/json");
-  const response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000) });
-  const payload = await response.json();
-  if (!response.ok) throw new HttpError(response.status === 401 || response.status === 403 ? 503 : 502, graphApiErrorMessage(payload, response.status));
+  let response: Response, payload: any;
+  try {
+    response = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000) });
+    payload = await response.json();
+  } catch {
+    throw new HttpError(502, "No se recibió confirmación de Meta. Revisa el chat antes de reintentar.", method === "POST");
+  }
+  if (!response.ok) {
+    // A definitive Graph rejection is different from a network outage or
+    // a missing receipt. Preserve the draft and allow a conscious correction.
+    if (method === "POST" && path.endsWith("/messages") && payload?.error) {
+      const code = Number(payload.error.code);
+      const subcode = Number(payload.error.error_subcode);
+      const channel = target.channel === "messenger" ? "Messenger" : "Instagram";
+      if (response.status >= 500 || response.status === 408) throw new HttpError(502, channel + " no confirmó el envío.", true);
+      const reason = subcode === 2018278 || subcode === 2534022
+        ? "Meta cerró el plazo de respuesta de " + channel + "."
+        : code === 190 ? "Se venció el acceso a " + channel + ". Revisa la conexión de la página."
+        : code === 10 || code === 200 || response.status === 403
+          ? ((body as any)?.tag === "HUMAN_AGENT"
+            ? "Meta no autorizó la respuesta de agente. Revisa el permiso Human Agent o abre la bandeja de Meta."
+            : "Meta no autorizó esta acción. Revisa los permisos de " + channel + ".")
+        : code === 551 ? "Esta persona no está disponible en " + channel + "."
+        : "Meta rechazó la solicitud de " + channel + (code ? " (código " + code + ")." : ".");
+      throw new HttpError(502, reason, false, subcode || code || undefined);
+    }
+    throw new HttpError(response.status === 401 || response.status === 403 ? 503 : 502, graphApiErrorMessage(payload, response.status));
+  }
   return payload;
 }
 

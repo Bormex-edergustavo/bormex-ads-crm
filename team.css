@@ -114,6 +114,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   border-radius: 24px; padding: 7px 34px 7px 14px; min-height: 36px;
   font-size: 13px; background: var(--team-bg); border-color: transparent;
 }
+#teamDialog .team-signature input:placeholder-shown { background: #f8f9ff; border-color: #c5caf7; }
+#teamDialog .team-signature input::placeholder { color: #4c5483; }
 #teamDialog .team-signature input:focus { background: #fff; border-color: var(--team-accent); }
 #teamDialog .team-signature button { position: absolute; right: 0; top: 0; }
 #teamDialog .team-signature svg { width: 15px; }
@@ -305,41 +307,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 }
 @keyframes team-enter { from { opacity: .4; transform: translateY(9px) scale(.986); } }
 
-#teamAccess {
-  width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
-  border: 0; border-radius: 20px; background: #fff; padding: 20px; color: #1e2840;
-  box-shadow: 0 24px 65px #0a15383d; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-#teamAccess::backdrop { background: #17243f77; }
-#teamAccess header, #teamAccess .team-access-buttons, #teamAccess .team-members div {
-  display: flex; gap: 8px; align-items: center; justify-content: space-between;
-}
-#teamAccess h2 { font-size: 19px; margin: 0; }
-#teamAccess p { margin: 10px 0 16px; color: #515f78; overflow-wrap: anywhere; }
-#teamAccess [role=alert] { color: #913835; }
-#teamAccess label { display: block; font-size: 13px; font-weight: 600; }
-#teamAccess input {
-  display: block; width: 100%; font-size: 16px; cursor: text;
-  margin: 5px 0 12px; padding: 10px; background: #fff; color: #1e2840; border: 1px solid #cdd5e1; border-radius: 10px;
-}
-#teamAccess input[readonly] { background: #f4f5ff; font: 13px monospace; }
-#teamAccess button, #teamDialog [data-team-members] {
-  border-radius: 10px; background: #eef0ff; color: #434baa; padding: 8px 12px; min-height: 36px;
-  font-size: 13px; box-shadow: none; border: 0; font-weight: 600;
-}
-#teamAccess button:hover, #teamDialog [data-team-members]:hover { background: #dee3ff; }
-#teamAccess button[type=submit] { background: #484fbd; color: #fff; width: 100%; }
-#teamAccess button:is([data-team-revoke],[data-team-confirm]) { background: #ffedec; color: #96312f; }
-#teamAccess[aria-busy=true] button:not(.team-icon) { opacity: .6; cursor: progress; }
-#teamAccess .team-icon { width: 34px; display: grid; place-items: center; padding: 0; }
-#teamAccess svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
-#teamAccess .team-members { margin-top: 16px; color: #596780; }
-#teamAccess .team-members div { border-top: 1px solid #e4e8f0; padding-block: 8px; overflow-wrap: anywhere; }
-#teamDialog .team-signature input[readonly] { padding-right: 10px; }
 #teamViewer a[data-team-open-pdf] { white-space: nowrap; background: #eef0ff; color: #434baa; }
 @media (max-width: 570px) {
-  #teamDialog [data-team-members] { width: 35px; flex: none; padding: 0; }
-  #teamDialog [data-team-members] span { display: none; }
   #teamDialog .team-signature input { min-width: 0; width: 100%; }
   #teamViewer header { padding: 9px; gap: 5px; }
   #teamViewer a[data-team-open-pdf] { padding-inline: 8px; }

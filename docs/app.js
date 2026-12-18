@@ -2629,7 +2629,7 @@ function redrawAfterDrag() {
 }
 
 function startTeam() {
-  const enabled = (remoteConfig?.teamEnabled !== false || remoteConfig?.teamRequiresKey) && accessRole !== "guest";
+  const enabled = remoteConfig?.teamEnabled !== false && accessRole !== "guest";
   document.body.classList.toggle("team-disabled", !enabled);
   if (enabled) window.crmTeam?.start();
   else window.crmTeam?.reset();
@@ -2650,7 +2650,7 @@ function openTeamConversation(conversation) {
 
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-team-open], [data-team-create]");
-  if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
+  if (!button || accessRole === "guest" || getActiveView() !== "crm" || remoteConfig?.teamEnabled === false) return;
   if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir las solicitudes.");
   window.crmStages?.closePreview();
   if (button.dataset.teamOpen) return window.crmTeam.open(button.dataset.teamOpen);

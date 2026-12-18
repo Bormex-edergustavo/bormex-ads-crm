@@ -155,6 +155,12 @@ function createChatComposer({
       addFiles(active, [file]);
     },
   });
+  const messenger = createMessengerWindow({api, refreshButtons:updateButtons, getActiveConversation,
+    clearRejection(draft) {
+      if (draft.messengerError) setFeedback(draft);
+      draft.messengerError = false;
+    },
+  });
   bindReplyKeyboard(input, submit, canEdit);
 
   function renderQuote() {
@@ -270,8 +276,10 @@ function createChatComposer({
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
     replyWindow.updateShare(disabled ? null : selected(draft));
-    submit.disabled = disabled || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
-    const title = draft?.sending ? "Enviando…" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
+    messenger.lock(disabled);
+    submit.disabled = disabled || messenger.blocked || (wa && (replyWindow.closed || !whatsappReady)) || pending || (!count && !input.value.trim());
+    const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
+      messenger.confirmed ? "Enviar respuesta de agente" : wa && replyWindow.closed ? "Plazo de WhatsApp vencido" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -522,6 +530,7 @@ function createChatComposer({
     if (active && active.conversation.id === conversation?.id) {
       active.conversation = conversation;
       replyWindow.select(conversation);
+      messenger.select(active);
       updateButtons();
       return;
     }
@@ -536,6 +545,7 @@ function createChatComposer({
       drafts.set(conversation.id, active);
     }
     replyWindow.select(conversation);
+    messenger.select(active);
     refresh();
   }
 
@@ -543,6 +553,7 @@ function createChatComposer({
     viewVersion++;
     closeReview();
     replyWindow.select(null);
+    messenger.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
       capture.keep = true;
@@ -1150,16 +1161,22 @@ function createChatComposer({
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
-    if (!mediaTemplate && replyWindow.pending) {
+    const pendingCheck = replyWindow.pending || messenger.pending;
+    if (!mediaTemplate && pendingCheck) {
       if (draft.checking) return;
       const value = input.value, items = draft.items.slice(), reply = draft.reply;
       draft.checking = true;
-      try { await replyWindow.pending; } finally { draft.checking = false; }
+      const confirmed = messenger.confirmed;
+      try { await pendingCheck; } finally { draft.checking = false; }
+      if (messenger.pending || confirmed !== messenger.confirmed) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
     if (replyWindow.closed !== Boolean(mediaTemplate)) return;
+    // This opt-in belongs only to this chat and the manually submitted batch.
+    const agent = draft.conversation.channel === "messenger" && messenger.consume(draft);
+    draft.messengerError = false;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
@@ -1173,6 +1190,7 @@ function createChatComposer({
           }, 4000);
           try {
             if (mediaTemplate) payload.mediaTemplate = mediaTemplate;
+            if (agent) payload.messengerAgent = true;
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
             clearTimeout(timer);
@@ -1208,8 +1226,13 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
-      const pending = draft.items.length && !expired && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
-      const reason = error.message || "No se pudo completar el envío";
+      const messengerClosed = draft.conversation.channel === "messenger" && [2018278,2534022].includes(Number(error.code));
+      if (messengerClosed) messenger.reject(draft);
+      if (agent && error.status === 409) messenger.recheck(draft);
+      const pending = draft.items.length && !expired && !messengerClosed && !agent && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const reason = messengerClosed && !agent && messenger.offersAgent(draft)
+        ? "Venció el envío normal. Si respondes a una consulta pendiente, marca la casilla y pulsa Enviar."
+        : error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
       const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
       const uncertain = `No se pudo confirmar el envío de «${subject}». Revisa el chat antes de continuar. El mensaje no se reenviará.`;
@@ -1228,7 +1251,10 @@ function createChatComposer({
   }
 
   return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
-    observeWindow: replyWindow.observe, recoveryActions: replyWindow.actions };
+    observeWindow(messages) {
+      replyWindow.observe(messages);
+      messenger.observe(messages);
+    }, recoveryActions: replyWindow.actions };
 }
 
 // Only a customer message renews the service window. The server checks the
@@ -1430,5 +1456,134 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     observe,
     get pending() { return session?.pending; },
     get closed() { return !!session?.closed; },
+  };
+}
+
+
+// Meta determines whether a standard response is accepted. Some ad threads
+// stay open longer than 24 hours. A tagged reply always needs an agent's
+// explicit choice and a fresh server-side check for each outgoing message.
+function createMessengerWindow({api, refreshButtons, getActiveConversation, clearRejection}) {
+  const panel = document.querySelector("[data-msgr-window]");
+  const hint = panel.querySelector("[data-msgr-hint]");
+  const agent = panel.querySelector("[data-msgr-agent]");
+  const label = agent.closest("label");
+  const inbox = panel.querySelector("[data-msgr-inbox]");
+  const check = panel.querySelector("[data-msgr-refresh]");
+  let state = null;
+  const current = s => s && s === state && s.id === getActiveConversation()?.id;
+  const confirmed = () => Boolean(current(state) && state.eligible && agent.checked);
+
+  function render(s) {
+    if (!current(s)) return;
+    panel.hidden = !(s.eligible || s.expired || s.draft.messengerClosed || s.error);
+    label.hidden = !s.eligible;
+    if (!s.eligible) agent.checked = false;
+    inbox.hidden = !s.pageId;
+    if (s.pageId) inbox.href = "https://business.facebook.com/latest/inbox/messenger?asset_id=" + encodeURIComponent(s.pageId);
+    hint.textContent = s.error || (s.expired ? "Pasaron 7 días. Espera un mensaje nuevo del cliente."
+      : s.eligible ? "Respuesta de agente hasta el " + new Date(s.until).toLocaleString("es-MX",
+          {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}) + "."
+      : "Meta cerró el plazo. Espera un mensaje del cliente o actualiza el chat.");
+    refreshButtons();
+  }
+
+  function verify(s) {
+    if (!current(s)) return;
+    s.pending = readWindow(s);
+  }
+
+  async function readWindow(s) {
+    clearTimeout(s.timer);
+    s.request?.abort();
+    const request = s.request = new AbortController();
+    check.disabled = true;
+    const timeout = setTimeout(() => request.abort(), 7500);
+    try {
+      const info = await api("/api/conversations/" + encodeURIComponent(s.id) + "/window?channel=messenger", {signal:request.signal});
+      if (!current(s) || request !== s.request) return;
+      const at = Date.parse(info.lastInboundAt), now = Date.parse(info.serverTime);
+      s.pageId = info.pageId;
+      s.until = Date.parse(info.agentUntil);
+      s.error = "";
+      s.expired = s.draft.messengerExpired = s.until <= now;
+      s.eligible = info.agentEligible === true && s.until > now;
+      if (at && at > (s.draft.closedAtInbound || 0) && now - at < 86400000) {
+        s.draft.messengerClosed = false;
+        clearRejection(s.draft);
+      }
+      if (at) s.lastInbound = at;
+      const next = s.eligible ? s.until : at + 86400000;
+      if (next > now) s.timer = setTimeout(() => verify(s), Math.min(next - now + 1000, 604801000));
+    } catch {
+      if (!current(s) || request !== s.request) return;
+      s.eligible = false;
+      s.error = "No se pudo comprobar el plazo. Pulsa Actualizar para volver a consultarlo.";
+    } finally {
+      clearTimeout(timeout);
+      if (current(s) && request === s.request) {
+        s.pending = null;
+        check.disabled = false;
+        render(s);
+      }
+    }
+  }
+
+  function select(draft) {
+    const chat = draft?.conversation;
+    if (draft && state?.draft === draft && state.id === chat.id) return;
+    clearTimeout(state?.timer);
+    state?.request?.abort();
+    state = null;
+    panel.hidden = true;
+    label.hidden = true;
+    agent.checked = false;
+    inbox.removeAttribute("href");
+    if (chat?.channel !== "messenger") return;
+    state = { draft, id:chat.id, pageId:chat.businessAccountId, latest:null, expired:draft.messengerExpired };
+    verify(state);
+  }
+
+  function observe(messages) {
+    const s = state;
+    if (!current(s)) return;
+    const m = messages.findLast(m => m.conversationId === s.id && m.direction === "inbound" && !m.reaction);
+    if (!m || m.id === s.latest) return;
+    const previous = s.latest;
+    s.latest = m.id;
+    if (Date.parse(m.at) > (s.lastInbound || 0) && (previous || s.lastInbound)) {
+      agent.checked = false;
+      s.eligible = false;
+      label.hidden = true;
+      verify(s);
+    }
+  }
+
+  agent.addEventListener("change", () => {
+    if (confirmed()) clearRejection(state.draft);
+    refreshButtons();
+  });
+  check.addEventListener("click", () => { agent.checked = false; refreshButtons(); verify(state); });
+  return {
+    select, observe,
+    lock(disabled) { agent.disabled = disabled; },
+    get blocked() { return Boolean(state && (state.expired || state.draft.messengerClosed) && !confirmed()); },
+    offersAgent(draft) { return state?.draft === draft && state.eligible; },
+    get pending() { return state?.pending; },
+    get confirmed() { return confirmed(); },
+    consume(draft) {
+      const selected = state?.draft === draft && confirmed();
+      agent.checked = false;
+      return selected;
+    },
+    reject(draft) {
+      draft.messengerClosed = true;
+      draft.messengerError = true;
+      if (state?.draft !== draft) return;
+      draft.closedAtInbound = state.lastInbound;
+      render(state);
+      if (!state.eligible) verify(state);
+    },
+    recheck(draft) { if (state?.draft === draft) verify(state); },
   };
 }

@@ -1025,6 +1025,169 @@ await test('No automatic retry on uncertain template response and no freeform fa
   assert.equal(h.sends().length,1);
 });
 
+const messengerWindowPath='/api/conversations/messenger_contact/window?channel=messenger';
+const dayMinutes=24*60;
+const humanReply={messengerAgent:true,replyToId:undefined};
+
+await test('Messenger window is private, read-only and scoped to the contact and business page',async()=>{
+  const h=actionHarness('messenger',{SALES_PANEL_PASSWORD:'test-sales'});
+  const path=messengerWindowPath;
+  assert.equal((await h.request(path,'GET',null,false)).status,401);
+  assert.equal((await h.request(path+'&media_token='+btoa('panel:test-password'),'GET',null,false)).status,401);
+  for(const id of ['whatsapp_contact','instagram_contact']){
+    assert.equal((await h.request(path.replace(h.chat.id,id))).status,400);
+  }
+  const result=await h.request(path,'GET',null,true,{authorization:'Basic '+btoa('sales:test-sales')});
+  const info=await accepted(result);
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.equal(info.pageId,h.env.MESSENGER_PAGE_ID);
+  assert.equal(info.lastInboundAt,h.original.at);
+  assert(Math.abs(Date.now()-Date.parse(info.serverTime))<10000);
+  assert.equal(info.agentEligible,false);
+  h.original.at=ago(dayMinutes);
+  const older=await accepted(await h.request(path));
+  assert.equal(older.agentEligible,true);
+  assert.equal(Date.parse(older.agentUntil),Date.parse(h.original.at)+7*86400000);
+  assert(h.calls.every(c=>c.method==='GET'&&new URL(c.url).hostname==='storage.test'));
+});
+
+await test('Messenger keeps ordinary replies as RESPONSE, even after 24h, using the contact ID instead of the phone',async()=>{
+  const h=actionHarness('messenger');
+  for(const minutes of [2,2*dayMinutes]){
+    h.original.at=ago(minutes);
+    const res=await accepted(await h.send({replyToId:undefined,to:undefined,contactId:h.chat.contactId,phone:h.chat.phone}));
+    const payload=JSON.parse(h.sends().at(-1).options.body);
+    assert.equal(payload.messaging_type,'RESPONSE');
+    assert(!('tag' in payload));
+    assert.equal(payload.recipient.id,h.chat.contactId);
+    assert.equal(res.messages[0].to,h.chat.contactId);
+    assert(!res.messages[0].messengerAgent);
+  }
+  assert.equal(h.sends().length,2);
+});
+
+await test('Explicit Messenger human replies support quoted text and a quoted private image with one POST each',async()=>{
+  const h=actionHarness('messenger');
+  h.original.at=ago(7*dayMinutes-2);
+  const image=await accepted(await h.upload('messenger'));
+  for(const content of [{text:'Sí'},{text:'',mediaStoragePath:image.storagePath,mediaType:'image'}]){
+    const res=await accepted(await h.send({...content,messengerAgent:true}));
+    const call=h.sends().at(-1);
+    assert.match(new URL(call.url).pathname,/\/page123\/messages$/);
+    const payload=JSON.parse(call.options.body);
+    assert.equal(payload.messaging_type,'MESSAGE_TAG');
+    assert.equal(payload.tag,'HUMAN_AGENT');
+    assert.deepEqual(payload.recipient,{id:h.chat.contactId});
+    assert.deepEqual(payload.reply_to,{mid:h.original.id});
+    assert.equal(res.messages[0].messengerAgent,true);
+    assert.equal(res.messages[0].replyToId,h.original.id);
+    assert.equal(res.messages[0].replyTo.text,h.original.text);
+    if(content.text)assert.deepEqual(payload.message,{text:content.text});
+    else{
+      assert.equal(payload.message.attachment.type,'image');
+      assert.match(payload.message.attachment.payload.url,/^https:\/\/storage\.test\/storage\/v1\/object\/sign\//);
+      assert.equal(res.messages[0].attachments[0].storagePath,image.storagePath);
+      assert(!JSON.stringify(res).includes('token=temporary'));
+    }
+  }
+  assert.equal(h.sends().length,2);
+});
+
+await test('Messenger agent status is rechecked before POST and never extends from outgoing messages, reactions or echoes',async()=>{
+  const h=actionHarness('messenger');
+  const history=h.tables.bormex_messages;
+  const window=()=>h.request(messengerWindowPath).then(accepted);
+  const checkClosed=async()=>{
+    assert.equal((await window()).agentEligible,false);
+    const r=await h.send(humanReply);
+    assert.equal(r.status,409);
+    assert.equal((await r.json()).uncertain,false);
+    assert.equal(h.sends().length,0);
+  };
+  h.original.at=ago(2*dayMinutes);
+  assert.equal((await window()).agentEligible,true);
+  const add=(id,extra)=>history.set(id,{...h.original,id,at:ago(2*dayMinutes),...extra});
+  h.original.at=ago(7*dayMinutes);
+  add('sent',{direction:'outbound',status:'sent',from:'page123',to:'contact'});
+  add('echo',{is_echo:true});
+  add('reaction',{type:'reaction'});
+  add('otherContact',{from:'different-contact'});
+  add('otherPage',{to:'different-page'});
+  add('otherChat',{conversationId:'messenger_another'});
+  add('otherChannel',{channel:'instagram'});
+  assert.equal((await window()).lastInboundAt,h.original.at);
+  await checkClosed();
+  history.clear();
+  assert.equal((await window()).lastInboundAt,null);
+  await checkClosed();
+  history.set(h.original.id,h.original);
+  h.original.at=ago(2*dayMinutes);
+  assert.equal((await window()).agentEligible,true);
+  add('customerReply',{at:ago(2)});
+  await checkClosed();
+  assert.equal(h.chat.unread,3);
+});
+
+await test('Only a boolean opt-in on Messenger can request HUMAN_AGENT',async()=>{
+  for(const channel of ['whatsapp','instagram','messenger']){
+    const h=actionHarness(channel);
+    h.original.at=ago(2*dayMinutes);
+    for(const value of channel==='messenger'?['true',1]:[true,'true']){
+      const r=await h.send({...humanReply,messengerAgent:value});
+      assert.equal(r.status,400);
+    }
+    assert.equal(h.sends().length,0);
+    assert.equal(h.tables.bormex_messages.size,1);
+  }
+});
+
+await test('Messenger refuses mismatched recipients, chats or pages, an ID without a file, and two sends in a single request',async()=>{
+  const h=actionHarness('messenger');
+  const image=await accepted(await h.upload('messenger'));
+  for(const extra of [{to:'other'},{contactId:'other'},{conversationId:'instagram_contact'},{conversationId:'messenger_missing'},
+      {text:'',mediaId:'wa-media-id',mediaType:'image'},{text:'hola',mediaStoragePath:image.storagePath,mediaType:'image'}]){
+    const r=await h.send({replyToId:undefined,...extra});
+    assert(r.status>=400&&r.status<500,'expected rejection for '+JSON.stringify(extra));
+  }
+  h.chat.businessAccountId='different-page';
+  const r=await h.send({replyToId:undefined});
+  assert(r.status>=400&&r.status<500);
+  assert.equal(h.sends().length,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+});
+
+await test('Explicit Messenger rejections keep the draft editable, while ambiguous results never trigger an automatic retry',async()=>{
+  for(const [kind,status,error,uncertain] of [
+    ['window',400,{code:10,error_subcode:2018278,message:'Outside allowed window'},false],
+    ['permission',403,{code:10,message:'Permission denied'},false],
+    ['server',503,{code:2,message:'Temporary failure'},true],
+    ['missing ID',200,null,true],
+    ['timeout',0,null,true],
+  ]){
+    const h=actionHarness('messenger');
+    const normal=h.c.fetch;
+    let attempts=0;
+    h.c.fetch=async(input,options={})=>{
+      if(!new URL(input).pathname.endsWith('/messages')||options.method!=='POST')return normal(input,options);
+      attempts++;
+      if(!status)throw new DOMException('Timed out','TimeoutError');
+      return Response.json(error?{error}:{},{status});
+    };
+    const r=await h.send({replyToId:undefined});
+    assert(r.status>=400,kind);
+    const result=await r.json();
+    assert.equal(result.uncertain,uncertain,kind);
+    if(kind==='window'){
+      assert.equal(result.code,2018278);
+      assert.match(result.error,/24 h|plazo|ventana/i);
+    }
+    if(kind==='permission')assert.match(result.error,/permiso|autoriz/i);
+    assert.equal(attempts,1,kind);
+    assert.equal(h.tables.bormex_messages.size,1,kind);
+    assert.equal(h.chat.unread,3,kind);
+  }
+});
+
 await test("The WhatsApp window is private, scoped to the selected CRM chat and read-only", async()=>{
   const h=harness({SALES_PANEL_PASSWORD:'test-sales'});
   const path='/api/conversations/whatsapp_contact/window';
@@ -1530,7 +1693,7 @@ await test('Team threads need explicit panel access and reject public links and 
   assert.deepEqual(h.rpc[0],{action:'list',params:{p_kind:'purchase',p_closed:true,p_limit:10,p_offset:30}});
   const config=await (await h.request('/api/config')).json();
   assert.equal(config.teamEnabled,true);
-  assert.equal(config.teamSalesConfigured,true);
+  assert.equal(config.teamRequiresKey,false);
   h.env.SALES_PANEL_PASSWORD='';
   assert.equal((await h.request(url,'GET',null,false,sales)).status,401);
   h.env.PANEL_PASSWORD='';
@@ -1578,50 +1741,52 @@ await test('Team receipts use private objects, validate bytes and size, never re
   assert(h.calls.every(x=>new URL(x.url).pathname.startsWith('/storage/v1/')));
 });
 
-await test('Only the owner manages member keys. Issued codes are never sent to storage or shown a second time',async()=>{
+await test('Staff can sign requests with only a name after CRM login. No extra key can be issued or used for login',async()=>{
   const h=teamFixture();
-  h.mock.member={id:h.itemId,name:'Prueba'};
-  const url='/api/team/members', create={action:'create',name:'Prueba'};
-  const sales={authorization:'Basic '+btoa('panel:test-sales')};
-  assert.equal((await h.request(url,'POST',create,false,sales)).status,403);
-  assert.equal((await h.request(url,'GET',null,false,sales)).status,403);
-  assert.equal((await h.request(url,'GET',null,false)).status,401);
-  assert.equal((await h.request(url,'POST',{...create,name:''})).status,400);
-  const created=await h.request(url,'POST',create);
-  assert.equal(created.status,200);
-  assert.match(created.headers.get('cache-control'),/no-store/);
-  const {code}=await created.json();
-  assert.match(code,/^[a-f0-9]{32}$/);
-  assert.deepEqual(h.rpc[0].params,{p_action:'create',p_name:'Prueba',p_id:null,p_hash:await h.c.sha256Hex(code)});
-  assert(!JSON.stringify(h.rpc).includes(code));
-  h.mock.member={members:[{id:h.itemId,name:'Prueba',code,hash:'private'}]};
-  assert.deepEqual(await (await h.request(url)).json(),{members:[{id:h.itemId,name:'Prueba'}]});
-  h.mock.member={ok:true};
-  assert.deepEqual(await (await h.request(url,'POST',{action:'revoke',id:h.itemId})).json(),{ok:true});
-  assert.equal(h.rpc.at(-1).params.p_id,h.itemId);
-  assert.match((await h.request(url,'OPTIONS')).headers.get('access-control-allow-headers'),/x-team-key/);
+  for (const path of ['/api/team/access','/api/team/members']){
+    assert.equal((await h.request(path)).status,404);
+    assert.equal((await h.request(path,'POST',{action:'create',name:'Firma'})).status,403);
+  }
+  const headers={'x-team-key':'x'.repeat(32)};
+  assert.equal((await h.request('/api/team','GET',null,false,headers)).status,401);
+  assert.equal(h.rpc.length,0);
+  const signed={authorization:'Basic '+btoa('panel:test-sales')};
+  for(const auth of [signed,{}]){
+    for (const kind of ['preview','purchase']){
+      const body=h.form({action:'create',kind,author:'  José Pérez  ',title:'Nueva solicitud',body:'Solo interno'});
+      assert.equal((await h.request('/api/team','POST',body,true,auth)).status,200);
+      assert.equal(h.rpc.at(-1).params.p_input.author,'José Pérez');
+      assert.equal(h.rpc.at(-1).params.p_input.kind,kind);
+    }
+  }
+  assert(h.rpc.every(r=>r.action==='write'));
+  assert.equal(h.calls.length,0);
 });
 
-await test('A sales session without an explicit staff password needs a current member key even to download files',async()=>{
+await test('Sales using the existing general login can read both queues and sign actions. Reject missing or malformed names',async()=>{
   const h=teamFixture();
   h.env.SALES_PANEL_PASSWORD='';
-  // Simulate a sales session at the route boundary, after the CRM login.
-  const call=(path,key,body)=>h.c.teamRoute(new Request('https://crm.test'+path,{
-    method:body?'POST':'GET',headers:key?{'x-team-key':key}:{},body}),new URL('https://crm.test'+path),path,'sales');
-  const key=webcrypto.randomUUID().replaceAll('-','');
-  assert.equal(h.c.configPayload('sales').teamRequiresKey,true);
-  assert.equal((await call('/api/team')).status,403);
-  assert.equal((await call('/api/team/access','invalid')).status,403);
-  assert.equal(h.rpc.length,0);
-  h.mock.member={name:'Ana'};
-  assert.deepEqual(await (await call('/api/team/access',key)).json(),{name:'Ana'});
-  assert.equal(h.rpc[0].params.p_hash,await h.c.sha256Hex(key));
-  const body=h.form({action:'comment',author:'Otro',itemId:h.itemId,body:'Lista'});
-  assert.equal((await call('/api/team',key,body)).status,200);
-  assert.equal(h.rpc.at(-1).params.p_input.author,'Ana');
-  h.mock.member={denied:true};
-  assert.equal((await call('/api/team/files/'+h.itemId,key)).status,403);
-  assert.equal((await call('/api/team',key)).status,403);
+  assert.equal(h.c.configPayload('sales').teamEnabled,true);
+  assert.equal(h.c.configPayload('sales').teamRequiresKey,false);
+  assert.equal(h.c.configPayload('guest').teamEnabled,false);
+  const call=(path,body)=>h.c.teamRoute(new Request('https://crm.test'+path,{
+    method:body?'POST':'GET',body}),new URL('https://crm.test'+path),path.split('?')[0]);
+  for (const kind of ['preview','purchase']){
+    assert.equal((await call('/api/team?kind='+kind)).status,200);
+    assert.equal(h.rpc.at(-1).params.p_kind,kind);
+  }
+  const comment=author=>h.form({action:'comment',author,itemId:h.itemId,body:'Lista'});
+  for(const name of ['   ','a'.repeat(61),'A\x00B']){
+    assert.equal((await call('/api/team',comment(name))).status,400);
+  }
+  for (const name of ['Ana','Daniel']){
+    assert.equal((await call('/api/team',comment(name))).status,200);
+    assert.equal(h.rpc.at(-1).params.p_input.author,name);
+  }
+  const paid=h.form({action:'status',author:'Erika',itemId:h.itemId,status:'paid',previousStatus:'working'});
+  assert.equal((await call('/api/team',paid)).status,200);
+  assert.equal(h.rpc.at(-1).params.p_input.author,'Erika');
+  assert(h.rpc.every(r=>['list','write'].includes(r.action)));
   assert.equal(h.calls.length,0);
 });
 
