@@ -934,6 +934,97 @@ async function accepted(result) {
   return result.json();
 }
 
+const catalogPath='/api/whatsapp/media-templates';
+function templateHarness(type='image',env={}) {
+  const h=actionHarness('whatsapp',{WHATSAPP_BUSINESS_ACCOUNT_ID:'12345',WHATSAPP_ACCESS_TOKEN:'wa-manage',...env});
+  h.original.at=ago(70*60);
+  const option={type,status:'APPROVED',category:'UTILITY',name:'test_'+type,language:'es_MX',text:'Te compartimos el archivo solicitado.'};
+  const {text,...fields}=option;
+  const row={...fields,components:[{type:'HEADER',format:type.toUpperCase(),example:{header_handle:['private-url']}},{type:'BODY',text}]};
+  const rows=[row],lookups=[];
+  const normal=h.c.fetch;
+  h.c.fetch=async(input,options={})=>{
+    const url=new URL(input);
+    if(!url.pathname.endsWith('/message_templates'))return normal(input,options);
+    assert.match(url.pathname,/\/12345\/message_templates$/);
+    assert(!url.searchParams.has('access_token'));
+    assert.match(options.headers.authorization,/^Bearer wa-/);
+    lookups.push(url.searchParams.get('name'));
+    return Response.json({data:rows});
+  };
+  const prepare=async()=>{
+    const file=await accepted(await (type==='video'?h.upload('whatsapp','video/mp4','test.mp4'):h.upload('whatsapp')));
+    return {text:'',replyToId:undefined,mediaStoragePath:file.storagePath,mediaId:file.mediaId,mediaType:file.type,
+      mediaMimeType:file.mimeType,mediaFilename:file.filename,mediaTemplate:{...option,confirmed:true}};
+  };
+  return {...h,option,rows,row,lookups,prepare};
+}
+
+await test('Template catalog is private, omits examples, variable bodies, buttons and unapproved content',async()=>{
+  const h=templateHarness('image',{SALES_PANEL_PASSWORD:'test-sales'});
+  h.rows.push({...h.row,status:'PENDING',components:[{type:'HEADER',format:'VIDEO'},h.row.components[1]]},
+    {...h.row,status:'REJECTED'}, {...h.row,components:[...h.row.components,{type:'BUTTONS'}]},
+    {...h.row,components:[h.row.components[0],{type:'BODY',text:'Hola {{1}}'}]});
+  assert.equal((await h.request(catalogPath,'GET',null,false)).status,401);
+  assert.equal(h.lookups.length,0);
+  assert.equal(templateHarness().c.mediaTemplateAccess('sales'),false);
+  const res=await h.request(catalogPath,'GET',null,true,{authorization:'Basic '+btoa('sales:test-sales')});
+  assert.match(res.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await accepted(res),{allowed:true,templates:[h.option],pending:['video']});
+  assert.deepEqual(h.lookups,[null]);
+  assert.equal(h.sends().length,0);
+});
+
+for(const type of ['image','video'])await test('A reviewed '+type+' header outside 24h uses one official template send and stores its fixed text',async()=>{
+  const h=templateHarness(type);
+  const draft=await h.prepare();
+  const result=await accepted(await h.send(draft));
+  assert.deepEqual(h.lookups,[h.option.name]);
+  assert.equal(h.sends().length,1);
+  const payload=JSON.parse(h.sends()[0].options.body);
+  assert.deepEqual(payload,{messaging_account_id:'12345',messaging_product:'whatsapp',recipient_type:'individual',to:h.chat.phone,type:'template',
+    template:{name:h.option.name,language:{code:h.option.language},components:[{type:'header',parameters:[{type,[type]:{id:draft.mediaId}}]}]}});
+  assert.equal(result.messages[0].text,h.option.text);
+  assert.equal(result.messages[0].mediaTemplate.name,h.option.name);
+  assert.equal(result.messages[0].attachments[0].type,type);
+});
+
+await test('Chargeable template binds the exact file, recipient and choice, requires confirmation and a closed window',async()=>{
+  const h=templateHarness(), draft=await h.prepare();
+  for(const edit of [{text:'adicional'},{replyToId:h.original.id},{mediaId:'another-id'},{to:'525500000345'},
+      {mediaTemplate:{...draft.mediaTemplate,confirmed:false}}]){
+    assert.equal((await h.send({...draft,...edit})).status,400);
+  }
+  for(const edit of [{category:'MARKETING'},{text:'otro'},{language:'en_US'}]){
+    assert.equal((await h.send({...draft,mediaTemplate:{...draft.mediaTemplate,...edit}})).status,409);
+  }
+  for(const status of ['PENDING','PAUSED','REJECTED']){
+    h.row.status=status;
+    assert.equal((await h.send(draft)).status,409);
+  }
+  h.row.status='APPROVED';
+  h.row.components[0].format='VIDEO';
+  assert.equal((await h.send(draft)).status,409);
+  h.row.components[0].format='IMAGE';
+  h.original.at=ago(2);
+  assert.equal((await h.send(draft)).status,409);
+  assert.equal(h.sends().length,0);
+  assert.equal(h.tables.bormex_messages.size,1);
+});
+
+await test('No automatic retry on uncertain template response and no freeform fallback on catalog error',async()=>{
+  const h=templateHarness('video',{TEST_SEND_EMPTY:true});
+  const draft=await h.prepare();
+  const r=await h.send(draft);
+  assert.equal(r.status,502);
+  assert.equal((await r.json()).uncertain,true);
+  assert.equal(h.sends().length,1);
+  assert.equal(h.tables.bormex_messages.size,1);
+  h.env.WHATSAPP_BUSINESS_ACCOUNT_ID='';
+  assert.equal((await h.send(draft)).status,503);
+  assert.equal(h.sends().length,1);
+});
+
 await test("The WhatsApp window is private, scoped to the selected CRM chat and read-only", async()=>{
   const h=harness({SALES_PANEL_PASSWORD:'test-sales'});
   const path='/api/conversations/whatsapp_contact/window';

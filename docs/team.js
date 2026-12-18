@@ -12,7 +12,6 @@ window.crmTeam = (() => {
   const kinds = { preview: "Previas", purchase: "Compras" };
   const statuses = { open: "Pendiente", working: "En proceso", ready: "Previa lista", paid: "Pagado", closed: "Cerrada" };
   const paths = {
-    team: "M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M9 3a4 4 0 1 0 .01 8A4 4 0 0 0 9 3M16 3a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2",
     lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
     preview: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5q0-2 2-2M3 17l5-5 4 4 5-6 4 4M9 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2",
     purchase: "M4 7h16l1 14H3L4 7m4 3V7a4 4 0 0 1 8 0v3",
@@ -82,7 +81,7 @@ window.crmTeam = (() => {
         const active = started;
         reset();
         if (active) start();
-        toast("Acceso a Equipo vencido. Vuelve a entrar con tu clave.");
+        toast("Acceso a Previas y Compras vencido. Vuelve a entrar con tu clave.");
       }
       throw error;
     }
@@ -121,9 +120,9 @@ window.crmTeam = (() => {
     }
   }
 
-  function enterTeam(resume) {
-    accessPanel("Entrar a Equipo", `<p>Usa la clave personal que te dio el administrador para entrar a Previas y Compras.</p>
-      <form><label>Clave de Equipo<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
+  function enterTeam(target, resume) {
+    accessPanel(`Entrar a ${kinds[target]}`, `<p>Usa tu clave personal. La misma clave da acceso a Previas y Compras.</p>
+      <form><label>Clave personal<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
       <button type="submit" data-team-enter>Entrar</button></form>`);
     const input = access.querySelector("input");
     input.focus();
@@ -144,7 +143,7 @@ window.crmTeam = (() => {
 
   function manageMembers() {
     if (!managesKeys()) return;
-    accessPanel("Accesos de Equipo", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
+    accessPanel("Accesos a Previas y Compras", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
       <form><label>Nombre del integrante<input name="name" placeholder="Nombre para sus notas" autocomplete="off" maxlength="60" required></label>
       <button type="submit" data-team-add-member>Crear clave</button></form>
       <section class="team-members" aria-label="Integrantes">Consultando accesos…</section>`);
@@ -161,7 +160,7 @@ window.crmTeam = (() => {
       accessOperation(async signal => {
         const result = await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "create", name }) });
         if (signal.aborted) return;
-        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa en CRM → Equipo con el perfil de Ventas.</p>
+        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa al abrir Previas o Compras en el CRM con el perfil de Ventas.</p>
           <label>Clave personal<input readonly autocomplete="off"></label>
           <div class="team-access-buttons"><button data-team-copy>Copiar clave</button><button data-team-return>Listo</button></div>`);
         const code = access.querySelector("input");
@@ -218,15 +217,16 @@ window.crmTeam = (() => {
 
   function showCount(next) {
     counts = next;
-    const button = document.getElementById("openTeam");
-    const indicator = document.getElementById("teamPending");
-    if (!button || !indicator) return;
-    const n = next && Number(next.preview || 0) + Number(next.purchase || 0);
-    indicator.hidden = !n;
-    indicator.textContent = n ? number.format(n) : "";
-    const title = `Equipo · Previas y Compras${next ? ` · ${number.format(n)} ${n === 1 ? "solicitud activa" : "solicitudes activas"}` : ""}`;
-    button.title = title;
-    button.setAttribute("aria-label", title);
+    for (const button of document.querySelectorAll("[data-team-open]")) {
+      const target = button.dataset.teamOpen;
+      const indicator = button.querySelector("[data-team-count]");
+      const n = next ? Number(next[target] || 0) : null;
+      indicator.hidden = n === null;
+      indicator.textContent = n === null ? "" : number.format(n);
+      const active = n === null ? "" : ` · ${number.format(n)} ${n === 1 ? "solicitud activa" : "solicitudes activas"}`;
+      button.title = `Abrir ${kinds[target]}${active}`;
+      button.setAttribute("aria-label", button.title);
+    }
   }
 
   function groupButtons(attr) {
@@ -238,14 +238,14 @@ window.crmTeam = (() => {
   function shell() {
     lastList = "";
     dialog.innerHTML = `<header class="team-top">
-      <div class="team-symbol">${icon("team")}</div>
-      <div class="team-heading"><h2 id="teamHeading">Equipo</h2><span>${icon("lock")}Solo equipo</span></div>
+      <div class="team-symbol"></div>
+      <div class="team-heading"><h2 id="teamHeading"></h2><span>${icon("lock")}Uso interno</span></div>
       <div class="team-signature">
         <input data-team-author ${memberKey ? "readonly" : ""} name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
         ${memberKey ? "" : iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
       </div>
-      ${managesKeys() ? `<button type="button" data-team-members title="Accesos de Equipo" aria-label="Accesos de Equipo">${icon("lock")}<span>Accesos</span></button>` : ""}
-      ${iconButton("data-team-close autofocus", "x", "Cerrar equipo")}
+      ${managesKeys() ? `<button type="button" data-team-members title="Accesos a Previas y Compras" aria-label="Accesos a Previas y Compras">${icon("lock")}<span>Accesos</span></button>` : ""}
+      ${iconButton("data-team-close autofocus", "x", "Cerrar solicitudes")}
     </header>
     <div class="team-notice" role="alert" hidden></div>
     <div class="team-layout">
@@ -280,6 +280,11 @@ window.crmTeam = (() => {
 
   function renderList() {
     dialog.dataset.pane = creating || selectedId ? "detail" : "list";
+    if ($("#teamHeading").textContent !== kinds[kind]) {
+      dialog.dataset.kind = kind;
+      $("#teamHeading").textContent = kinds[kind];
+      $(".team-symbol").innerHTML = icon(kind);
+    }
     dialog.querySelectorAll("[data-team-kind]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamKind === kind)));
     dialog.querySelectorAll("[data-team-filter]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamFilter === (closed ? "closed" : "active"))));
     dialog.querySelectorAll("[data-team-total]").forEach(el => {
@@ -357,7 +362,7 @@ window.crmTeam = (() => {
     const draft = draftFor(composeKey);
     const link = client ? `<span class="team-client">${icon("chat")}${escapeHtml(client.name)}</span>` : "";
     return `<form data-team-request autocomplete="off">
-      <div class="team-section-title">${back()}<h3>Nueva solicitud</h3></div>
+      <div class="team-section-title">${back()}<h3>${kind === "preview" ? "Solicitar previa" : "Solicitar compra"}</h3></div>
       <div class="team-form-body">
         ${link}
         <div class="team-field">Grupo<div class="team-target" role="group" aria-label="Grupo de la solicitud">${groupButtons("data-team-target")}</div></div>
@@ -490,16 +495,18 @@ window.crmTeam = (() => {
     refresh();
   }
 
-  function create(chat) {
-    if (!started || sending) return;
-    if (needsKey()) return enterTeam(() => create(chat));
+  function create(chat, target = kind) {
+    if (!started || !Object.hasOwn(kinds, target)) return;
+    if (sending) return toast("Espera a que se guarde la solicitud.");
+    if (needsKey()) return enterTeam(target, () => create(chat, target));
     clearSelection();
+    kind = target;
     closed = false;
     offset = 0;
     page = null;
     creating = true;
     if (chat?.id) client = { id: chat.id, name: getConversationDisplayName(chat) };
-    open();
+    show();
     if (!mobile.matches) (author.trim() ? $('[name="title"]') : $("[data-team-author]")).focus();
   }
 
@@ -714,9 +721,20 @@ window.crmTeam = (() => {
     if (started && !sending) timer = setTimeout(refresh, 30000);
   }
 
-  function open() {
-    if (!started) return;
-    if (needsKey()) return enterTeam(open);
+  function open(target = kind) {
+    if (!started || !Object.hasOwn(kinds, target)) return;
+    if (sending) return toast("Espera a que se guarde la solicitud.");
+    if (needsKey()) return enterTeam(target, () => open(target));
+    // Keep all keyed drafts but never show the other group's thread or page.
+    clearSelection();
+    kind = target;
+    closed = false;
+    offset = 0;
+    page = null;
+    show();
+  }
+
+  function show() {
     window.crmStages?.closePreview();
     shell();
     if (!dialog.open) dialog.showModal();

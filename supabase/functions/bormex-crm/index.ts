@@ -673,13 +673,17 @@ Deno.serve(async (req) => {
       return await adsFaqAdmin(req);
     }
 
+    if (pathname === "/api/whatsapp/media-templates" && req.method === "GET") {
+      return await templateCatalog(accessRole);
+    }
+
     if (pathname === "/api/messages/reaction" && req.method === "POST") {
       return json(await reactToMessage(await readJson(req)));
     }
 
     if (pathname === "/api/messages" && req.method === "POST") {
       const body = await readJson(req);
-      const message = await sendCrmMessage(body);
+      const message = await sendCrmMessage(body,accessRole);
       // Once the provider accepts the message, never tell the sender to resend
       // because of a later write/read error in the CRM. Keep the provider ID.
       try {
@@ -1047,7 +1051,8 @@ function getAccessRole(req: Request, pathname = "") {
   const team = pathname === "/api/team" || pathname.startsWith("/api/team/");
   const password = Deno.env.get("PANEL_PASSWORD") || "";
   const windowCheck = /^\/api\/conversations\/[^/]+\/window$/.test(pathname);
-  if (!password) return team || windowCheck ? "" : "ads";
+  const catalog = pathname === "/api/whatsapp/media-templates";
+  if (!password) return team || windowCheck || catalog ? "" : "ads";
   const header = req.headers.get("authorization") || "";
   let encodedCredentials = header.startsWith("Basic ") ? header.slice(6) : "";
   if (!encodedCredentials && req.method === "GET" && /^\/api\/media\/(whatsapp|message|file)\//.test(pathname)) {
@@ -1061,7 +1066,7 @@ function getAccessRole(req: Request, pathname = "") {
     return "";
   }
   const separator = decoded.indexOf(":");
-  if ((team || windowCheck) && separator < 0) return "";
+  if ((team || windowCheck || catalog || pathname === "/api/messages") && separator < 0) return "";
   const username = decoded.slice(0, separator);
   const incomingPassword = decoded.slice(separator + 1);
   const expectedUser = Deno.env.get("PANEL_USERNAME") || "";
@@ -1085,6 +1090,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
   if (pathname === "/api/stages" && ["GET", "POST"].includes(method)) return true;
   if (pathname === "/api/stages/chats" && method === "GET") return true;
+  if (method === "GET" && pathname === "/api/whatsapp/media-templates") return true;
   if (method === "GET" && pathname === "/api/conversations/search") return true;
   if (method === "GET" && /^\/api\/conversations\/[^/]+\/(messages|window)$/.test(pathname)) return true;
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
@@ -2486,15 +2492,112 @@ async function readWhatsAppWindow(id: string) {
   return response;
 }
 
-async function sendCrmMessage(body: any) {
+// Outside the service window a manual send must use a reviewed template.
+// Only static bodies with one photo/video header are supported. No arbitrary
+// text, URL, buttons or template components are accepted from the browser.
+function mediaTemplateAccess(role: string) {
+  return !!Deno.env.get("PANEL_PASSWORD") && !dualhookRuntimeEnabled() &&
+    (role === "ads" || (role === "sales" && !!Deno.env.get("SALES_PANEL_PASSWORD")));
+}
+
+function templateOption(row: any) {
+  if (!/^[a-z0-9_]{1,512}$/.test(row.name || "") || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(row.language || "") ||
+      !["UTILITY","MARKETING"].includes(row.category) || !Array.isArray(row.components) ||
+      row.components.length !== 2) return null;
+  const header = row.components.find((c:any) => c.type === "HEADER");
+  const body = row.components.find((c:any) => c.type === "BODY");
+  if (!["IMAGE","VIDEO"].includes(header?.format) || typeof body?.text !== "string" ||
+      !body.text.trim() || body.text.includes("{{")) return null;
+  return { name:row.name, language:row.language, category:row.category, status:row.status,
+    type:header.format.toLowerCase(), text:body.text };
+}
+
+async function readMediaTemplates(name = "") {
+  const account = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID") || "";
+  if (!/^\d+$/.test(account) || dualhookRuntimeEnabled()) throw new HttpError(503,"Revisa la conexión de WhatsApp Business.",false);
+  const tokens = uniqueTokens([whatsappAccessToken(), whatsappSendAccessToken()]);
+  for (const token of tokens) {
+    try {
+      const url = new URL(`https://graph.facebook.com/${graphVersion()}/${account}/message_templates`);
+      url.searchParams.set("fields","name,status,language,category,components");
+      url.searchParams.set("limit","100");
+      if (name) url.searchParams.set("name",name);
+      if (token === whatsappSendAccessToken() && whatsappSendAppSecret()) {
+        url.searchParams.set("appsecret_proof",await metaAppSecretProof(token,whatsappSendAppSecret()));
+      }
+      const response = await fetch(url, { headers:{authorization:"Bearer "+token}, signal:AbortSignal.timeout(6000), redirect:"error" });
+      if (!response.ok) continue;
+      const json = await response.json();
+      if (Array.isArray(json.data)) return json.data.map(templateOption).filter(Boolean);
+    } catch { /* A token may authorize sending but not template management. */ }
+  }
+  throw new HttpError(503,"No se pudieron consultar las plantillas de Meta. Inténtalo de nuevo.",false);
+}
+
+async function templateCatalog(role: string) {
+  const allowed = mediaTemplateAccess(role);
+  const templates = allowed ? await readMediaTemplates() : [];
+  const response = json({allowed, templates:templates.filter((t:any)=>t.status==="APPROVED"),
+    pending:[...new Set(templates.filter((t:any)=>t.status==="PENDING").map((t:any)=>t.type))]});
+  response.headers.set("cache-control","private, no-store");
+  return response;
+}
+
+async function confirmMediaTemplate(choice: any, chatId: string, to: string, media: any) {
+  if (!choice || choice.confirmed !== true || !/^[a-z0-9_]{1,512}$/.test(choice.name || "") ||
+      !media.id || media.id !== media.whatsappMediaId || !["image","video"].includes(media.type) ||
+      !media.storagePath || media.channel !== "whatsapp" || media.conversationId !== chatId) {
+    throw new HttpError(400,"Selecciona una foto o un video del chat y confirma la plantilla.",false);
+  }
+  const chat = await readItemById("conversations",chatId);
+  if (chat?.id !== chatId || chat.channel !== "whatsapp" || normalizeWhatsAppEventPhone(chat.phone || chat.contactId) !== to) {
+    throw new HttpError(400,"Revisa el destinatario del archivo.",false);
+  }
+  // Check status, category, content and language again after the upload. An
+  // edited, paused or reclassified template requires a new explicit review.
+  const current = (await readMediaTemplates(choice.name)).find((t:any) =>
+    t.status==="APPROVED" && t.name === choice.name && t.language === choice.language &&
+    t.type === media.type && t.category === choice.category && t.text === choice.text);
+  if (!current) throw new HttpError(409,"La plantilla cambió o ya no está aprobada. Vuelve a elegirla.",false);
+  return current;
+}
+
+async function sendMediaTemplate(to: string, media: any, option: any) {
+  const token = whatsappSendAccessToken();
+  const phone = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  if (!token || !phone) throw new HttpError(503,"Falta conectar WhatsApp para enviar la plantilla.",false);
+  const response = await postWhatsAppMessage(phone,token,{
+    messaging_product:"whatsapp", recipient_type:"individual", to, type:"template",
+    template:{name:option.name, language:{code:option.language},
+      components:[{type:"header",parameters:[{type:media.type,[media.type]:{id:media.id}}]}]},
+  },AbortSignal.timeout(25000));
+  const result = await response.json();
+  if (!response.ok) {
+    const code = Number(result.error?.code);
+    const reason = [132001,132015,132016].includes(code) ? "La plantilla no está disponible en Meta."
+      : code === 131042 ? "Revisa el método de pago de WhatsApp Business."
+      : "Meta rechazó el envío de la plantilla.";
+    throw new HttpError(502, reason + (code ? " Código " + code + "." : ""), response.status >= 500 || response.status === 408);
+  }
+  if (!result.messages?.[0]?.id) throw new HttpError(502,"No se pudo confirmar el envío. Revisa el chat antes de reintentar.",true);
+  return result.messages[0].id;
+}
+
+async function sendCrmMessage(body: any, role = "") {
   const channel = String(body.channel || "").trim();
   const conversationId = String(body.conversationId || "").trim();
   const to = normalizeChannelRecipient(channel, body.to || body.phone || body.contactId || "");
-  const textBody = String(body.text || "").trim();
+  let textBody = String(body.text || "").trim();
   const media = normalizeOutgoingMedia(body);
   const shareLink = body.shareLink === true;
   if (shareLink && (!media.storagePath || channel !== "whatsapp" || media.id || media.url || body.voice)) {
     throw new HttpError(400, "Selecciona el documento que quieres compartir.");
+  }
+  const useTemplate = body.mediaTemplate !== undefined;
+  if (useTemplate && !mediaTemplateAccess(role)) throw new HttpError(403,"Acceso no disponible para plantillas de WhatsApp.",false);
+  if (useTemplate && (channel !== "whatsapp" || textBody || body.replyToId !== undefined || shareLink || body.voice ||
+      !media.storagePath || !media.id || media.url)) {
+    throw new HttpError(400,"Envía solo un archivo con el texto aprobado, sin cita ni comentarios.",false);
   }
   // Overlap the indexed lookup with file validation and quote resolution.
   const windowHistory = channel === "whatsapp" && to && validActionId(conversationId) && (media.storagePath || body.replyToId)
@@ -2550,7 +2653,17 @@ async function sendCrmMessage(body: any) {
     throw new HttpError(400, "El comentario del archivo admite hasta 1024 caracteres.");
   }
   let providerMessageId: string = crypto.randomUUID();
-  if (channel === "whatsapp") {
+  let template;
+  if (useTemplate) {
+    template = await confirmMediaTemplate(body.mediaTemplate,conversationId,to,media);
+    const { inbound,rejected } = await (windowHistory || whatsappWindowHistory(conversationId,to));
+    if (whatsappWindowState(inbound,rejected).open !== false) {
+      throw new HttpError(409,"Actualiza el plazo de WhatsApp antes de enviar con plantilla.",false);
+    }
+    textBody = template.text;
+    await pauseAdsFaq(conversationId);
+    providerMessageId = await sendMediaTemplate(to,media,template);
+  } else if (channel === "whatsapp") {
     const { inbound,rejected } = await (windowHistory || whatsappWindowHistory(conversationId,to));
     if (whatsappWindowState(inbound,rejected).open === false) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
     await pauseAdsFaq(conversationId);
@@ -2577,6 +2690,7 @@ async function sendCrmMessage(body: any) {
     replyTo: target ? quotePreview(target.message) : null,
     record: {
       id: providerMessageId,
+      ...(template ? {mediaTemplate:{name:template.name,language:template.language,category:template.category}} : {}),
       ...(replyToId ? { replyToId } : {}),
       conversationId,
       channel,
@@ -6107,12 +6221,13 @@ async function uploadCrmMedia(form: FormData, faqQuestionId = "") {
   });
   if (!response.ok) throw new HttpError(502, "No se pudo guardar el archivo. Intenta de nuevo.");
   const metadata = { channel, conversationId, ...(faqQuestionId ? { purpose:"ads_faq",questionId:faqQuestionId } : {}), type, filename: file.name || filename, mimeType, ...(shareLink ? { shareLink: true } : {}), storagePath, size: file.size, at: new Date().toISOString(), ...(channel === "whatsapp" ? { whatsappTransport: dualhookRuntimeEnabled() ? "dualhook" : "meta", whatsappCredentialSource: Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") || "send" } : {}) };
-  await setSetting(`crmUpload:${storagePath}`, metadata);
-  if (faqQuestionId || shareLink) return { ok:true,...metadata };
-  if (channel === "whatsapp") {
+  if (channel === "whatsapp" && !faqQuestionId && !shareLink) {
     const upload = await uploadWhatsAppMedia(form);
+    // Bind the provider media ID to the actual file and chat for template sends.
+    await setSetting(`crmUpload:${storagePath}`, { ...metadata, whatsappMediaId:upload.mediaId });
     return { ...upload, storagePath };
   }
+  await setSetting(`crmUpload:${storagePath}`, metadata);
   return { ok: true, ...metadata };
 }
 

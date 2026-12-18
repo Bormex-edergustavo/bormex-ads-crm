@@ -8,11 +8,11 @@
     <link rel="stylesheet" href="styles.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="thread-media.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="message-actions.css?v=20261218-reply-1" />
-    <link rel="stylesheet" href="composer-reply.css?v=20261218-window-1" />
+    <link rel="stylesheet" href="composer-reply.css?v=20261218-camera-1" />
     <link rel="stylesheet" href="stages.css?v=20261218-counts-1" />
     <link rel="stylesheet" href="crm-motion.css?v=20261218-profile-1" />
     <link rel="stylesheet" href="reviews-motion.css?v=20261218-profile-1" />
-    <link rel="stylesheet" href="team.css?v=20261218-team-1" />
+    <link rel="stylesheet" href="team.css?v=20261218-groups-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -172,9 +172,14 @@
               <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
               <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
-            <button type="button" id="openTeam" data-team-open title="Equipo · Previas y Compras" aria-label="Equipo · Previas y Compras" aria-haspopup="dialog">
-              <i data-lucide="users-round"></i><span>Equipo</span><b id="teamPending" data-team-count hidden></b>
-            </button>
+            <div class="team-shortcuts" role="group" aria-label="Solicitudes internas">
+              <button type="button" data-team-open="preview" title="Abrir Previas" aria-label="Abrir Previas" aria-haspopup="dialog">
+                <i data-lucide="image"></i><span>Previas</span><b data-team-count="preview" hidden></b>
+              </button>
+              <button type="button" data-team-open="purchase" title="Abrir Compras" aria-label="Abrir Compras" aria-haspopup="dialog">
+                <i data-lucide="shopping-bag"></i><span>Compras</span><b data-team-count="purchase" hidden></b>
+              </button>
+            </div>
             <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
@@ -246,6 +251,10 @@
                   <header class="reply-preview-top">
                     <button type="button" class="chat-icon-button" data-cancel-selection aria-label="Cancelar selección" title="Cancelar selección"><i data-lucide="x"></i></button>
                     <div class="reply-title"><strong id="replyFilename"></strong><small id="replyFileInfo"></small></div>
+                    <button type="button" id="replyVideoAudio" data-toggle-video-audio hidden>
+                      <span data-sound-on><i data-lucide="volume-2"></i></span><span data-sound-off hidden><i data-lucide="volume-x"></i></span>
+                      <span data-audio-action></span>
+                    </button>
                     <a class="chat-icon-button" id="replyDownload" title="Guardar copia" aria-label="Guardar copia" download><i data-lucide="download"></i></a>
                     <button type="button" class="chat-icon-button" data-remove-reply-file aria-label="Quitar archivo" title="Quitar archivo"><i data-lucide="trash-2"></i></button>
                   </header>
@@ -262,6 +271,7 @@
                 </section>
                 <aside data-wa-window hidden role="status">
                   <div><strong>WhatsApp · Plazo de 24 horas cerrado</strong><span data-wa-hint></span></div>
+                  <button type="button" data-wa-template hidden>Usar plantilla</button>
                   <button type="button" data-wa-share hidden title="Elige la app y el destinatario">Compartir foto</button>
                   <a data-wa-native target="_blank" rel="noopener noreferrer" title="Abrir el chat para adjuntar la foto manualmente">Abrir WhatsApp</a>
                   <button type="button" data-wa-check>Actualizar</button>
@@ -280,7 +290,7 @@
                     <div class="chat-popover-content">
                       <button type="button" data-pick="mediaFile"><i data-lucide="file-text"></i>Documento</button>
                       <button type="button" data-pick="galleryFile"><i data-lucide="image"></i>Fotos y videos</button>
-                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara</button>
+                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara · Foto o video</button>
                       <button type="button" data-pick="audioFile"><i data-lucide="headphones"></i>Audio</button>
                       <button type="button" data-record-voice><i data-lucide="mic"></i>Nota de voz</button>
                       <p id="replyMediaStatus" class="reply-media-status"></p>
@@ -291,6 +301,7 @@
                   <input name="galleryFile" type="file" accept="image/*,video/*,.heic,.heif,.mov,.m4v" multiple hidden />
                   <input name="audioFile" type="file" accept="audio/*,.oga,.opus,.amr,.m4a" multiple hidden />
                   <input name="cameraFile" type="file" accept="image/*" capture="environment" hidden />
+                  <input name="cameraVideoFile" type="file" accept="video/*" capture="environment" hidden />
                   <details class="chat-popover composer-emojis">
                     <summary class="chat-icon-button" aria-label="Emojis" title="Emojis"><i data-lucide="smile"></i></summary>
                     <div class="chat-popover-content emoji-picker" aria-label="Seleccionar emoji">
@@ -302,12 +313,31 @@
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
               </form>
-              <dialog id="replyCamera" aria-label="Tomar foto">
+              <dialog id="replyCamera" aria-label="Cámara">
+                <header>
+                  <button type="button" data-close-camera title="Cancelar y cerrar cámara" aria-label="Cancelar y cerrar cámara"><i data-lucide="x"></i></button>
+                  <strong>Cámara</strong>
+                  <span id="cameraTimer" hidden>0:00</span>
+                  <button type="button" data-switch-camera title="Cambiar cámara" aria-label="Cambiar cámara"><i data-lucide="switch-camera"></i></button>
+                </header>
                 <video autoplay muted playsinline></video>
-                <div>
-                  <button type="button" class="chat-icon-button" data-close-camera title="Cerrar cámara" aria-label="Cerrar cámara"><i data-lucide="x"></i></button>
-                  <button type="button" data-take-photo><i data-lucide="camera"></i> Tomar foto</button>
-                </div>
+                <footer>
+                  <section class="camera-options" aria-label="Opciones de cámara">
+                    <nav aria-label="Modo de cámara">
+                      <button type="button" data-camera-mode="photo" aria-pressed="true">Foto</button>
+                      <button type="button" data-camera-mode="video" aria-pressed="false">Video</button>
+                    </nav>
+                    <button type="button" data-camera-audio aria-pressed="false" hidden>
+                      <span data-mic-off><i data-lucide="mic-off"></i>Sin audio</span>
+                      <span data-mic-on hidden><i data-lucide="mic"></i>Con audio</span>
+                    </button>
+                  </section>
+                  <p id="cameraNotice" role="status"></p>
+                  <button type="button" data-take-photo><i data-lucide="camera"></i>Tomar foto</button>
+                  <button type="button" data-record-video hidden><i data-lucide="video"></i>Grabar video</button>
+                  <button type="button" data-stop-video hidden><i data-lucide="square"></i>Detener video</button>
+                  <button type="button" data-native-camera hidden>Usar cámara del dispositivo</button>
+                </footer>
               </dialog>
             </div>
             <aside class="crm-contact-panel" id="crmContactPanel" aria-label="Información del contacto" hidden>
@@ -670,13 +700,13 @@
     </dialog>
     <script src="thread-media.js?v=20261218-profile-1"></script>
     <script src="message-actions.js?v=20261218-profile-1"></script>
-    <script src="composer.js?v=20261218-window-1"></script>
+    <script src="composer.js?v=20261218-camera-1"></script>
     <script src="stages.js?v=20261218-team-1"></script>
     <script src="payment-reviews.js?v=20261218-profile-1"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script src="crm-motion.js?v=20261218-profile-1"></script>
-    <script src="team.js?v=20261218-team-1"></script>
-    <script src="app.js?v=20261218-window-1"></script>
+    <script src="team.js?v=20261218-groups-1"></script>
+    <script src="app.js?v=20261218-groups-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

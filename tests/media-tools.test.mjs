@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareWhatsAppMedia as prepare } from '../media-tools.js';
+import { hasAudioTrack, prepareWhatsAppMedia as prepare } from '../media-tools.js';
 
 const MB = 1024 * 1024;
 const file = (name, type, data = 'fixture') => new File([data], name, { type });
@@ -105,4 +105,40 @@ test('Abort before conversion prevents all local worker and upload work', async 
     controller.abort();
     await assert.rejects(prepare(file('prueba', ''), { type, signal: controller.signal }), { name: 'AbortError' });
   }
+});
+
+test('Read audio from track headers, even with media data before the track table', async () => {
+  const video = track('vide', 'avc1'), audio = track('soun', 'mp4a');
+  const payload = box('mdat', Buffer.from('soun and mp4a can occur inside a silent frame'));
+  const silent = file('sin-sonido.mp4', 'video/mp4', Buffer.concat([payload, box('moov', video)]));
+  assert.equal(await hasAudioTrack(silent), false);
+  assert.equal(await prepare(silent, { type: 'video', mute: true }), silent);
+  const camera = file('toma.mov', 'video/quicktime', Buffer.concat([payload, box('moov', video, audio, audio)]));
+  assert.equal(await hasAudioTrack(camera), true);
+  const unsupported = file('toma.webm', 'video/webm');
+  assert.equal(await hasAudioTrack(unsupported), null);
+  await assert.rejects(prepare(unsupported, { type: 'video', mute: true }), { code: 'VIDEO_INCOMPATIBLE' });
+  const hevc = file('toma.mp4', 'video/mp4', box('moov', track('vide', 'hvc1'), audio));
+  assert.equal(await hasAudioTrack(hevc), true);
+  await assert.rejects(prepare(hevc, { type: 'video', mute: true }), { code: 'VIDEO_INCOMPATIBLE' });
+});
+
+test('A cancelled read never authorizes muting, even for cached tracks', async () => {
+  const input = file('video.mp4', 'video/mp4', box('moov', track('vide', 'avc1'), track('soun', 'mp4a')));
+  const controller = new AbortController();
+  const progress = hasAudioTrack(input, controller.signal);
+  controller.abort();
+  await assert.rejects(progress, { name: 'AbortError' });
+  assert.equal(await hasAudioTrack(input), true);
+  await assert.rejects(hasAudioTrack(input, controller.signal), { name: 'AbortError' });
+  assert.equal(await prepare(input, { type: 'video' }), input);
+});
+
+test('Muting can remove unsupported audio tracks without requesting video conversion', async () => {
+  const input = file('prueba.mov', 'video/quicktime',
+    box('moov', track('vide', 'avc3'), track('soun', 'Opus'), track('soun', 'mp4a')));
+  const controller = new AbortController();
+  await assert.rejects(prepare(input, { type: 'video', mute: true, signal: controller.signal,
+    onProgress: () => controller.abort() }), { name: 'AbortError' });
+  await assert.rejects(prepare(input, { type: 'video', mute: false }), { code: 'VIDEO_INCOMPATIBLE' });
 });

@@ -1,27 +1,51 @@
 /* The team dialog belongs to the CRM, but has its own indigo controls and
    private editor. Keep these selectors out of the customer conversation. */
-body.team-disabled [data-team-open], body.team-disabled [data-team-create] { display: none !important; }
+body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { display: none !important; }
 /* Keep the account menu, including Salir, above the search and read filters. */
 #crmView .crm-list-panel > .inbox-heading { z-index: 4; }
-#stageBar #openTeam {
-  position: relative; flex: none; color: #4048a7; background: #eef0ff;
-  font-weight: 600; padding-inline: 12px; gap: 6px;
+#stageBar .team-shortcuts { display: flex; flex: none; align-items: center; gap: 5px; padding-left: 4px; }
+#crmView :is([data-team-open], [data-team-create]) {
+  --group-color: #424bad; --group-soft: #eef0ff; --group-hover: #dfe3ff;
 }
-#stageBar #openTeam:hover { background: #dee3ff; }
-#stageBar #openTeam:focus-visible { outline-color: #4f56ce; }
-#stageBar #teamPending {
+#crmView :is([data-team-open="purchase"], [data-team-create="purchase"]) {
+  --group-color: #11608b; --group-soft: #e6f4fc; --group-hover: #d2ebfb;
+}
+#stageBar .team-shortcuts button {
+  color: var(--group-color); background: var(--group-soft); font-weight: 600; padding-inline: 10px; gap: 6px;
+}
+#stageBar .team-shortcuts button:hover { background: var(--group-hover); }
+#stageBar .team-shortcuts button:focus-visible { outline-color: var(--group-color); }
+#stageBar [data-team-count] {
   display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px;
-  background: #4c53bd; color: white; border-radius: 14px; font-size: 11px; min-width: 19px;
+  background: var(--group-color); color: white; border-radius: 14px; font-size: 11px; min-width: 19px;
+  font-variant-numeric: tabular-nums;
 }
-#crmView button[data-team-create] { color: #424bad; }
-#crmView .contact-sale-button[data-team-create] { background: #eef0ff; margin-bottom: 9px; }
-#crmView .contact-sale-button[data-team-create]:hover { background: #dee3ff; }
-@media (max-width: 760px) {
-  #stageBar #openTeam { width: 36px; padding: 0; }
-  #stageBar #openTeam span { display: none; }
-  #stageBar #teamPending { position: absolute; right: -4px; top: -5px; padding: 2px 4px; min-width: 16px; font-size: 10px; }
+#crmView .team-menu summary { color: #424bad; }
+#crmView .team-menu[open] summary { background: #e2e5f9; }
+#crmView .team-menu .chat-popover-content { right: -63px; width: 193px; padding: 6px; }
+#crmView :is(.team-menu, .contact-commercial-section) button[data-team-create] {
+  display: flex; align-items: center; gap: 10px; color: var(--group-color);
+  border: 0; border-radius: 8px; font-size: 14px; padding: 11px 12px;
+}
+#crmView .contact-commercial-section button[data-team-create] { margin-bottom: 9px; background: var(--group-soft); }
+#crmView :is(.team-menu, .contact-commercial-section) button[data-team-create]:hover { background: var(--group-hover); }
+#crmView [data-team-create] svg { width: 19px; height: 19px; }
+@media (max-width: 900px) {
+  #stageBar .team-shortcuts button { padding-inline: 8px; font-size: 12px; gap: 4px; }
+  #stageBar .team-shortcuts svg { width: 16px; height: 16px; }
+}
+@media (max-width: 595px) {
+  body:not(.team-disabled) #stageBar {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px;
+  }
+  #stageBar .team-shortcuts {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); grid-column: 1/-1;
+    grid-row: 2; padding: 0; gap: 6px;
+  }
+  #stageBar .team-shortcuts button { min-height: 34px; padding-inline: 3px; }
 }
 @media (max-width: 360px) {
+  #stageBar [data-team-count] { padding-inline: 4px; font-size: 10px; }
   /* Tapping the name opens the same contact panel as the trailing menu. */
   body:not(.team-disabled) #crmView .thread-header-actions [data-toggle-contact-info] { display: none; }
   #crmView .thread-header [data-open-avatar] { margin-right: 0; }
@@ -74,6 +98,10 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
   border-radius: 13px; background: var(--team-soft); color: var(--team-accent);
 }
 #teamDialog .team-symbol svg { width: 23px; height: 23px; }
+#teamDialog[data-kind=purchase] .team-symbol { color: #11608b; background: #e6f4fc; }
+#teamDialog [data-team-kind=purchase][aria-pressed=true] { color: #11608b; }
+#teamDialog [data-team-kind=purchase][aria-pressed=true] b { background: #d7edfb; }
+#teamDialog .team-target [data-team-target=purchase][aria-pressed=true] { background: #e6f4fc; color: #11608b; box-shadow: inset 0 0 0 1px #8dbfdd; }
 #teamDialog .team-heading { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
 #teamDialog h2 { font-size: 21px; font-weight: 650; letter-spacing: -.5px; }
 #teamDialog .team-heading span, #teamDialog footer span {

@@ -1,6 +1,6 @@
 // All conversions happen on this device. Only the resulting File goes to the composer.
 // https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media#supported-media-types
-import { prepareWhatsAppVideo, withMediaWorker, WHATSAPP_VIDEO_LIMIT } from './video-tools.js?v=20261218-1';
+import { prepareWhatsAppVideo, withMediaWorker, WHATSAPP_VIDEO_LIMIT, MAX_VIDEO_INPUT } from './video-tools.js?v=20261218-mute-1';
 
 const MB = 1024 * 1024;
 const MAX_IMAGE = 5 * MB;
@@ -88,7 +88,7 @@ async function prepareAudio(file, { voice, signal, onProgress, mime }) {
 
 // Inspect MP4 sample descriptions, skipping pixel and audio data. Searching the
 // raw file for "hvc1" can match a title or the contents of a frame.
-function supportsVideoTracks(bytes) {
+function inspectTrackTable(bytes) {
   const data = new DataView(bytes);
   const tag = offset => String.fromCharCode(...new Uint8Array(bytes, offset, 4));
   function* boxes(from, end, path) {
@@ -105,29 +105,67 @@ function supportsVideoTracks(bytes) {
       at += size;
     }
   }
-  let video = 0, audio = 0;
+  const video = [], audio = [];
   for (const track of boxes(0, bytes.byteLength, ['moov', 'trak', 'mdia'])) {
     const handler = boxes(track.from, track.end, ['hdlr']).next().value;
-    if (!handler || handler.from + 12 > handler.end) return false;
+    if (!handler || handler.from + 12 > handler.end) return null;
     const kind = tag(handler.from + 8);
     if (!['vide', 'soun'].includes(kind)) continue;
     const table = boxes(track.from, track.end, ['minf', 'stbl', 'stsd']).next().value;
-    if (!table || table.from + 16 > table.end) return false;
-    const codec = tag(table.from + 12);
-    if (kind === 'vide' && (!['avc1', 'avc3'].includes(codec) || ++video > 1)) return false;
-    if (kind === 'soun' && (codec !== 'mp4a' || ++audio > 1)) return false;
+    if (!table || table.from + 16 > table.end) return null;
+    (kind === 'vide' ? video : audio).push(tag(table.from + 12));
   }
-  return video === 1;
+  return video.length ? { video, audio } : null;
+}
+
+// Read just the movie metadata, including when a camera writes it after a
+// large media payload. Files are immutable, so the composer can reuse this
+// result while switching between the original and a muted draft.
+const trackCache = new WeakMap();
+async function videoTracks(file, signal) {
+  signal?.throwIfAborted();
+  if (!file?.size || file.size > MAX_VIDEO_INPUT) return null;
+  if (trackCache.has(file)) return trackCache.get(file);
+  for (let at = 0, boxes = 0; at + 8 <= file.size && boxes < 256; boxes++) {
+    const header = new DataView(await file.slice(at, at + 16).arrayBuffer());
+    signal?.throwIfAborted();
+    let size = header.getUint32(0) || file.size - at;
+    if (size === 1) {
+      if (header.byteLength < 16) return null;
+      size = Number(header.getBigUint64(8));
+      if (size < 16) return null;
+    }
+    if (size < 8 || size > file.size - at) return null;
+    if (header.getUint32(4) === 0x6d6f6f76) { // moov
+      const bytes = await file.slice(at, at + size).arrayBuffer();
+      signal?.throwIfAborted();
+      const tracks = inspectTrackTable(bytes);
+      trackCache.set(file, tracks);
+      return tracks;
+    }
+    at += size;
+  }
+  return null;
+}
+
+export async function hasAudioTrack(file, signal) {
+  const tracks = await videoTracks(file, signal);
+  return tracks ? tracks.audio.length > 0 : null;
 }
 
 async function prepareVideo(file, options) {
-  if (file.size > WHATSAPP_VIDEO_LIMIT || options.convertVideo) return prepareWhatsAppVideo(file, options);
+  if (file.size > options.videoLimit || options.convertVideo) return prepareWhatsAppVideo(file, options);
   const mime = videoTypes.get(extension(file));
-  if (!mime || !supportsVideoTracks(await file.arrayBuffer())) {
+  const tracks = await videoTracks(file, options.signal);
+  const compatible = tracks?.video.length === 1 && ['avc1', 'avc3'].includes(tracks.video[0]);
+  // A muted copy can discard incompatible or multiple audio streams and
+  // repackage an H.264 camera MOV without re-encoding any frames.
+  if (!compatible || (!options.mute && (!mime || tracks.audio.length > 1 || tracks.audio.some(codec => codec !== 'mp4a')))) {
     const error = new Error('WhatsApp necesita video MP4 o 3GP con H.264 y audio AAC opcional. Puedes preparar una copia compatible.');
     error.code = 'VIDEO_INCOMPATIBLE';
     throw error;
   }
+  if (options.mute && (tracks.audio.length || !mime)) return prepareWhatsAppVideo(file, options);
   return setMime(file, mime);
 }
 
@@ -232,12 +270,13 @@ async function preparePhoto(file, options) {
   }
 }
 
-export async function prepareWhatsAppMedia(file, { type, voice = false, convertVideo = false, signal, onProgress = () => {} } = {}) {
+export async function prepareWhatsAppMedia(file, { type, voice = false, convertVideo = false, mute = false,
+  videoLimit = WHATSAPP_VIDEO_LIMIT, signal, onProgress = () => {} } = {}) {
   signal?.throwIfAborted();
   if (!file?.size) throw new Error('El archivo está vacío. Selecciona otro.');
   if (file.size > 100 * MB) throw new Error('Selecciona un archivo de hasta 100 MB.');
   const mime = (file.type || '').split(';')[0].trim().toLowerCase();
-  const options = { voice, convertVideo, signal, onProgress, mime };
+  const options = { voice, convertVideo, mute, videoLimit, signal, onProgress, mime };
   let result;
   switch (type) {
     case 'document': result = prepareDocument(file, mime); break;

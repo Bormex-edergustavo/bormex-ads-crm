@@ -2959,6 +2959,98 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView [data-wa-window] { padding-block: 4px; max-height: 25dvh; overflow:auto; }
 }
 
+/* Device camera and per-file sound selection */
+#crmView #replyVideoAudio,
+#crmView #replyCamera button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 38px; padding: 7px 12px; border: 0; border-radius: 24px;
+  font-size: 14px; line-height: 1.3; font-weight: 600; white-space: nowrap;
+  color: inherit; background: transparent; box-shadow: none;
+}
+#crmView #replyCamera :is(button, span)[hidden],
+#crmView #replyVideoAudio[hidden], #crmView #replyVideoAudio span[hidden] { display: none !important; }
+#crmView #replyCamera :is(button,span) svg,
+#crmView #replyVideoAudio svg { width: 19px; height: 19px; flex: none; }
+#crmView #replyVideoAudio { color: #225447; font-size: 13px; background: #e1eee9; }
+#crmView #replyVideoAudio span { display: inline-flex; }
+#crmView #replyVideoAudio[aria-pressed="true"] { background: #007962; color: #fff; }
+#crmView #replyCamera {
+  width: min(570px,96vw); max-width: 96vw; max-height: 94dvh;
+  padding: 0; margin: auto; border-radius: 24px; overflow: auto;
+  background: #101b22; color: white; box-shadow: 0 20px 65px #0005;
+}
+#crmView #replyCamera header {
+  min-height: 56px; padding: 8px 12px; display: grid; align-items: center;
+  grid-template-columns: 42px 1fr 42px; font-size: 15px; text-align: center;
+}
+#crmView #replyCamera header button { width: 40px; height: 40px; padding: 0; background: #ffffff14; }
+#crmView #replyCamera header button:hover { background: #ffffff26; }
+#crmView #replyCamera.is-recording header strong { display:none; }
+#crmView #cameraTimer {
+  display: inline-flex; align-items: center; gap: 7px; justify-self: center;
+  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+#crmView #cameraTimer::before { content: ""; width: 10px; height: 10px; background: #ff635f; border-radius: 50%; }
+#crmView #replyCamera video {
+  display: block; width: 100%; max-width: none; height: clamp(125px,calc(90dvh - 245px),520px);
+  object-fit: contain; border-radius: 0; background: #050b10;
+}
+#crmView #replyCamera.use-device video { display: none; }
+#crmView #replyCamera footer {
+  display: flex; align-items: center; justify-content: center; flex-direction: column;
+  gap: 12px; padding: 16px 12px max(18px,env(safe-area-inset-bottom));
+}
+#crmView #replyCamera .camera-options,
+#crmView #replyCamera nav,
+#crmView #replyCamera [data-camera-audio] span { display:flex; justify-content: center; align-items: center; gap: 8px; }
+#crmView #replyCamera nav { border-radius: 24px; background: #ffffff17; gap: 0; padding: 3px; }
+#crmView #replyCamera nav button { min-height: 34px; padding-inline: 16px; font-size: 13px; color: #d2e0e9; }
+#crmView #replyCamera nav [aria-pressed="true"] { color: #102129; background: #fff; }
+#crmView #replyCamera [data-camera-audio] { background: #ffffff17; font-size: 13px; min-height: 40px; }
+#crmView #replyCamera [data-camera-audio][aria-pressed="true"] { background: #cbffec; color: #065044; }
+#crmView #replyCamera footer > button { background: #22ce9e; min-height: 46px; min-width: 174px; padding-inline: 20px; color: #032e25; }
+#crmView #replyCamera [data-stop-video] { background: #c92343; color:#fff; }
+#crmView #replyCamera [data-stop-video] svg { fill: currentColor; width: 14px; }
+#crmView #replyCamera button:disabled { cursor: default; opacity: .72; }
+#crmView #replyCamera button:focus-visible { outline: 2px solid #62fbd4; outline-offset: 2px; }
+#crmView #cameraNotice { color: #d2e0e9; font-size: 13px; line-height: 1.35; text-align: center; margin: 0; }
+#crmView #cameraNotice:empty { display: none; }
+#crmView .reply-preview-top { container-type:inline-size; }
+@container (max-width: 510px) {
+  #crmView #replyVideoAudio { padding: 7px; width: 38px; }
+  #crmView #replyVideoAudio [data-audio-action] { display: none; }
+  #crmView .reply-title small { line-height: 1.25; }
+}
+@media (max-height: 480px) {
+  #crmView #replyCamera header { min-height: 42px; padding-block: 3px; }
+  #crmView #replyCamera video { height: max(110px, calc(94dvh - 166px)); }
+  #crmView #replyCamera footer { padding-block: 7px; gap: 7px; }
+}
+
+#crmView [data-wa-window] button[data-wa-template] { background:#00735e; color:#fff; }
+#crmView [data-wa-window] [data-wa-share] { background:#fff; color:#006955; }
+#waTemplateReview {
+  width:min(440px, calc(100vw - 24px)); max-height:calc(100dvh - 32px); overflow:auto; padding:20px;
+  margin:auto; border:0; background:white; color:#162f35; border-radius:20px;
+  box-shadow:0 18px 60px #132c3f40; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+#waTemplateReview::backdrop { background:#15293872; }
+#waTemplateReview header, #waTemplateReview .wa-template-file, #waTemplateReview .wa-template-confirm {
+  display:flex; align-items:center; gap:12px; margin-bottom:14px;
+}
+#waTemplateReview header { justify-content:space-between; }
+#waTemplateReview h2 { margin:0; font-size:19px; }
+#waTemplateReview p { margin:12px 0; color:#48616b; overflow-wrap:anywhere; }
+#waTemplateReview button { border:0; border-radius:20px; color:#155c51; background:#e7f5ef; font-size:22px; padding:0; width:36px; height:36px; }
+#waTemplateReview .wa-template-file :is(img,video) { width:108px; height:90px; border-radius:10px; object-fit:contain; background:#edf1f3; }
+#waTemplateReview .wa-template-file div { min-width:0; overflow-wrap:anywhere; }
+#waTemplateReview small { display:block; margin-top:4px; color:#516973; }
+#waTemplateReview select { display:block; width:100%; margin:6px 0; border:1px solid #ccd8df; border-radius:10px; font-size:15px; background:#fff; }
+#waTemplateReview .wa-template-body { border-radius:12px; padding:12px; background:#ddf8d8; color:#14262e; white-space:pre-wrap; }
+#waTemplateReview .wa-template-confirm input { flex:none; width:18px; height:18px; margin:0; accent-color:#00735e; }
+#waTemplateReview [data-wa-confirm] { width:100%; height:42px; background:#00735e; color:white; font-size:14px; }
+#waTemplateReview [data-wa-confirm]:disabled { opacity:.48; cursor:default; }
+
 </style>
     <style>
 /* Keep the composer anchored as the stage bar appears and on narrow screens. */
@@ -3421,28 +3513,52 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
     <style>
 /* The team dialog belongs to the CRM, but has its own indigo controls and
    private editor. Keep these selectors out of the customer conversation. */
-body.team-disabled [data-team-open], body.team-disabled [data-team-create] { display: none !important; }
+body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { display: none !important; }
 /* Keep the account menu, including Salir, above the search and read filters. */
 #crmView .crm-list-panel > .inbox-heading { z-index: 4; }
-#stageBar #openTeam {
-  position: relative; flex: none; color: #4048a7; background: #eef0ff;
-  font-weight: 600; padding-inline: 12px; gap: 6px;
+#stageBar .team-shortcuts { display: flex; flex: none; align-items: center; gap: 5px; padding-left: 4px; }
+#crmView :is([data-team-open], [data-team-create]) {
+  --group-color: #424bad; --group-soft: #eef0ff; --group-hover: #dfe3ff;
 }
-#stageBar #openTeam:hover { background: #dee3ff; }
-#stageBar #openTeam:focus-visible { outline-color: #4f56ce; }
-#stageBar #teamPending {
+#crmView :is([data-team-open="purchase"], [data-team-create="purchase"]) {
+  --group-color: #11608b; --group-soft: #e6f4fc; --group-hover: #d2ebfb;
+}
+#stageBar .team-shortcuts button {
+  color: var(--group-color); background: var(--group-soft); font-weight: 600; padding-inline: 10px; gap: 6px;
+}
+#stageBar .team-shortcuts button:hover { background: var(--group-hover); }
+#stageBar .team-shortcuts button:focus-visible { outline-color: var(--group-color); }
+#stageBar [data-team-count] {
   display: inline-flex; align-items: center; justify-content: center; padding: 2px 6px;
-  background: #4c53bd; color: white; border-radius: 14px; font-size: 11px; min-width: 19px;
+  background: var(--group-color); color: white; border-radius: 14px; font-size: 11px; min-width: 19px;
+  font-variant-numeric: tabular-nums;
 }
-#crmView button[data-team-create] { color: #424bad; }
-#crmView .contact-sale-button[data-team-create] { background: #eef0ff; margin-bottom: 9px; }
-#crmView .contact-sale-button[data-team-create]:hover { background: #dee3ff; }
-@media (max-width: 760px) {
-  #stageBar #openTeam { width: 36px; padding: 0; }
-  #stageBar #openTeam span { display: none; }
-  #stageBar #teamPending { position: absolute; right: -4px; top: -5px; padding: 2px 4px; min-width: 16px; font-size: 10px; }
+#crmView .team-menu summary { color: #424bad; }
+#crmView .team-menu[open] summary { background: #e2e5f9; }
+#crmView .team-menu .chat-popover-content { right: -63px; width: 193px; padding: 6px; }
+#crmView :is(.team-menu, .contact-commercial-section) button[data-team-create] {
+  display: flex; align-items: center; gap: 10px; color: var(--group-color);
+  border: 0; border-radius: 8px; font-size: 14px; padding: 11px 12px;
+}
+#crmView .contact-commercial-section button[data-team-create] { margin-bottom: 9px; background: var(--group-soft); }
+#crmView :is(.team-menu, .contact-commercial-section) button[data-team-create]:hover { background: var(--group-hover); }
+#crmView [data-team-create] svg { width: 19px; height: 19px; }
+@media (max-width: 900px) {
+  #stageBar .team-shortcuts button { padding-inline: 8px; font-size: 12px; gap: 4px; }
+  #stageBar .team-shortcuts svg { width: 16px; height: 16px; }
+}
+@media (max-width: 595px) {
+  body:not(.team-disabled) #stageBar {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px;
+  }
+  #stageBar .team-shortcuts {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); grid-column: 1/-1;
+    grid-row: 2; padding: 0; gap: 6px;
+  }
+  #stageBar .team-shortcuts button { min-height: 34px; padding-inline: 3px; }
 }
 @media (max-width: 360px) {
+  #stageBar [data-team-count] { padding-inline: 4px; font-size: 10px; }
   /* Tapping the name opens the same contact panel as the trailing menu. */
   body:not(.team-disabled) #crmView .thread-header-actions [data-toggle-contact-info] { display: none; }
   #crmView .thread-header [data-open-avatar] { margin-right: 0; }
@@ -3495,6 +3611,10 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
   border-radius: 13px; background: var(--team-soft); color: var(--team-accent);
 }
 #teamDialog .team-symbol svg { width: 23px; height: 23px; }
+#teamDialog[data-kind=purchase] .team-symbol { color: #11608b; background: #e6f4fc; }
+#teamDialog [data-team-kind=purchase][aria-pressed=true] { color: #11608b; }
+#teamDialog [data-team-kind=purchase][aria-pressed=true] b { background: #d7edfb; }
+#teamDialog .team-target [data-team-target=purchase][aria-pressed=true] { background: #e6f4fc; color: #11608b; box-shadow: inset 0 0 0 1px #8dbfdd; }
 #teamDialog .team-heading { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
 #teamDialog h2 { font-size: 21px; font-weight: 650; letter-spacing: -.5px; }
 #teamDialog .team-heading span, #teamDialog footer span {
@@ -3898,9 +4018,14 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
               <button type="button" data-stage-scroll="-1" aria-label="Ver estatus anteriores" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
               <button type="button" data-stage-scroll="1" aria-label="Ver más estatus" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
             </div>
-            <button type="button" id="openTeam" data-team-open title="Equipo · Previas y Compras" aria-label="Equipo · Previas y Compras" aria-haspopup="dialog">
-              <i data-lucide="users-round"></i><span>Equipo</span><b id="teamPending" data-team-count hidden></b>
-            </button>
+            <div class="team-shortcuts" role="group" aria-label="Solicitudes internas">
+              <button type="button" data-team-open="preview" title="Abrir Previas" aria-label="Abrir Previas" aria-haspopup="dialog">
+                <i data-lucide="image"></i><span>Previas</span><b data-team-count="preview" hidden></b>
+              </button>
+              <button type="button" data-team-open="purchase" title="Abrir Compras" aria-label="Abrir Compras" aria-haspopup="dialog">
+                <i data-lucide="shopping-bag"></i><span>Compras</span><b data-team-count="purchase" hidden></b>
+              </button>
+            </div>
             <button type="button" data-stage-edit title="Editar estatus" aria-label="Editar estatus" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
@@ -3972,6 +4097,10 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
                   <header class="reply-preview-top">
                     <button type="button" class="chat-icon-button" data-cancel-selection aria-label="Cancelar selección" title="Cancelar selección"><i data-lucide="x"></i></button>
                     <div class="reply-title"><strong id="replyFilename"></strong><small id="replyFileInfo"></small></div>
+                    <button type="button" id="replyVideoAudio" data-toggle-video-audio hidden>
+                      <span data-sound-on><i data-lucide="volume-2"></i></span><span data-sound-off hidden><i data-lucide="volume-x"></i></span>
+                      <span data-audio-action></span>
+                    </button>
                     <a class="chat-icon-button" id="replyDownload" title="Guardar copia" aria-label="Guardar copia" download><i data-lucide="download"></i></a>
                     <button type="button" class="chat-icon-button" data-remove-reply-file aria-label="Quitar archivo" title="Quitar archivo"><i data-lucide="trash-2"></i></button>
                   </header>
@@ -3988,6 +4117,7 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
                 </section>
                 <aside data-wa-window hidden role="status">
                   <div><strong>WhatsApp · Plazo de 24 horas cerrado</strong><span data-wa-hint></span></div>
+                  <button type="button" data-wa-template hidden>Usar plantilla</button>
                   <button type="button" data-wa-share hidden title="Elige la app y el destinatario">Compartir foto</button>
                   <a data-wa-native target="_blank" rel="noopener noreferrer" title="Abrir el chat para adjuntar la foto manualmente">Abrir WhatsApp</a>
                   <button type="button" data-wa-check>Actualizar</button>
@@ -4006,7 +4136,7 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
                     <div class="chat-popover-content">
                       <button type="button" data-pick="mediaFile"><i data-lucide="file-text"></i>Documento</button>
                       <button type="button" data-pick="galleryFile"><i data-lucide="image"></i>Fotos y videos</button>
-                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara</button>
+                      <button type="button" data-camera><i data-lucide="camera"></i>Cámara · Foto o video</button>
                       <button type="button" data-pick="audioFile"><i data-lucide="headphones"></i>Audio</button>
                       <button type="button" data-record-voice><i data-lucide="mic"></i>Nota de voz</button>
                       <p id="replyMediaStatus" class="reply-media-status"></p>
@@ -4017,6 +4147,7 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
                   <input name="galleryFile" type="file" accept="image/*,video/*,.heic,.heif,.mov,.m4v" multiple hidden />
                   <input name="audioFile" type="file" accept="audio/*,.oga,.opus,.amr,.m4a" multiple hidden />
                   <input name="cameraFile" type="file" accept="image/*" capture="environment" hidden />
+                  <input name="cameraVideoFile" type="file" accept="video/*" capture="environment" hidden />
                   <details class="chat-popover composer-emojis">
                     <summary class="chat-icon-button" aria-label="Emojis" title="Emojis"><i data-lucide="smile"></i></summary>
                     <div class="chat-popover-content emoji-picker" aria-label="Seleccionar emoji">
@@ -4028,12 +4159,31 @@ body.team-disabled [data-team-open], body.team-disabled [data-team-create] { dis
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
               </form>
-              <dialog id="replyCamera" aria-label="Tomar foto">
+              <dialog id="replyCamera" aria-label="Cámara">
+                <header>
+                  <button type="button" data-close-camera title="Cancelar y cerrar cámara" aria-label="Cancelar y cerrar cámara"><i data-lucide="x"></i></button>
+                  <strong>Cámara</strong>
+                  <span id="cameraTimer" hidden>0:00</span>
+                  <button type="button" data-switch-camera title="Cambiar cámara" aria-label="Cambiar cámara"><i data-lucide="switch-camera"></i></button>
+                </header>
                 <video autoplay muted playsinline></video>
-                <div>
-                  <button type="button" class="chat-icon-button" data-close-camera title="Cerrar cámara" aria-label="Cerrar cámara"><i data-lucide="x"></i></button>
-                  <button type="button" data-take-photo><i data-lucide="camera"></i> Tomar foto</button>
-                </div>
+                <footer>
+                  <section class="camera-options" aria-label="Opciones de cámara">
+                    <nav aria-label="Modo de cámara">
+                      <button type="button" data-camera-mode="photo" aria-pressed="true">Foto</button>
+                      <button type="button" data-camera-mode="video" aria-pressed="false">Video</button>
+                    </nav>
+                    <button type="button" data-camera-audio aria-pressed="false" hidden>
+                      <span data-mic-off><i data-lucide="mic-off"></i>Sin audio</span>
+                      <span data-mic-on hidden><i data-lucide="mic"></i>Con audio</span>
+                    </button>
+                  </section>
+                  <p id="cameraNotice" role="status"></p>
+                  <button type="button" data-take-photo><i data-lucide="camera"></i>Tomar foto</button>
+                  <button type="button" data-record-video hidden><i data-lucide="video"></i>Grabar video</button>
+                  <button type="button" data-stop-video hidden><i data-lucide="square"></i>Detener video</button>
+                  <button type="button" data-native-camera hidden>Usar cámara del dispositivo</button>
+                </footer>
               </dialog>
             </div>
             <aside class="crm-contact-panel" id="crmContactPanel" aria-label="Información del contacto" hidden>
@@ -5214,7 +5364,7 @@ function createChatComposer({
     restore(id, file, caption) {
       if (!canEdit() || active.conversation.id !== id) return;
       if (active.items.length || active.reply || active.text.trim()) {
-        return toast("Tienes un borrador. Termínalo o retíralo antes de recuperar la foto.");
+        return toast("Tienes un borrador. Termínalo o retíralo antes de recuperar el archivo.");
       }
       active.text = caption;
       addFiles(active, [file]);
@@ -5353,18 +5503,36 @@ function createChatComposer({
     byId("replyFilename").textContent = item.voice ? "Nota de voz" : file.name;
     const size = item.prepared && item.file.size !== file.size
       ? `${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : formatBytes(file.size);
-    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}`;
+    const video = item.type === "video";
+    const silent = video && (item.mute || item.sourceHasAudio === false);
+    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}${silent && item.prepared ? " · Sin audio" : ""}`;
+    const audio = byId("replyVideoAudio");
+    audio.hidden = !video || item.sourceHasAudio === false;
+    if (!audio.hidden) {
+      audio.title = silent ? "Restaurar audio" : "Quitar audio";
+      audio.setAttribute("aria-label",audio.title);
+      audio.setAttribute("aria-pressed",String(!!silent));
+      audio.querySelector("[data-audio-action]").textContent = audio.title;
+      audio.querySelector("[data-sound-on]").hidden = !!silent;
+      audio.querySelector("[data-sound-off]").hidden = !silent;
+    }
     const download = byId("replyDownload");
-    download.href = item.url;
+    // Never offer the original with sound while a silent copy is pending or failed.
+    const pendingMute = item.mute && !item.prepared;
+    if (pendingMute) download.removeAttribute("href");
+    else download.href = item.url;
     download.download = file.name;
-    download.hidden = !item.prepared && item.type === "document";
+    download.hidden = pendingMute || (!item.prepared && item.type === "document");
     form.querySelector('[data-step="-1"]').hidden = draft.index === 0;
     form.querySelector('[data-step="1"]').hidden = draft.index + 1 === draft.items.length;
-    const source = item.previewUrl || item.url;
+    const source = pendingMute ? "" : item.previewUrl || item.url;
     if (previewed !== source) {
+      body.querySelector("audio,video")?.pause();
       body.replaceChildren();
       previewed = source;
-      if (item.type === "document") {
+      if (pendingMute) {
+        body.textContent = "Video sin audio";
+      } else if (item.type === "document") {
         const card = document.createElement("div");
         card.className = "reply-document";
         card.textContent = file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase() || "DOC";
@@ -5457,18 +5625,24 @@ function createChatComposer({
     const { signal } = item.controller;
     item.error = "";
     item.convertible = false;
-    item.progress = "Preparando archivo…";
+    item.convertVideo ||= convertVideo;
+    item.progress = item.mute ? "Quitando el audio…" : "Preparando archivo…";
     preparation = preparation.then(async () => {
       if (signal.aborted) return;
       try {
         const { channel } = draft.conversation;
         if (!item.file.size) throw new Error("El archivo está vacío.");
         let file = item.file;
-        if (channel === "whatsapp") {
-          const { prepareWhatsAppMedia } = await import("./media-tools.js?v=20261218-1");
+        if (channel === "whatsapp" || item.type === "video") {
+          const { prepareWhatsAppMedia, hasAudioTrack } = await import("./media-tools.js?v=20261218-mute-1");
           if (signal.aborted) return;
-          file = await prepareWhatsAppMedia(file, {
-            type: item.type, voice: item.voice, signal, convertVideo,
+          if (item.type === "video" && item.sourceHasAudio === undefined) {
+            item.sourceHasAudio = await hasAudioTrack(file,signal);
+            if (signal.aborted) return;
+          }
+          const options = {
+            type: item.type, voice: item.voice, signal, convertVideo: item.convertVideo, mute: item.mute,
+            ...(channel !== "whatsapp" ? {videoLimit:25 * 1024 * 1024} : {}),
             onProgress(text) {
               if (signal.aborted || item.progress === text) return;
               item.progress = text;
@@ -5477,7 +5651,18 @@ function createChatComposer({
                 byId("replyPreparation").textContent = `${draft.items.length > 1 ? `Archivo ${i + 1} · ` : ""}${text}`;
               }
             },
-          });
+          };
+          if (channel === "whatsapp" || item.mute || item.recorded || item.convertVideo) {
+            try {
+              file = await prepareWhatsAppMedia(file, options);
+            } catch (error) {
+              if (signal.aborted || error.code !== "VIDEO_INCOMPATIBLE" || !item.recorded || options.convertVideo) throw error;
+              file = await prepareWhatsAppMedia(file, { ...options, convertVideo:true });
+            }
+            if (item.mute && !signal.aborted && await hasAudioTrack(file,signal) !== false) {
+              throw new Error("No se pudo verificar que el video esté sin audio.");
+            }
+          }
         }
         if (signal.aborted) return;
         const type = getMediaFileType(file, item.type);
@@ -5491,6 +5676,7 @@ function createChatComposer({
           item.url = URL.createObjectURL(file);
         }
         item.type = type;
+        if (type === "video" && getMediaFileType(item.file) === "image") item.sourceHasAudio = false;
         item.prepared = file;
       } catch (error) {
         if (signal.aborted) return;
@@ -5502,14 +5688,14 @@ function createChatComposer({
     });
   }
 
-  function addFiles(draft, files, voice = false) {
+  function addFiles(draft, files, voice = false, videoOptions = {}) {
     if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
     if (draft === active) form.querySelectorAll("details").forEach(menu => { menu.open = false; });
     draft.index = draft.items.length;
     for (const file of files) {
       const item = {
         file, voice, type: voice ? "audio" : getMediaFileType(file), url: URL.createObjectURL(file),
-        text: draft.text, prepared: null, uploaded: null,
+        text: draft.text, prepared: null, uploaded: null, ...videoOptions,
       };
       draft.text = "";
       draft.items.push(item);
@@ -5517,6 +5703,22 @@ function createChatComposer({
     }
     draft.notice = "";
     draft.error = false;
+    refresh(draft);
+  }
+
+  function toggleVideoAudio(draft) {
+    const item = selected(draft);
+    if (item?.type !== "video" || item.sourceHasAudio === false) return;
+    // A new item invalidates any pending send check and any previously uploaded
+    // copy. Rebuild from the original so restoring audio never compounds losses.
+    dispose(item);
+    const next = {
+      ...item, mute: !item.mute, url: URL.createObjectURL(item.file),
+      controller: null, uploaded: null, prepared: null,
+    };
+    draft.items[draft.index] = next;
+    setFeedback(draft);
+    prepare(draft, next);
     refresh(draft);
   }
 
@@ -5554,6 +5756,7 @@ function createChatComposer({
 
   function leave() {
     viewVersion++;
+    closeReview();
     replyWindow.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
@@ -5590,7 +5793,12 @@ function createChatComposer({
     field.addEventListener("change", () => {
       const files = [...field.files];
       field.value = "";
-      if (canEdit() && (!field.dataset.chat || field.dataset.chat === active.conversation.id)) addFiles(active, files);
+      if (canEdit() && (!field.dataset.chat || field.dataset.chat === active.conversation.id)) {
+        if (field.name === "cameraVideoFile") {
+          if (files.some(file => getMediaFileType(file) !== "video")) setFeedback(active,"Elige un archivo de video.",true);
+          else addFiles(active, files, false, { mute:field.dataset.audio !== "true" });
+        } else addFiles(active, files);
+      }
       delete field.dataset.chat;
     });
     field.addEventListener("cancel", () => { delete field.dataset.chat; });
@@ -5635,6 +5843,7 @@ function createChatComposer({
     clearInterval(session.timer);
     if (session.recorder && session.recorder.state !== "inactive") session.recorder.stop();
     session.stream?.getTracks().forEach(track => track.stop());
+    session.mic?.getTracks().forEach(track => track.stop());
     if (camera.open) camera.close();
     camera.querySelector("video").srcObject = null;
     recording.hidden = true;
@@ -5650,47 +5859,232 @@ function createChatComposer({
   async function startCapture(kind) {
     if (!canEdit()) return;
     picker.open = false;
-    const voice = kind === "voice";
-    if (!voice && window.matchMedia("(pointer: coarse)").matches) {
-      pick("cameraFile");
-      return;
-    }
     const session = { kind, draft: active };
     capture = session;
     setFeedback(active);
     updateButtons();
-    if (voice) {
-      recording.hidden = false;
-      byId("recordingTime").textContent = "";
-      byId("recordingLabel").textContent = "Activando micrófono…";
-      recording.classList.remove("live");
-      recording.querySelector("[data-pause-voice]").disabled = true;
-      recording.querySelector("[data-finish-voice]").disabled = true;
-    } else {
+    if (kind === "camera") {
+      Object.assign(session, {mode:"photo",audio:false,facing:"environment"});
+      body.querySelector("audio,video")?.pause();
       camera.showModal();
-      camera.querySelector("[data-take-photo]").disabled = true;
+      return connectCamera(session);
     }
+    recording.hidden = false;
+    byId("recordingTime").textContent = "";
+    byId("recordingLabel").textContent = "Activando micrófono…";
+    recording.classList.remove("live");
+    recording.querySelector("[data-pause-voice]").disabled = true;
+    recording.querySelector("[data-finish-voice]").disabled = true;
     try {
-      if (voice && !window.MediaRecorder) throw new Error("MediaRecorder");
-      const stream = await navigator.mediaDevices.getUserMedia(voice ? { audio: true } : { video: true });
+      if (!window.MediaRecorder) throw new Error("MediaRecorder");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
       if (capture !== session) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
       session.stream = stream;
-      if (voice) beginRecording(session);
-      else {
-        const video = camera.querySelector("video");
-        video.srcObject = stream;
-        await video.play();
-        if (capture === session) camera.querySelector("[data-take-photo]").disabled = false;
-      }
+      beginRecording(session);
     } catch {
-      captureFailure(session, voice
-        ? "No se pudo grabar. Revisa el permiso de micrófono o adjunta un audio."
-        : "No se pudo abrir la cámara. Revisa los permisos o adjunta una foto.");
+      captureFailure(session, "No se pudo grabar. Revisa el permiso de micrófono o adjunta un audio.");
     }
   }
+
+  function renderCamera(session, message = "") {
+    if (capture !== session) return;
+    const video = session.mode === "video";
+    const live = !!session.recorder;
+    const disabled = live || session.busy;
+    const fallback = !session.stream || (video && (!window.MediaRecorder || session.nativeVideo));
+    const control = selector => camera.querySelector(selector);
+    for (const option of camera.querySelectorAll("[data-camera-mode]")) {
+      option.disabled = disabled;
+      option.setAttribute("aria-pressed",String(option.dataset.cameraMode === session.mode));
+    }
+    const audio = control("[data-camera-audio]");
+    audio.hidden = !video;
+    audio.disabled = disabled;
+    audio.setAttribute("aria-pressed",String(session.audio));
+    audio.title = session.audio ? "Desactivar micrófono" : "Activar micrófono";
+    control("[data-mic-off]").hidden = session.audio;
+    control("[data-mic-on]").hidden = !session.audio;
+    control("[data-switch-camera]").disabled = disabled;
+    control("[data-switch-camera]").hidden = !session.stream || session.devices?.length === 1 || live;
+    control("[data-take-photo]").hidden = video || fallback;
+    control("[data-take-photo]").disabled = disabled;
+    control("[data-record-video]").hidden = !video || live || fallback;
+    control("[data-record-video]").disabled = disabled;
+    control("[data-stop-video]").hidden = !live;
+    control("[data-stop-video]").disabled = !!session.busy;
+    control("[data-native-camera]").hidden = !fallback || session.busy;
+    control("[data-native-camera]").textContent = video ? "Elegir o grabar video" : "Elegir o tomar foto";
+    byId("cameraTimer").hidden = !live;
+    byId("cameraNotice").textContent = message || (fallback
+      ? video && !session.audio
+        ? "La cámara del dispositivo puede grabar sonido. El CRM lo quitará antes de enviar."
+        : "Usa la cámara o la galería de tu dispositivo."
+      : "");
+    camera.classList.toggle("is-recording",live);
+    camera.classList.toggle("use-device",fallback && !session.busy);
+  }
+
+  async function connectCamera(session, deviceId) {
+    session.busy = true;
+    session.stream?.getTracks().forEach(track => track.stop());
+    session.stream = null;
+    const video = camera.querySelector("video");
+    video.srcObject = null;
+    renderCamera(session, "Abriendo la cámara…");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          ...(deviceId ? { deviceId: { exact:deviceId } } : { facingMode:{ ideal:session.facing } }),
+          width:{ ideal:1280 }, height:{ ideal:720 },
+        },
+      });
+      if (capture !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      session.stream = stream;
+      video.srcObject = stream;
+      await video.play();
+      if (capture !== session) return;
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings();
+      session.deviceId = settings.deviceId;
+      session.facing = settings.facingMode || session.facing;
+      track.onended = () => {
+        if (capture !== session || session.stream !== stream) return;
+        if (session.recorder) finishVideo(session);
+        else {
+          session.stream = null;
+          video.srcObject = null;
+          renderCamera(session);
+        }
+      };
+      if (navigator.mediaDevices.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then(devices => {
+          if (capture !== session || session.stream !== stream) return;
+          session.devices = devices.filter(device => device.kind === "videoinput");
+          if (!session.busy && !session.recorder) renderCamera(session);
+        }).catch(()=>{});
+      }
+    } catch {
+      if (capture !== session) return;
+      session.stream?.getTracks().forEach(track => track.stop());
+      session.stream = null;
+      video.srcObject = null;
+    }
+    session.busy = false;
+    renderCamera(session);
+  }
+
+  function finishVideo(session) {
+    if (!session?.recorder || session.recorder.state === "inactive") return;
+    session.busy = true;
+    clearInterval(session.timer);
+    renderCamera(session, "Preparando la vista previa…");
+    session.recorder.stop();
+  }
+
+  async function recordVideo(session) {
+    if (session.busy || session.recorder || session.mode !== "video" || !session.stream) return;
+    session.busy = true;
+    if (session.audio) {
+      renderCamera(session, "Activando el micrófono…");
+      try {
+        const mic = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+        if (capture !== session || !session.stream) {
+          mic.getTracks().forEach(track => track.stop());
+          session.busy = false;
+          renderCamera(session);
+          return;
+        }
+        session.mic = mic;
+      } catch {
+        session.busy = false;
+        session.audio = false;
+        renderCamera(session, "No se pudo activar el micrófono. Puedes grabar sin audio.");
+        return;
+      }
+    }
+    // Preview never includes audio. Only add an audio track to the recorder
+    // after a deliberate opt-in, without changing the preview stream.
+    const tracks = [...session.stream.getVideoTracks(), ...(session.mic?.getAudioTracks() || [])];
+    const parts = [];
+    let size = 0;
+    try {
+      const types = [
+        session.audio ? "video/mp4;codecs=avc1.42E01E,mp4a.40.2" : "video/mp4;codecs=avc1.42E01E",
+        "video/mp4", session.audio ? "video/webm;codecs=vp8,opus" : "video/webm;codecs=vp8", "video/webm"
+      ];
+      const mimeType = types.find(type => MediaRecorder.isTypeSupported?.(type));
+      const recorder = new MediaRecorder(new MediaStream(tracks), {
+        ...(mimeType ? { mimeType } : {}), videoBitsPerSecond:2500000,
+      });
+      recorder.ondataavailable = event => {
+        if ((capture !== session && !session.keep) || !event.data.size) return;
+        parts.push(event.data);
+        size += event.data.size;
+        if (size >= 90 * 1024 * 1024) finishVideo(session);
+      };
+      recorder.onerror = () => captureFailure(session,"No se pudo grabar el video. Vuelve a intentarlo.");
+      recorder.onstop = () => {
+        if (session.draft.disposed || (capture !== session && !session.keep)) return;
+        session.draft.stopping = false;
+        if (capture === session) cancelCapture();
+        if (!parts.length) return setFeedback(session.draft, "No se grabó video. Intenta de nuevo.",true);
+        const type = (parts[0].type || recorder.mimeType || "video/webm").split(";")[0];
+        const ext = type === "video/mp4" ? "mp4" : "webm";
+        const file = new File(parts, "video-" + Date.now() + "." + ext, {type});
+        addFiles(session.draft,[file],false,{ recorded:true, sourceHasAudio:session.audio });
+        if (size >= 90 * 1024 * 1024) setFeedback(session.draft, "Se detuvo la grabación por el tamaño del archivo.");
+      };
+      recorder.start(1000);
+      session.recorder = recorder;
+      session.busy = false;
+      const started = performance.now();
+      byId("cameraTimer").textContent = "0:00";
+      session.timer = setInterval(() => {
+        const seconds = Math.floor((performance.now() - started)/1000);
+        byId("cameraTimer").textContent = Math.floor(seconds / 60) + ":" + String(seconds%60).padStart(2,"0");
+      },250);
+      renderCamera(session);
+    } catch {
+      session.mic?.getTracks().forEach(track => track.stop());
+      session.mic = null;
+      session.busy = false;
+      session.nativeVideo = true;
+      renderCamera(session);
+    }
+  }
+
+  camera.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    const session = capture;
+    if (!button || button.disabled || session?.kind !== "camera" || session.busy) return;
+    const data = button.dataset;
+    if ("stopVideo" in data) return finishVideo(session);
+    if (session.recorder) return;
+    if (data.cameraMode) session.mode = data.cameraMode;
+    if ("cameraAudio" in data) session.audio = !session.audio;
+    if ("switchCamera" in data) {
+      session.facing = session.facing === "environment" ? "user" : "environment";
+      const devices = session.devices || [];
+      const index = devices.findIndex(device => device.deviceId === session.deviceId);
+      const next = devices.length ? devices[(index+1)%devices.length] : null;
+      return connectCamera(session, next?.deviceId);
+    }
+    if ("recordVideo" in data) return recordVideo(session);
+    if ("nativeCamera" in data) {
+      const name = session.mode === "video" ? "cameraVideoFile" : "cameraFile";
+      form.elements[name].dataset.audio = String(session.audio);
+      cancelCapture();
+      return pick(name);
+    }
+    renderCamera(session);
+  });
 
   function beginRecording(session) {
     const parts = [];
@@ -5740,7 +6134,9 @@ function createChatComposer({
   camera.querySelector("[data-close-camera]").addEventListener("click", cancelCapture);
   camera.querySelector("[data-take-photo]").addEventListener("click", event => {
     const session = capture, video = camera.querySelector("video");
-    if (!session || !video.videoWidth) return;
+    if (session?.mode !== "photo" || session.busy || !video.videoWidth) return;
+    session.busy = true;
+    renderCamera(session);
     event.currentTarget.disabled = true;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
@@ -5755,7 +6151,14 @@ function createChatComposer({
   });
   window.addEventListener("pagehide", cancelCapture);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && capture?.recorder?.state === "recording") recording.querySelector("[data-pause-voice]").click();
+    if (!document.hidden) return;
+    if (capture?.kind === "camera") {
+      if (capture.recorder) {
+        capture.keep = true;
+        capture.draft.stopping = true;
+      }
+      cancelCapture();
+    } else if (capture?.recorder?.state === "recording") recording.querySelector("[data-pause-voice]").click();
   });
 
   form.addEventListener("click", event => {
@@ -5794,6 +6197,7 @@ function createChatComposer({
     if ("cancelReply" in data) return cancelReply();
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
+    if ("toggleVideoAudio" in data) return toggleVideoAudio(active);
     if ("recordVoice" in data) return startCapture("voice");
     if (data.replyEmoji) {
       input.setRangeText(data.replyEmoji, input.selectionStart, input.selectionEnd, "end");
@@ -5850,13 +6254,118 @@ function createChatComposer({
     return apiForm("/api/media/upload", data);
   }
 
-  form.addEventListener("submit", async event => {
+  // This flow is independent of Enter. The exact text, recipient and file
+  // must still match the preview when a person confirms a template send.
+  const review = document.createElement("dialog");
+  review.id = "waTemplateReview";
+  review.setAttribute("aria-labelledby", "waTemplateTitle");
+  document.body.append(review);
+  let catalogRequest;
+  function closeReview() {
+    catalogRequest?.abort();
+    catalogRequest = null;
+    if (review.open) review.close();
+    review.replaceChildren();
+  }
+
+  async function showTemplates() {
+    const draft = active;
+    const item = selected(draft);
+    const file = item?.prepared;
+    if (!canEdit() || !replyWindow.closed || !file || item.error || !["image","video"].includes(item.type)) return;
+    const recipient = draft.conversation.phone;
+    body.querySelector("video")?.pause();
+    closeReview();
+    const request = catalogRequest = new AbortController();
+    const title = item.type === "video" ? "video" : "foto";
+    review.innerHTML = `<header><h2 id="waTemplateTitle">Enviar con plantilla</h2>
+        <button type="button" aria-label="Cerrar" data-wa-cancel>×</button></header>
+      <p>Para <strong dir="auto">${escapeHtml(getConversationDisplayName(draft.conversation))}</strong> · ${escapeHtml(recipient || "")}</p>
+      <div class="wa-template-file">
+        ${item.type === "video" ? '<video playsinline muted controls preload="metadata"></video>' : '<img alt="Foto seleccionada">'}
+        <div><strong dir="auto">${escapeHtml(file.name)}</strong><small>${formatBytes(file.size)}${item.type==="video" && (item.mute || item.sourceHasAudio===false) ? " · Sin audio" : ""}</small></div>
+      </div>
+      <div data-wa-options role="status">Consultando plantillas de Meta…</div>`;
+    review.querySelector("video,img").src = item.url;
+    review.querySelector("[data-wa-cancel]").onclick = closeReview;
+    review.showModal();
+    const options = review.querySelector("[data-wa-options]");
+    if (draft.items.length !== 1 || draft.reply || item.text?.trim()) {
+      options.textContent = "La plantilla incluye su propio texto. Deja un solo archivo sin cita ni comentario para continuar. Tu borrador se conserva.";
+      return;
+    }
+    try {
+      const result = await api("/api/whatsapp/media-templates", {signal:request.signal});
+      if (request !== catalogRequest) return;
+      if (!result.allowed) {
+        options.textContent = "Para usar plantillas entra con el código de administración. También puedes compartir el archivo desde tu teléfono.";
+        return;
+      }
+      const matches = result.templates.filter(option => option.type === item.type && option.status === "APPROVED");
+      if (!matches.length) {
+        options.textContent = result.pending?.includes(item.type)
+          ? "Meta está revisando la plantilla. Podrás usarla cuando la apruebe."
+          : "Aún no hay una plantilla aprobada para esta " + (item.type === "image" ? "foto." : "clase de archivo.") +
+            " Se necesita una plantilla con encabezado de " + title + " y texto fijo. Puedes compartir el archivo desde el teléfono.";
+        return;
+      }
+      options.innerHTML = `<label>Plantilla aprobada<select data-wa-choice>${matches.map((option,i) =>
+        `<option value="${i}">${escapeHtml(option.name)} · ${escapeHtml(option.language)}</option>`).join("")}</select></label>
+        <p class="wa-template-body" dir="auto"></p>
+        <p><span data-wa-category></span> · Meta puede cobrar este envío.</p>
+        <label class="wa-template-confirm"><input type="checkbox"> El cliente pidió este archivo y aceptó recibirlo por WhatsApp.</label>
+        <button type="button" data-wa-confirm disabled>Enviar ${title} con plantilla</button>`;
+      const select = options.querySelector("select");
+      const consent = options.querySelector("input");
+      const confirm = options.querySelector("button");
+      const update = () => {
+        const option = matches[select.selectedIndex];
+        options.querySelector(".wa-template-body").textContent = option.text;
+        options.querySelector("[data-wa-category]").textContent = option.category === "UTILITY" ? "Utilidad" : "Marketing";
+        consent.checked = false;
+        confirm.disabled = true;
+      };
+      select.onchange = update;
+      consent.onchange = () => { confirm.disabled = !consent.checked; };
+      update();
+      confirm.onclick = () => {
+        if (request !== catalogRequest || !consent.checked || confirm.disabled) return;
+        confirm.disabled = true;
+        const choice = matches[select.selectedIndex];
+        if (active !== draft || selected(active) !== item || draft.conversation.phone !== recipient ||
+            item.prepared !== file || !canEdit() || !replyWindow.closed || draft.items.length !== 1 ||
+            draft.reply || item.text?.trim() || item.error || !whatsappReady) {
+          closeReview();
+          return toast("El chat o el archivo cambió. Revisa el borrador antes de enviar.");
+        }
+        closeReview();
+        submitDraft({...choice, confirmed:true});
+      };
+    } catch (error) {
+      if (request === catalogRequest) options.textContent = error.status ? error.message : "No se pudo consultar a Meta. Vuelve a intentarlo.";
+    }
+  }
+
+  // Held Enter from the composer must never confirm a billable send.
+  review.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.closest("[data-wa-confirm]")) event.preventDefault();
+    event.stopPropagation();
+  });
+  for (const name of ["click","paste"]) review.addEventListener(name,event=>event.stopPropagation());
+  review.addEventListener("cancel",event=>{ event.preventDefault(); closeReview(); });
+  form.querySelector("[data-wa-template]").addEventListener("click", showTemplates);
+
+  form.addEventListener("submit", event => {
     event.preventDefault();
-    if (!canEdit() || submit.disabled || submit.hidden) return;
+    submitDraft();
+  });
+
+  async function submitDraft(mediaTemplate) {
+    if (!canEdit() || (!mediaTemplate && (submit.disabled || submit.hidden))) return;
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
-    if (replyWindow.pending) {
+    if (!mediaTemplate && replyWindow.pending) {
       if (draft.checking) return;
       const value = input.value, items = draft.items.slice(), reply = draft.reply;
       draft.checking = true;
@@ -5865,7 +6374,7 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
-    if (replyWindow.closed) return;
+    if (replyWindow.closed !== Boolean(mediaTemplate)) return;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
@@ -5878,6 +6387,7 @@ function createChatComposer({
             if (!draft.disposed && draft.sending) setFeedback(draft, "Esperando confirmación del canal…");
           }, 4000);
           try {
+            if (mediaTemplate) payload.mediaTemplate = mediaTemplate;
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
             clearTimeout(timer);
@@ -5913,7 +6423,7 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
-      const pending = draft.items.length && !expired ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const pending = draft.items.length && !expired && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
       const reason = error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
       const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
@@ -5930,7 +6440,7 @@ function createChatComposer({
         if (draft.accepted || draft.uncertain) onFinished();
       }
     }
-  });
+  }
 
   return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
     observeWindow: replyWindow.observe, recoveryActions: replyWindow.actions };
@@ -5943,6 +6453,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   const thread = document.getElementById("messageThread");
   const native = notice.querySelector("[data-wa-native]");
   const share = notice.querySelector("[data-wa-share]");
+  const templateButton = notice.querySelector("[data-wa-template]");
   const check = notice.querySelector("[data-wa-check]");
   const hint = notice.querySelector("[data-wa-hint]");
   let session = null;
@@ -6021,6 +6532,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     transfer?.abort();
     transfer = null;
     share.onclick = null;
+    templateButton.hidden = true;
     session = null;
     notice.hidden = true;
     native.removeAttribute("href");
@@ -6050,10 +6562,11 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   }
 
   function actions(message) {
-    const photo = message.attachments?.[0];
-    if (message.channel !== "whatsapp" || !expired(message) || photo?.type !== "image" || !photo.storagePath) return "";
-    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar foto</button>
-      <button type="button" data-wa-save>Guardar foto</button></div>`;
+    const file = message.attachments?.[0];
+    if (message.channel !== "whatsapp" || !expired(message) || !file?.storagePath || !["image","video"].includes(file.type)) return "";
+    const label = file.type === "video" ? "video" : "foto";
+    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar ${label}</button>
+      <button type="button" data-wa-save>Guardar ${label}</button></div>`;
   }
 
   thread.addEventListener("click", async event => {
@@ -6070,13 +6583,15 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const current = transfer = new AbortController();
     button.disabled = true;
     try {
-      const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/foto.jpg", { signal: current.signal });
+      const video = message.attachments[0].type === "video";
+      const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/" + (video ? "video.mp4" : "foto.jpg"), { signal: current.signal });
       if (!active(s) || current.signal.aborted || !bubble.isConnected) return;
       const type = blob.type.split(";")[0].toLowerCase();
-      const ext = { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
+      const ext = video ? { "video/mp4":"mp4","video/3gpp":"3gp","video/quicktime":"mov" }[type]
+        : { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
       if (!blob.size || !ext) throw new Error();
-      const photo = message.attachments[0];
-      const name = (photo.filename || "foto").replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
+      const attachment = message.attachments[0];
+      const name = (attachment.filename || (video ? "video" : "foto")).replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
       if (download) {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
@@ -6087,10 +6602,10 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         return;
       }
-      const caption = /^\[(image|photo)\]$/i.test(message.text || "") ? "" : message.text || photo.caption || "";
+      const caption = /^\[(image|photo|video)\]$/i.test(message.text || "") ? "" : message.text || attachment.caption || "";
       restore(s.id, new File([blob], name, { type }), caption);
     } catch {
-      if (active(s) && !current.signal.aborted) toast("No se pudo recuperar la foto. Vuelve a intentarlo.");
+      if (active(s) && !current.signal.aborted) toast("No se pudo recuperar el archivo. Vuelve a intentarlo.");
     } finally {
       if (transfer === current) transfer = null;
       button.disabled = false;
@@ -6100,21 +6615,26 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   function updateShare(item) {
     const file = item?.prepared;
     let available = false;
-    if (session?.closed && file && navigator.share && navigator.canShare && item.type === "image") {
+    const media = ["image","video"].includes(item?.type);
+    const video = item?.type === "video";
+    const shareLabel = video ? "Compartir video" : "Compartir foto";
+    templateButton.hidden = !session?.closed || !media || !file || Boolean(item.error);
+    if (session?.closed && file && media && !item.error && navigator.share && navigator.canShare) {
       try { available = navigator.canShare({ files: [file] }); } catch {}
     }
     if (session?.closed) {
-      const text = item?.type === "image"
-        ? available ? "Pulsa Compartir foto y elige WhatsApp y el contacto. El CRM conservará el borrador."
-          : "Guarda la foto y adjúntala en WhatsApp o espera a que el cliente escriba."
+      const text = media && file
+        ? available ? "Usa una plantilla o pulsa " + shareLabel + " para elegir WhatsApp y el contacto."
+          : "Usa una plantilla o guarda el archivo para adjuntarlo en WhatsApp."
         : session.hint;
       if (text && hint.textContent !== text) hint.textContent = text;
     }
+    share.textContent = shareLabel;
     share.hidden = !available;
     share.onclick = !available ? null : async () => {
       // User chooses the app and recipient. Never mark a system share as delivered.
       try { await navigator.share({ files: [file] }); }
-      catch (error) { if (error.name !== "AbortError") toast("Guarda la foto y adjúntala en WhatsApp."); }
+      catch (error) { if (error.name !== "AbortError") toast("Guarda el archivo y adjúntalo en WhatsApp."); }
     };
   }
 
@@ -7829,7 +8349,6 @@ window.crmTeam = (() => {
   const kinds = { preview: "Previas", purchase: "Compras" };
   const statuses = { open: "Pendiente", working: "En proceso", ready: "Previa lista", paid: "Pagado", closed: "Cerrada" };
   const paths = {
-    team: "M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M9 3a4 4 0 1 0 .01 8A4 4 0 0 0 9 3M16 3a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2",
     lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2",
     preview: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5q0-2 2-2M3 17l5-5 4 4 5-6 4 4M9 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2",
     purchase: "M4 7h16l1 14H3L4 7m4 3V7a4 4 0 0 1 8 0v3",
@@ -7899,7 +8418,7 @@ window.crmTeam = (() => {
         const active = started;
         reset();
         if (active) start();
-        toast("Acceso a Equipo vencido. Vuelve a entrar con tu clave.");
+        toast("Acceso a Previas y Compras vencido. Vuelve a entrar con tu clave.");
       }
       throw error;
     }
@@ -7938,9 +8457,9 @@ window.crmTeam = (() => {
     }
   }
 
-  function enterTeam(resume) {
-    accessPanel("Entrar a Equipo", `<p>Usa la clave personal que te dio el administrador para entrar a Previas y Compras.</p>
-      <form><label>Clave de Equipo<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
+  function enterTeam(target, resume) {
+    accessPanel(`Entrar a ${kinds[target]}`, `<p>Usa tu clave personal. La misma clave da acceso a Previas y Compras.</p>
+      <form><label>Clave personal<input name="code" type="password" autocomplete="off" required maxlength="64" placeholder="Pega aquí tu clave"></label>
       <button type="submit" data-team-enter>Entrar</button></form>`);
     const input = access.querySelector("input");
     input.focus();
@@ -7961,7 +8480,7 @@ window.crmTeam = (() => {
 
   function manageMembers() {
     if (!managesKeys()) return;
-    accessPanel("Accesos de Equipo", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
+    accessPanel("Accesos a Previas y Compras", `<p>Quien entre con el perfil de Ventas y su clave personal podrá ver y comentar todas las solicitudes de Previas y Compras.</p>
       <form><label>Nombre del integrante<input name="name" placeholder="Nombre para sus notas" autocomplete="off" maxlength="60" required></label>
       <button type="submit" data-team-add-member>Crear clave</button></form>
       <section class="team-members" aria-label="Integrantes">Consultando accesos…</section>`);
@@ -7978,7 +8497,7 @@ window.crmTeam = (() => {
       accessOperation(async signal => {
         const result = await api("/api/team/members", { method: "POST", signal, body: JSON.stringify({ action: "create", name }) });
         if (signal.aborted) return;
-        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa en CRM → Equipo con el perfil de Ventas.</p>
+        accessPanel("Clave creada", `<p>Esta clave se muestra una sola vez. Compártela en privado con <strong>${escapeHtml(result.name)}</strong>. Se usa al abrir Previas o Compras en el CRM con el perfil de Ventas.</p>
           <label>Clave personal<input readonly autocomplete="off"></label>
           <div class="team-access-buttons"><button data-team-copy>Copiar clave</button><button data-team-return>Listo</button></div>`);
         const code = access.querySelector("input");
@@ -8035,15 +8554,16 @@ window.crmTeam = (() => {
 
   function showCount(next) {
     counts = next;
-    const button = document.getElementById("openTeam");
-    const indicator = document.getElementById("teamPending");
-    if (!button || !indicator) return;
-    const n = next && Number(next.preview || 0) + Number(next.purchase || 0);
-    indicator.hidden = !n;
-    indicator.textContent = n ? number.format(n) : "";
-    const title = `Equipo · Previas y Compras${next ? ` · ${number.format(n)} ${n === 1 ? "solicitud activa" : "solicitudes activas"}` : ""}`;
-    button.title = title;
-    button.setAttribute("aria-label", title);
+    for (const button of document.querySelectorAll("[data-team-open]")) {
+      const target = button.dataset.teamOpen;
+      const indicator = button.querySelector("[data-team-count]");
+      const n = next ? Number(next[target] || 0) : null;
+      indicator.hidden = n === null;
+      indicator.textContent = n === null ? "" : number.format(n);
+      const active = n === null ? "" : ` · ${number.format(n)} ${n === 1 ? "solicitud activa" : "solicitudes activas"}`;
+      button.title = `Abrir ${kinds[target]}${active}`;
+      button.setAttribute("aria-label", button.title);
+    }
   }
 
   function groupButtons(attr) {
@@ -8055,14 +8575,14 @@ window.crmTeam = (() => {
   function shell() {
     lastList = "";
     dialog.innerHTML = `<header class="team-top">
-      <div class="team-symbol">${icon("team")}</div>
-      <div class="team-heading"><h2 id="teamHeading">Equipo</h2><span>${icon("lock")}Solo equipo</span></div>
+      <div class="team-symbol"></div>
+      <div class="team-heading"><h2 id="teamHeading"></h2><span>${icon("lock")}Uso interno</span></div>
       <div class="team-signature">
         <input data-team-author ${memberKey ? "readonly" : ""} name="author" value="${escapeHtml(author)}" required maxlength="60" autocomplete="off" aria-label="Tu nombre en el equipo" placeholder="Tu nombre" title="Firma de tus notas y solicitudes" />
         ${memberKey ? "" : iconButton("data-team-change-author", "pencil", "Editar tu nombre en el equipo")}
       </div>
-      ${managesKeys() ? `<button type="button" data-team-members title="Accesos de Equipo" aria-label="Accesos de Equipo">${icon("lock")}<span>Accesos</span></button>` : ""}
-      ${iconButton("data-team-close autofocus", "x", "Cerrar equipo")}
+      ${managesKeys() ? `<button type="button" data-team-members title="Accesos a Previas y Compras" aria-label="Accesos a Previas y Compras">${icon("lock")}<span>Accesos</span></button>` : ""}
+      ${iconButton("data-team-close autofocus", "x", "Cerrar solicitudes")}
     </header>
     <div class="team-notice" role="alert" hidden></div>
     <div class="team-layout">
@@ -8097,6 +8617,11 @@ window.crmTeam = (() => {
 
   function renderList() {
     dialog.dataset.pane = creating || selectedId ? "detail" : "list";
+    if ($("#teamHeading").textContent !== kinds[kind]) {
+      dialog.dataset.kind = kind;
+      $("#teamHeading").textContent = kinds[kind];
+      $(".team-symbol").innerHTML = icon(kind);
+    }
     dialog.querySelectorAll("[data-team-kind]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamKind === kind)));
     dialog.querySelectorAll("[data-team-filter]").forEach(el => el.setAttribute("aria-pressed", String(el.dataset.teamFilter === (closed ? "closed" : "active"))));
     dialog.querySelectorAll("[data-team-total]").forEach(el => {
@@ -8174,7 +8699,7 @@ window.crmTeam = (() => {
     const draft = draftFor(composeKey);
     const link = client ? `<span class="team-client">${icon("chat")}${escapeHtml(client.name)}</span>` : "";
     return `<form data-team-request autocomplete="off">
-      <div class="team-section-title">${back()}<h3>Nueva solicitud</h3></div>
+      <div class="team-section-title">${back()}<h3>${kind === "preview" ? "Solicitar previa" : "Solicitar compra"}</h3></div>
       <div class="team-form-body">
         ${link}
         <div class="team-field">Grupo<div class="team-target" role="group" aria-label="Grupo de la solicitud">${groupButtons("data-team-target")}</div></div>
@@ -8307,16 +8832,18 @@ window.crmTeam = (() => {
     refresh();
   }
 
-  function create(chat) {
-    if (!started || sending) return;
-    if (needsKey()) return enterTeam(() => create(chat));
+  function create(chat, target = kind) {
+    if (!started || !Object.hasOwn(kinds, target)) return;
+    if (sending) return toast("Espera a que se guarde la solicitud.");
+    if (needsKey()) return enterTeam(target, () => create(chat, target));
     clearSelection();
+    kind = target;
     closed = false;
     offset = 0;
     page = null;
     creating = true;
     if (chat?.id) client = { id: chat.id, name: getConversationDisplayName(chat) };
-    open();
+    show();
     if (!mobile.matches) (author.trim() ? $('[name="title"]') : $("[data-team-author]")).focus();
   }
 
@@ -8531,9 +9058,20 @@ window.crmTeam = (() => {
     if (started && !sending) timer = setTimeout(refresh, 30000);
   }
 
-  function open() {
-    if (!started) return;
-    if (needsKey()) return enterTeam(open);
+  function open(target = kind) {
+    if (!started || !Object.hasOwn(kinds, target)) return;
+    if (sending) return toast("Espera a que se guarde la solicitud.");
+    if (needsKey()) return enterTeam(target, () => open(target));
+    // Keep all keyed drafts but never show the other group's thread or page.
+    clearSelection();
+    kind = target;
+    closed = false;
+    offset = 0;
+    page = null;
+    show();
+  }
+
+  function show() {
     window.crmStages?.closePreview();
     shell();
     if (!dialog.open) dialog.showModal();
@@ -10172,7 +10710,7 @@ async function uploadFaqFiles(questionId, files) {
         if(!["image/jpeg","image/png","video/mp4","video/3gpp"].includes(file.type))throw new Error(file.name+": usa JPG, PNG, MP4 o 3GP.");
         const video=file.type.startsWith("video/");
         if(video && file.size>MEDIA_UPLOAD_LIMITS.video){
-          const {prepareWhatsAppVideo}=await import("./video-tools.js?v=20261028-video-1");
+          const {prepareWhatsAppVideo}=await import("./video-tools.js?v=20261218-mute-1");
           file=await prepareWhatsAppVideo(file,{onProgress:text=>updateFaqEditorStatus(text)});
         }
         if(file.size>(video?MEDIA_UPLOAD_LIMITS.video:MEDIA_UPLOAD_LIMITS.image))throw new Error(file.name+": el archivo supera el tamaño permitido.");
@@ -10783,6 +11321,8 @@ function getChannelLabel(channel) {
 function crmIcon(name) {
   const paths = {
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
+    preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
+    purchase: '<path d="m3 6 3-3h12l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6h18M8 10a4 4 0 0 0 8 0"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
@@ -11328,6 +11868,11 @@ function startTeam() {
   else window.crmTeam?.reset();
 }
 
+function teamRequestButtons() {
+  return `<button type="button" data-team-create="preview" aria-haspopup="dialog">${crmIcon("preview")}Solicitar previa</button>
+    <button type="button" data-team-create="purchase" aria-haspopup="dialog">${crmIcon("purchase")}Solicitar compra</button>`;
+}
+
 function openTeamConversation(conversation) {
   if (!conversation?.id || accessRole === "guest" || getActiveView() !== "crm") return;
   crmContactInfoOpen = false;
@@ -11339,11 +11884,13 @@ function openTeamConversation(conversation) {
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-team-open], [data-team-create]");
   if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
-  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir Equipo.");
+  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir las solicitudes.");
   window.crmStages?.closePreview();
-  if (button.hasAttribute("data-team-open")) return window.crmTeam.open();
+  if (button.dataset.teamOpen) return window.crmTeam.open(button.dataset.teamOpen);
+  const menu = button.closest(".team-menu");
+  if (menu) menu.open = false;
   const chat = getActiveConversation();
-  if (chat) window.crmTeam.create(chat);
+  if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
 function openInboxConversation(id) {
@@ -11430,7 +11977,8 @@ function renderCrm({ listOnly = false } = {}) {
   chatComposer.observeWindow(messages);
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
-  if (nameChanged || !header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
+  const teamMenuOpen = header.querySelector(".team-menu[open]");
+  if (nameChanged || (!teamMenuOpen && !header.contains(document.activeElement)) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
@@ -11439,7 +11987,10 @@ function renderCrm({ listOnly = false } = {}) {
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
-        <button class="chat-icon-button" data-team-create type="button" title="Solicitar al equipo" aria-label="Solicitar al equipo">${crmIcon("team")}</button>
+        <details class="chat-popover team-menu">
+          <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
+          <div class="chat-popover-content">${teamRequestButtons()}</div>
+        </details>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -11461,7 +12012,7 @@ function renderCrm({ listOnly = false } = {}) {
         </form>
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
-        <button type="button" class="contact-sale-button" data-team-create>${crmIcon("team")} Solicitar al equipo</button>
+        ${teamRequestButtons()}
         <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>

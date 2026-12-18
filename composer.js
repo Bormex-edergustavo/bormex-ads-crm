@@ -149,7 +149,7 @@ function createChatComposer({
     restore(id, file, caption) {
       if (!canEdit() || active.conversation.id !== id) return;
       if (active.items.length || active.reply || active.text.trim()) {
-        return toast("Tienes un borrador. Termínalo o retíralo antes de recuperar la foto.");
+        return toast("Tienes un borrador. Termínalo o retíralo antes de recuperar el archivo.");
       }
       active.text = caption;
       addFiles(active, [file]);
@@ -288,18 +288,36 @@ function createChatComposer({
     byId("replyFilename").textContent = item.voice ? "Nota de voz" : file.name;
     const size = item.prepared && item.file.size !== file.size
       ? `${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : formatBytes(file.size);
-    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}`;
+    const video = item.type === "video";
+    const silent = video && (item.mute || item.sourceHasAudio === false);
+    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}${silent && item.prepared ? " · Sin audio" : ""}`;
+    const audio = byId("replyVideoAudio");
+    audio.hidden = !video || item.sourceHasAudio === false;
+    if (!audio.hidden) {
+      audio.title = silent ? "Restaurar audio" : "Quitar audio";
+      audio.setAttribute("aria-label",audio.title);
+      audio.setAttribute("aria-pressed",String(!!silent));
+      audio.querySelector("[data-audio-action]").textContent = audio.title;
+      audio.querySelector("[data-sound-on]").hidden = !!silent;
+      audio.querySelector("[data-sound-off]").hidden = !silent;
+    }
     const download = byId("replyDownload");
-    download.href = item.url;
+    // Never offer the original with sound while a silent copy is pending or failed.
+    const pendingMute = item.mute && !item.prepared;
+    if (pendingMute) download.removeAttribute("href");
+    else download.href = item.url;
     download.download = file.name;
-    download.hidden = !item.prepared && item.type === "document";
+    download.hidden = pendingMute || (!item.prepared && item.type === "document");
     form.querySelector('[data-step="-1"]').hidden = draft.index === 0;
     form.querySelector('[data-step="1"]').hidden = draft.index + 1 === draft.items.length;
-    const source = item.previewUrl || item.url;
+    const source = pendingMute ? "" : item.previewUrl || item.url;
     if (previewed !== source) {
+      body.querySelector("audio,video")?.pause();
       body.replaceChildren();
       previewed = source;
-      if (item.type === "document") {
+      if (pendingMute) {
+        body.textContent = "Video sin audio";
+      } else if (item.type === "document") {
         const card = document.createElement("div");
         card.className = "reply-document";
         card.textContent = file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase() || "DOC";
@@ -392,18 +410,24 @@ function createChatComposer({
     const { signal } = item.controller;
     item.error = "";
     item.convertible = false;
-    item.progress = "Preparando archivo…";
+    item.convertVideo ||= convertVideo;
+    item.progress = item.mute ? "Quitando el audio…" : "Preparando archivo…";
     preparation = preparation.then(async () => {
       if (signal.aborted) return;
       try {
         const { channel } = draft.conversation;
         if (!item.file.size) throw new Error("El archivo está vacío.");
         let file = item.file;
-        if (channel === "whatsapp") {
-          const { prepareWhatsAppMedia } = await import("./media-tools.js?v=20261218-1");
+        if (channel === "whatsapp" || item.type === "video") {
+          const { prepareWhatsAppMedia, hasAudioTrack } = await import("./media-tools.js?v=20261218-mute-1");
           if (signal.aborted) return;
-          file = await prepareWhatsAppMedia(file, {
-            type: item.type, voice: item.voice, signal, convertVideo,
+          if (item.type === "video" && item.sourceHasAudio === undefined) {
+            item.sourceHasAudio = await hasAudioTrack(file,signal);
+            if (signal.aborted) return;
+          }
+          const options = {
+            type: item.type, voice: item.voice, signal, convertVideo: item.convertVideo, mute: item.mute,
+            ...(channel !== "whatsapp" ? {videoLimit:25 * 1024 * 1024} : {}),
             onProgress(text) {
               if (signal.aborted || item.progress === text) return;
               item.progress = text;
@@ -412,7 +436,18 @@ function createChatComposer({
                 byId("replyPreparation").textContent = `${draft.items.length > 1 ? `Archivo ${i + 1} · ` : ""}${text}`;
               }
             },
-          });
+          };
+          if (channel === "whatsapp" || item.mute || item.recorded || item.convertVideo) {
+            try {
+              file = await prepareWhatsAppMedia(file, options);
+            } catch (error) {
+              if (signal.aborted || error.code !== "VIDEO_INCOMPATIBLE" || !item.recorded || options.convertVideo) throw error;
+              file = await prepareWhatsAppMedia(file, { ...options, convertVideo:true });
+            }
+            if (item.mute && !signal.aborted && await hasAudioTrack(file,signal) !== false) {
+              throw new Error("No se pudo verificar que el video esté sin audio.");
+            }
+          }
         }
         if (signal.aborted) return;
         const type = getMediaFileType(file, item.type);
@@ -426,6 +461,7 @@ function createChatComposer({
           item.url = URL.createObjectURL(file);
         }
         item.type = type;
+        if (type === "video" && getMediaFileType(item.file) === "image") item.sourceHasAudio = false;
         item.prepared = file;
       } catch (error) {
         if (signal.aborted) return;
@@ -437,14 +473,14 @@ function createChatComposer({
     });
   }
 
-  function addFiles(draft, files, voice = false) {
+  function addFiles(draft, files, voice = false, videoOptions = {}) {
     if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
     if (draft === active) form.querySelectorAll("details").forEach(menu => { menu.open = false; });
     draft.index = draft.items.length;
     for (const file of files) {
       const item = {
         file, voice, type: voice ? "audio" : getMediaFileType(file), url: URL.createObjectURL(file),
-        text: draft.text, prepared: null, uploaded: null,
+        text: draft.text, prepared: null, uploaded: null, ...videoOptions,
       };
       draft.text = "";
       draft.items.push(item);
@@ -452,6 +488,22 @@ function createChatComposer({
     }
     draft.notice = "";
     draft.error = false;
+    refresh(draft);
+  }
+
+  function toggleVideoAudio(draft) {
+    const item = selected(draft);
+    if (item?.type !== "video" || item.sourceHasAudio === false) return;
+    // A new item invalidates any pending send check and any previously uploaded
+    // copy. Rebuild from the original so restoring audio never compounds losses.
+    dispose(item);
+    const next = {
+      ...item, mute: !item.mute, url: URL.createObjectURL(item.file),
+      controller: null, uploaded: null, prepared: null,
+    };
+    draft.items[draft.index] = next;
+    setFeedback(draft);
+    prepare(draft, next);
     refresh(draft);
   }
 
@@ -489,6 +541,7 @@ function createChatComposer({
 
   function leave() {
     viewVersion++;
+    closeReview();
     replyWindow.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
     if (capture?.recorder) {
@@ -525,7 +578,12 @@ function createChatComposer({
     field.addEventListener("change", () => {
       const files = [...field.files];
       field.value = "";
-      if (canEdit() && (!field.dataset.chat || field.dataset.chat === active.conversation.id)) addFiles(active, files);
+      if (canEdit() && (!field.dataset.chat || field.dataset.chat === active.conversation.id)) {
+        if (field.name === "cameraVideoFile") {
+          if (files.some(file => getMediaFileType(file) !== "video")) setFeedback(active,"Elige un archivo de video.",true);
+          else addFiles(active, files, false, { mute:field.dataset.audio !== "true" });
+        } else addFiles(active, files);
+      }
       delete field.dataset.chat;
     });
     field.addEventListener("cancel", () => { delete field.dataset.chat; });
@@ -570,6 +628,7 @@ function createChatComposer({
     clearInterval(session.timer);
     if (session.recorder && session.recorder.state !== "inactive") session.recorder.stop();
     session.stream?.getTracks().forEach(track => track.stop());
+    session.mic?.getTracks().forEach(track => track.stop());
     if (camera.open) camera.close();
     camera.querySelector("video").srcObject = null;
     recording.hidden = true;
@@ -585,47 +644,232 @@ function createChatComposer({
   async function startCapture(kind) {
     if (!canEdit()) return;
     picker.open = false;
-    const voice = kind === "voice";
-    if (!voice && window.matchMedia("(pointer: coarse)").matches) {
-      pick("cameraFile");
-      return;
-    }
     const session = { kind, draft: active };
     capture = session;
     setFeedback(active);
     updateButtons();
-    if (voice) {
-      recording.hidden = false;
-      byId("recordingTime").textContent = "";
-      byId("recordingLabel").textContent = "Activando micrófono…";
-      recording.classList.remove("live");
-      recording.querySelector("[data-pause-voice]").disabled = true;
-      recording.querySelector("[data-finish-voice]").disabled = true;
-    } else {
+    if (kind === "camera") {
+      Object.assign(session, {mode:"photo",audio:false,facing:"environment"});
+      body.querySelector("audio,video")?.pause();
       camera.showModal();
-      camera.querySelector("[data-take-photo]").disabled = true;
+      return connectCamera(session);
     }
+    recording.hidden = false;
+    byId("recordingTime").textContent = "";
+    byId("recordingLabel").textContent = "Activando micrófono…";
+    recording.classList.remove("live");
+    recording.querySelector("[data-pause-voice]").disabled = true;
+    recording.querySelector("[data-finish-voice]").disabled = true;
     try {
-      if (voice && !window.MediaRecorder) throw new Error("MediaRecorder");
-      const stream = await navigator.mediaDevices.getUserMedia(voice ? { audio: true } : { video: true });
+      if (!window.MediaRecorder) throw new Error("MediaRecorder");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
       if (capture !== session) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
       session.stream = stream;
-      if (voice) beginRecording(session);
-      else {
-        const video = camera.querySelector("video");
-        video.srcObject = stream;
-        await video.play();
-        if (capture === session) camera.querySelector("[data-take-photo]").disabled = false;
-      }
+      beginRecording(session);
     } catch {
-      captureFailure(session, voice
-        ? "No se pudo grabar. Revisa el permiso de micrófono o adjunta un audio."
-        : "No se pudo abrir la cámara. Revisa los permisos o adjunta una foto.");
+      captureFailure(session, "No se pudo grabar. Revisa el permiso de micrófono o adjunta un audio.");
     }
   }
+
+  function renderCamera(session, message = "") {
+    if (capture !== session) return;
+    const video = session.mode === "video";
+    const live = !!session.recorder;
+    const disabled = live || session.busy;
+    const fallback = !session.stream || (video && (!window.MediaRecorder || session.nativeVideo));
+    const control = selector => camera.querySelector(selector);
+    for (const option of camera.querySelectorAll("[data-camera-mode]")) {
+      option.disabled = disabled;
+      option.setAttribute("aria-pressed",String(option.dataset.cameraMode === session.mode));
+    }
+    const audio = control("[data-camera-audio]");
+    audio.hidden = !video;
+    audio.disabled = disabled;
+    audio.setAttribute("aria-pressed",String(session.audio));
+    audio.title = session.audio ? "Desactivar micrófono" : "Activar micrófono";
+    control("[data-mic-off]").hidden = session.audio;
+    control("[data-mic-on]").hidden = !session.audio;
+    control("[data-switch-camera]").disabled = disabled;
+    control("[data-switch-camera]").hidden = !session.stream || session.devices?.length === 1 || live;
+    control("[data-take-photo]").hidden = video || fallback;
+    control("[data-take-photo]").disabled = disabled;
+    control("[data-record-video]").hidden = !video || live || fallback;
+    control("[data-record-video]").disabled = disabled;
+    control("[data-stop-video]").hidden = !live;
+    control("[data-stop-video]").disabled = !!session.busy;
+    control("[data-native-camera]").hidden = !fallback || session.busy;
+    control("[data-native-camera]").textContent = video ? "Elegir o grabar video" : "Elegir o tomar foto";
+    byId("cameraTimer").hidden = !live;
+    byId("cameraNotice").textContent = message || (fallback
+      ? video && !session.audio
+        ? "La cámara del dispositivo puede grabar sonido. El CRM lo quitará antes de enviar."
+        : "Usa la cámara o la galería de tu dispositivo."
+      : "");
+    camera.classList.toggle("is-recording",live);
+    camera.classList.toggle("use-device",fallback && !session.busy);
+  }
+
+  async function connectCamera(session, deviceId) {
+    session.busy = true;
+    session.stream?.getTracks().forEach(track => track.stop());
+    session.stream = null;
+    const video = camera.querySelector("video");
+    video.srcObject = null;
+    renderCamera(session, "Abriendo la cámara…");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          ...(deviceId ? { deviceId: { exact:deviceId } } : { facingMode:{ ideal:session.facing } }),
+          width:{ ideal:1280 }, height:{ ideal:720 },
+        },
+      });
+      if (capture !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      session.stream = stream;
+      video.srcObject = stream;
+      await video.play();
+      if (capture !== session) return;
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings();
+      session.deviceId = settings.deviceId;
+      session.facing = settings.facingMode || session.facing;
+      track.onended = () => {
+        if (capture !== session || session.stream !== stream) return;
+        if (session.recorder) finishVideo(session);
+        else {
+          session.stream = null;
+          video.srcObject = null;
+          renderCamera(session);
+        }
+      };
+      if (navigator.mediaDevices.enumerateDevices) {
+        navigator.mediaDevices.enumerateDevices().then(devices => {
+          if (capture !== session || session.stream !== stream) return;
+          session.devices = devices.filter(device => device.kind === "videoinput");
+          if (!session.busy && !session.recorder) renderCamera(session);
+        }).catch(()=>{});
+      }
+    } catch {
+      if (capture !== session) return;
+      session.stream?.getTracks().forEach(track => track.stop());
+      session.stream = null;
+      video.srcObject = null;
+    }
+    session.busy = false;
+    renderCamera(session);
+  }
+
+  function finishVideo(session) {
+    if (!session?.recorder || session.recorder.state === "inactive") return;
+    session.busy = true;
+    clearInterval(session.timer);
+    renderCamera(session, "Preparando la vista previa…");
+    session.recorder.stop();
+  }
+
+  async function recordVideo(session) {
+    if (session.busy || session.recorder || session.mode !== "video" || !session.stream) return;
+    session.busy = true;
+    if (session.audio) {
+      renderCamera(session, "Activando el micrófono…");
+      try {
+        const mic = await navigator.mediaDevices.getUserMedia({ audio:true, video:false });
+        if (capture !== session || !session.stream) {
+          mic.getTracks().forEach(track => track.stop());
+          session.busy = false;
+          renderCamera(session);
+          return;
+        }
+        session.mic = mic;
+      } catch {
+        session.busy = false;
+        session.audio = false;
+        renderCamera(session, "No se pudo activar el micrófono. Puedes grabar sin audio.");
+        return;
+      }
+    }
+    // Preview never includes audio. Only add an audio track to the recorder
+    // after a deliberate opt-in, without changing the preview stream.
+    const tracks = [...session.stream.getVideoTracks(), ...(session.mic?.getAudioTracks() || [])];
+    const parts = [];
+    let size = 0;
+    try {
+      const types = [
+        session.audio ? "video/mp4;codecs=avc1.42E01E,mp4a.40.2" : "video/mp4;codecs=avc1.42E01E",
+        "video/mp4", session.audio ? "video/webm;codecs=vp8,opus" : "video/webm;codecs=vp8", "video/webm"
+      ];
+      const mimeType = types.find(type => MediaRecorder.isTypeSupported?.(type));
+      const recorder = new MediaRecorder(new MediaStream(tracks), {
+        ...(mimeType ? { mimeType } : {}), videoBitsPerSecond:2500000,
+      });
+      recorder.ondataavailable = event => {
+        if ((capture !== session && !session.keep) || !event.data.size) return;
+        parts.push(event.data);
+        size += event.data.size;
+        if (size >= 90 * 1024 * 1024) finishVideo(session);
+      };
+      recorder.onerror = () => captureFailure(session,"No se pudo grabar el video. Vuelve a intentarlo.");
+      recorder.onstop = () => {
+        if (session.draft.disposed || (capture !== session && !session.keep)) return;
+        session.draft.stopping = false;
+        if (capture === session) cancelCapture();
+        if (!parts.length) return setFeedback(session.draft, "No se grabó video. Intenta de nuevo.",true);
+        const type = (parts[0].type || recorder.mimeType || "video/webm").split(";")[0];
+        const ext = type === "video/mp4" ? "mp4" : "webm";
+        const file = new File(parts, "video-" + Date.now() + "." + ext, {type});
+        addFiles(session.draft,[file],false,{ recorded:true, sourceHasAudio:session.audio });
+        if (size >= 90 * 1024 * 1024) setFeedback(session.draft, "Se detuvo la grabación por el tamaño del archivo.");
+      };
+      recorder.start(1000);
+      session.recorder = recorder;
+      session.busy = false;
+      const started = performance.now();
+      byId("cameraTimer").textContent = "0:00";
+      session.timer = setInterval(() => {
+        const seconds = Math.floor((performance.now() - started)/1000);
+        byId("cameraTimer").textContent = Math.floor(seconds / 60) + ":" + String(seconds%60).padStart(2,"0");
+      },250);
+      renderCamera(session);
+    } catch {
+      session.mic?.getTracks().forEach(track => track.stop());
+      session.mic = null;
+      session.busy = false;
+      session.nativeVideo = true;
+      renderCamera(session);
+    }
+  }
+
+  camera.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    const session = capture;
+    if (!button || button.disabled || session?.kind !== "camera" || session.busy) return;
+    const data = button.dataset;
+    if ("stopVideo" in data) return finishVideo(session);
+    if (session.recorder) return;
+    if (data.cameraMode) session.mode = data.cameraMode;
+    if ("cameraAudio" in data) session.audio = !session.audio;
+    if ("switchCamera" in data) {
+      session.facing = session.facing === "environment" ? "user" : "environment";
+      const devices = session.devices || [];
+      const index = devices.findIndex(device => device.deviceId === session.deviceId);
+      const next = devices.length ? devices[(index+1)%devices.length] : null;
+      return connectCamera(session, next?.deviceId);
+    }
+    if ("recordVideo" in data) return recordVideo(session);
+    if ("nativeCamera" in data) {
+      const name = session.mode === "video" ? "cameraVideoFile" : "cameraFile";
+      form.elements[name].dataset.audio = String(session.audio);
+      cancelCapture();
+      return pick(name);
+    }
+    renderCamera(session);
+  });
 
   function beginRecording(session) {
     const parts = [];
@@ -675,7 +919,9 @@ function createChatComposer({
   camera.querySelector("[data-close-camera]").addEventListener("click", cancelCapture);
   camera.querySelector("[data-take-photo]").addEventListener("click", event => {
     const session = capture, video = camera.querySelector("video");
-    if (!session || !video.videoWidth) return;
+    if (session?.mode !== "photo" || session.busy || !video.videoWidth) return;
+    session.busy = true;
+    renderCamera(session);
     event.currentTarget.disabled = true;
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
@@ -690,7 +936,14 @@ function createChatComposer({
   });
   window.addEventListener("pagehide", cancelCapture);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && capture?.recorder?.state === "recording") recording.querySelector("[data-pause-voice]").click();
+    if (!document.hidden) return;
+    if (capture?.kind === "camera") {
+      if (capture.recorder) {
+        capture.keep = true;
+        capture.draft.stopping = true;
+      }
+      cancelCapture();
+    } else if (capture?.recorder?.state === "recording") recording.querySelector("[data-pause-voice]").click();
   });
 
   form.addEventListener("click", event => {
@@ -729,6 +982,7 @@ function createChatComposer({
     if ("cancelReply" in data) return cancelReply();
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
+    if ("toggleVideoAudio" in data) return toggleVideoAudio(active);
     if ("recordVoice" in data) return startCapture("voice");
     if (data.replyEmoji) {
       input.setRangeText(data.replyEmoji, input.selectionStart, input.selectionEnd, "end");
@@ -785,13 +1039,118 @@ function createChatComposer({
     return apiForm("/api/media/upload", data);
   }
 
-  form.addEventListener("submit", async event => {
+  // This flow is independent of Enter. The exact text, recipient and file
+  // must still match the preview when a person confirms a template send.
+  const review = document.createElement("dialog");
+  review.id = "waTemplateReview";
+  review.setAttribute("aria-labelledby", "waTemplateTitle");
+  document.body.append(review);
+  let catalogRequest;
+  function closeReview() {
+    catalogRequest?.abort();
+    catalogRequest = null;
+    if (review.open) review.close();
+    review.replaceChildren();
+  }
+
+  async function showTemplates() {
+    const draft = active;
+    const item = selected(draft);
+    const file = item?.prepared;
+    if (!canEdit() || !replyWindow.closed || !file || item.error || !["image","video"].includes(item.type)) return;
+    const recipient = draft.conversation.phone;
+    body.querySelector("video")?.pause();
+    closeReview();
+    const request = catalogRequest = new AbortController();
+    const title = item.type === "video" ? "video" : "foto";
+    review.innerHTML = `<header><h2 id="waTemplateTitle">Enviar con plantilla</h2>
+        <button type="button" aria-label="Cerrar" data-wa-cancel>×</button></header>
+      <p>Para <strong dir="auto">${escapeHtml(getConversationDisplayName(draft.conversation))}</strong> · ${escapeHtml(recipient || "")}</p>
+      <div class="wa-template-file">
+        ${item.type === "video" ? '<video playsinline muted controls preload="metadata"></video>' : '<img alt="Foto seleccionada">'}
+        <div><strong dir="auto">${escapeHtml(file.name)}</strong><small>${formatBytes(file.size)}${item.type==="video" && (item.mute || item.sourceHasAudio===false) ? " · Sin audio" : ""}</small></div>
+      </div>
+      <div data-wa-options role="status">Consultando plantillas de Meta…</div>`;
+    review.querySelector("video,img").src = item.url;
+    review.querySelector("[data-wa-cancel]").onclick = closeReview;
+    review.showModal();
+    const options = review.querySelector("[data-wa-options]");
+    if (draft.items.length !== 1 || draft.reply || item.text?.trim()) {
+      options.textContent = "La plantilla incluye su propio texto. Deja un solo archivo sin cita ni comentario para continuar. Tu borrador se conserva.";
+      return;
+    }
+    try {
+      const result = await api("/api/whatsapp/media-templates", {signal:request.signal});
+      if (request !== catalogRequest) return;
+      if (!result.allowed) {
+        options.textContent = "Para usar plantillas entra con el código de administración. También puedes compartir el archivo desde tu teléfono.";
+        return;
+      }
+      const matches = result.templates.filter(option => option.type === item.type && option.status === "APPROVED");
+      if (!matches.length) {
+        options.textContent = result.pending?.includes(item.type)
+          ? "Meta está revisando la plantilla. Podrás usarla cuando la apruebe."
+          : "Aún no hay una plantilla aprobada para esta " + (item.type === "image" ? "foto." : "clase de archivo.") +
+            " Se necesita una plantilla con encabezado de " + title + " y texto fijo. Puedes compartir el archivo desde el teléfono.";
+        return;
+      }
+      options.innerHTML = `<label>Plantilla aprobada<select data-wa-choice>${matches.map((option,i) =>
+        `<option value="${i}">${escapeHtml(option.name)} · ${escapeHtml(option.language)}</option>`).join("")}</select></label>
+        <p class="wa-template-body" dir="auto"></p>
+        <p><span data-wa-category></span> · Meta puede cobrar este envío.</p>
+        <label class="wa-template-confirm"><input type="checkbox"> El cliente pidió este archivo y aceptó recibirlo por WhatsApp.</label>
+        <button type="button" data-wa-confirm disabled>Enviar ${title} con plantilla</button>`;
+      const select = options.querySelector("select");
+      const consent = options.querySelector("input");
+      const confirm = options.querySelector("button");
+      const update = () => {
+        const option = matches[select.selectedIndex];
+        options.querySelector(".wa-template-body").textContent = option.text;
+        options.querySelector("[data-wa-category]").textContent = option.category === "UTILITY" ? "Utilidad" : "Marketing";
+        consent.checked = false;
+        confirm.disabled = true;
+      };
+      select.onchange = update;
+      consent.onchange = () => { confirm.disabled = !consent.checked; };
+      update();
+      confirm.onclick = () => {
+        if (request !== catalogRequest || !consent.checked || confirm.disabled) return;
+        confirm.disabled = true;
+        const choice = matches[select.selectedIndex];
+        if (active !== draft || selected(active) !== item || draft.conversation.phone !== recipient ||
+            item.prepared !== file || !canEdit() || !replyWindow.closed || draft.items.length !== 1 ||
+            draft.reply || item.text?.trim() || item.error || !whatsappReady) {
+          closeReview();
+          return toast("El chat o el archivo cambió. Revisa el borrador antes de enviar.");
+        }
+        closeReview();
+        submitDraft({...choice, confirmed:true});
+      };
+    } catch (error) {
+      if (request === catalogRequest) options.textContent = error.status ? error.message : "No se pudo consultar a Meta. Vuelve a intentarlo.";
+    }
+  }
+
+  // Held Enter from the composer must never confirm a billable send.
+  review.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.closest("[data-wa-confirm]")) event.preventDefault();
+    event.stopPropagation();
+  });
+  for (const name of ["click","paste"]) review.addEventListener(name,event=>event.stopPropagation());
+  review.addEventListener("cancel",event=>{ event.preventDefault(); closeReview(); });
+  form.querySelector("[data-wa-template]").addEventListener("click", showTemplates);
+
+  form.addEventListener("submit", event => {
     event.preventDefault();
-    if (!canEdit() || submit.disabled || submit.hidden) return;
+    submitDraft();
+  });
+
+  async function submitDraft(mediaTemplate) {
+    if (!canEdit() || (!mediaTemplate && (submit.disabled || submit.hidden))) return;
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
-    if (replyWindow.pending) {
+    if (!mediaTemplate && replyWindow.pending) {
       if (draft.checking) return;
       const value = input.value, items = draft.items.slice(), reply = draft.reply;
       draft.checking = true;
@@ -800,7 +1159,7 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some((item, i) => item !== draft.items[i])) return;
     }
-    if (replyWindow.closed) return;
+    if (replyWindow.closed !== Boolean(mediaTemplate)) return;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
@@ -813,6 +1172,7 @@ function createChatComposer({
             if (!draft.disposed && draft.sending) setFeedback(draft, "Esperando confirmación del canal…");
           }, 4000);
           try {
+            if (mediaTemplate) payload.mediaTemplate = mediaTemplate;
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
             clearTimeout(timer);
@@ -848,7 +1208,7 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
-      const pending = draft.items.length && !expired ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
+      const pending = draft.items.length && !expired && !mediaTemplate ? " Pulsa Enviar para reintentar solo lo pendiente." : "";
       const reason = error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
       const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
@@ -865,7 +1225,7 @@ function createChatComposer({
         if (draft.accepted || draft.uncertain) onFinished();
       }
     }
-  });
+  }
 
   return { select, leave, reset, replyTo, hasFiles: () => !!active?.items.length,
     observeWindow: replyWindow.observe, recoveryActions: replyWindow.actions };
@@ -878,6 +1238,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   const thread = document.getElementById("messageThread");
   const native = notice.querySelector("[data-wa-native]");
   const share = notice.querySelector("[data-wa-share]");
+  const templateButton = notice.querySelector("[data-wa-template]");
   const check = notice.querySelector("[data-wa-check]");
   const hint = notice.querySelector("[data-wa-hint]");
   let session = null;
@@ -956,6 +1317,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     transfer?.abort();
     transfer = null;
     share.onclick = null;
+    templateButton.hidden = true;
     session = null;
     notice.hidden = true;
     native.removeAttribute("href");
@@ -985,10 +1347,11 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   }
 
   function actions(message) {
-    const photo = message.attachments?.[0];
-    if (message.channel !== "whatsapp" || !expired(message) || photo?.type !== "image" || !photo.storagePath) return "";
-    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar foto</button>
-      <button type="button" data-wa-save>Guardar foto</button></div>`;
+    const file = message.attachments?.[0];
+    if (message.channel !== "whatsapp" || !expired(message) || !file?.storagePath || !["image","video"].includes(file.type)) return "";
+    const label = file.type === "video" ? "video" : "foto";
+    return `<div class="wa-recovery"><button type="button" data-wa-restore>Preparar ${label}</button>
+      <button type="button" data-wa-save>Guardar ${label}</button></div>`;
   }
 
   thread.addEventListener("click", async event => {
@@ -1005,13 +1368,15 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const current = transfer = new AbortController();
     button.disabled = true;
     try {
-      const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/foto.jpg", { signal: current.signal });
+      const video = message.attachments[0].type === "video";
+      const blob = await apiBlob("/api/media/message/" + encodeURIComponent(id) + "/0/" + (video ? "video.mp4" : "foto.jpg"), { signal: current.signal });
       if (!active(s) || current.signal.aborted || !bubble.isConnected) return;
       const type = blob.type.split(";")[0].toLowerCase();
-      const ext = { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
+      const ext = video ? { "video/mp4":"mp4","video/3gpp":"3gp","video/quicktime":"mov" }[type]
+        : { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[type];
       if (!blob.size || !ext) throw new Error();
-      const photo = message.attachments[0];
-      const name = (photo.filename || "foto").replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
+      const attachment = message.attachments[0];
+      const name = (attachment.filename || (video ? "video" : "foto")).replace(/\.[^.]*$/, "").replace(/[\\/\x00-\x1f]/g, "_") + "." + ext;
       if (download) {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
@@ -1022,10 +1387,10 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         return;
       }
-      const caption = /^\[(image|photo)\]$/i.test(message.text || "") ? "" : message.text || photo.caption || "";
+      const caption = /^\[(image|photo|video)\]$/i.test(message.text || "") ? "" : message.text || attachment.caption || "";
       restore(s.id, new File([blob], name, { type }), caption);
     } catch {
-      if (active(s) && !current.signal.aborted) toast("No se pudo recuperar la foto. Vuelve a intentarlo.");
+      if (active(s) && !current.signal.aborted) toast("No se pudo recuperar el archivo. Vuelve a intentarlo.");
     } finally {
       if (transfer === current) transfer = null;
       button.disabled = false;
@@ -1035,21 +1400,26 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
   function updateShare(item) {
     const file = item?.prepared;
     let available = false;
-    if (session?.closed && file && navigator.share && navigator.canShare && item.type === "image") {
+    const media = ["image","video"].includes(item?.type);
+    const video = item?.type === "video";
+    const shareLabel = video ? "Compartir video" : "Compartir foto";
+    templateButton.hidden = !session?.closed || !media || !file || Boolean(item.error);
+    if (session?.closed && file && media && !item.error && navigator.share && navigator.canShare) {
       try { available = navigator.canShare({ files: [file] }); } catch {}
     }
     if (session?.closed) {
-      const text = item?.type === "image"
-        ? available ? "Pulsa Compartir foto y elige WhatsApp y el contacto. El CRM conservará el borrador."
-          : "Guarda la foto y adjúntala en WhatsApp o espera a que el cliente escriba."
+      const text = media && file
+        ? available ? "Usa una plantilla o pulsa " + shareLabel + " para elegir WhatsApp y el contacto."
+          : "Usa una plantilla o guarda el archivo para adjuntarlo en WhatsApp."
         : session.hint;
       if (text && hint.textContent !== text) hint.textContent = text;
     }
+    share.textContent = shareLabel;
     share.hidden = !available;
     share.onclick = !available ? null : async () => {
       // User chooses the app and recipient. Never mark a system share as delivered.
       try { await navigator.share({ files: [file] }); }
-      catch (error) { if (error.name !== "AbortError") toast("Guarda la foto y adjúntala en WhatsApp."); }
+      catch (error) { if (error.name !== "AbortError") toast("Guarda el archivo y adjúntalo en WhatsApp."); }
     };
   }
 

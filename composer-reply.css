@@ -80,3 +80,95 @@
   #crmView [data-wa-hint] { display:none; }
   #crmView [data-wa-window] { padding-block: 4px; max-height: 25dvh; overflow:auto; }
 }
+
+/* Device camera and per-file sound selection */
+#crmView #replyVideoAudio,
+#crmView #replyCamera button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 38px; padding: 7px 12px; border: 0; border-radius: 24px;
+  font-size: 14px; line-height: 1.3; font-weight: 600; white-space: nowrap;
+  color: inherit; background: transparent; box-shadow: none;
+}
+#crmView #replyCamera :is(button, span)[hidden],
+#crmView #replyVideoAudio[hidden], #crmView #replyVideoAudio span[hidden] { display: none !important; }
+#crmView #replyCamera :is(button,span) svg,
+#crmView #replyVideoAudio svg { width: 19px; height: 19px; flex: none; }
+#crmView #replyVideoAudio { color: #225447; font-size: 13px; background: #e1eee9; }
+#crmView #replyVideoAudio span { display: inline-flex; }
+#crmView #replyVideoAudio[aria-pressed="true"] { background: #007962; color: #fff; }
+#crmView #replyCamera {
+  width: min(570px,96vw); max-width: 96vw; max-height: 94dvh;
+  padding: 0; margin: auto; border-radius: 24px; overflow: auto;
+  background: #101b22; color: white; box-shadow: 0 20px 65px #0005;
+}
+#crmView #replyCamera header {
+  min-height: 56px; padding: 8px 12px; display: grid; align-items: center;
+  grid-template-columns: 42px 1fr 42px; font-size: 15px; text-align: center;
+}
+#crmView #replyCamera header button { width: 40px; height: 40px; padding: 0; background: #ffffff14; }
+#crmView #replyCamera header button:hover { background: #ffffff26; }
+#crmView #replyCamera.is-recording header strong { display:none; }
+#crmView #cameraTimer {
+  display: inline-flex; align-items: center; gap: 7px; justify-self: center;
+  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+#crmView #cameraTimer::before { content: ""; width: 10px; height: 10px; background: #ff635f; border-radius: 50%; }
+#crmView #replyCamera video {
+  display: block; width: 100%; max-width: none; height: clamp(125px,calc(90dvh - 245px),520px);
+  object-fit: contain; border-radius: 0; background: #050b10;
+}
+#crmView #replyCamera.use-device video { display: none; }
+#crmView #replyCamera footer {
+  display: flex; align-items: center; justify-content: center; flex-direction: column;
+  gap: 12px; padding: 16px 12px max(18px,env(safe-area-inset-bottom));
+}
+#crmView #replyCamera .camera-options,
+#crmView #replyCamera nav,
+#crmView #replyCamera [data-camera-audio] span { display:flex; justify-content: center; align-items: center; gap: 8px; }
+#crmView #replyCamera nav { border-radius: 24px; background: #ffffff17; gap: 0; padding: 3px; }
+#crmView #replyCamera nav button { min-height: 34px; padding-inline: 16px; font-size: 13px; color: #d2e0e9; }
+#crmView #replyCamera nav [aria-pressed="true"] { color: #102129; background: #fff; }
+#crmView #replyCamera [data-camera-audio] { background: #ffffff17; font-size: 13px; min-height: 40px; }
+#crmView #replyCamera [data-camera-audio][aria-pressed="true"] { background: #cbffec; color: #065044; }
+#crmView #replyCamera footer > button { background: #22ce9e; min-height: 46px; min-width: 174px; padding-inline: 20px; color: #032e25; }
+#crmView #replyCamera [data-stop-video] { background: #c92343; color:#fff; }
+#crmView #replyCamera [data-stop-video] svg { fill: currentColor; width: 14px; }
+#crmView #replyCamera button:disabled { cursor: default; opacity: .72; }
+#crmView #replyCamera button:focus-visible { outline: 2px solid #62fbd4; outline-offset: 2px; }
+#crmView #cameraNotice { color: #d2e0e9; font-size: 13px; line-height: 1.35; text-align: center; margin: 0; }
+#crmView #cameraNotice:empty { display: none; }
+#crmView .reply-preview-top { container-type:inline-size; }
+@container (max-width: 510px) {
+  #crmView #replyVideoAudio { padding: 7px; width: 38px; }
+  #crmView #replyVideoAudio [data-audio-action] { display: none; }
+  #crmView .reply-title small { line-height: 1.25; }
+}
+@media (max-height: 480px) {
+  #crmView #replyCamera header { min-height: 42px; padding-block: 3px; }
+  #crmView #replyCamera video { height: max(110px, calc(94dvh - 166px)); }
+  #crmView #replyCamera footer { padding-block: 7px; gap: 7px; }
+}
+
+#crmView [data-wa-window] button[data-wa-template] { background:#00735e; color:#fff; }
+#crmView [data-wa-window] [data-wa-share] { background:#fff; color:#006955; }
+#waTemplateReview {
+  width:min(440px, calc(100vw - 24px)); max-height:calc(100dvh - 32px); overflow:auto; padding:20px;
+  margin:auto; border:0; background:white; color:#162f35; border-radius:20px;
+  box-shadow:0 18px 60px #132c3f40; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+#waTemplateReview::backdrop { background:#15293872; }
+#waTemplateReview header, #waTemplateReview .wa-template-file, #waTemplateReview .wa-template-confirm {
+  display:flex; align-items:center; gap:12px; margin-bottom:14px;
+}
+#waTemplateReview header { justify-content:space-between; }
+#waTemplateReview h2 { margin:0; font-size:19px; }
+#waTemplateReview p { margin:12px 0; color:#48616b; overflow-wrap:anywhere; }
+#waTemplateReview button { border:0; border-radius:20px; color:#155c51; background:#e7f5ef; font-size:22px; padding:0; width:36px; height:36px; }
+#waTemplateReview .wa-template-file :is(img,video) { width:108px; height:90px; border-radius:10px; object-fit:contain; background:#edf1f3; }
+#waTemplateReview .wa-template-file div { min-width:0; overflow-wrap:anywhere; }
+#waTemplateReview small { display:block; margin-top:4px; color:#516973; }
+#waTemplateReview select { display:block; width:100%; margin:6px 0; border:1px solid #ccd8df; border-radius:10px; font-size:15px; background:#fff; }
+#waTemplateReview .wa-template-body { border-radius:12px; padding:12px; background:#ddf8d8; color:#14262e; white-space:pre-wrap; }
+#waTemplateReview .wa-template-confirm input { flex:none; width:18px; height:18px; margin:0; accent-color:#00735e; }
+#waTemplateReview [data-wa-confirm] { width:100%; height:42px; background:#00735e; color:white; font-size:14px; }
+#waTemplateReview [data-wa-confirm]:disabled { opacity:.48; cursor:default; }

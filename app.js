@@ -1477,7 +1477,7 @@ async function uploadFaqFiles(questionId, files) {
         if(!["image/jpeg","image/png","video/mp4","video/3gpp"].includes(file.type))throw new Error(file.name+": usa JPG, PNG, MP4 o 3GP.");
         const video=file.type.startsWith("video/");
         if(video && file.size>MEDIA_UPLOAD_LIMITS.video){
-          const {prepareWhatsAppVideo}=await import("./video-tools.js?v=20261028-video-1");
+          const {prepareWhatsAppVideo}=await import("./video-tools.js?v=20261218-mute-1");
           file=await prepareWhatsAppVideo(file,{onProgress:text=>updateFaqEditorStatus(text)});
         }
         if(file.size>(video?MEDIA_UPLOAD_LIMITS.video:MEDIA_UPLOAD_LIMITS.image))throw new Error(file.name+": el archivo supera el tamaño permitido.");
@@ -2088,6 +2088,8 @@ function getChannelLabel(channel) {
 function crmIcon(name) {
   const paths = {
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
+    preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
+    purchase: '<path d="m3 6 3-3h12l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6h18M8 10a4 4 0 0 0 8 0"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
@@ -2633,6 +2635,11 @@ function startTeam() {
   else window.crmTeam?.reset();
 }
 
+function teamRequestButtons() {
+  return `<button type="button" data-team-create="preview" aria-haspopup="dialog">${crmIcon("preview")}Solicitar previa</button>
+    <button type="button" data-team-create="purchase" aria-haspopup="dialog">${crmIcon("purchase")}Solicitar compra</button>`;
+}
+
 function openTeamConversation(conversation) {
   if (!conversation?.id || accessRole === "guest" || getActiveView() !== "crm") return;
   crmContactInfoOpen = false;
@@ -2644,11 +2651,13 @@ function openTeamConversation(conversation) {
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-team-open], [data-team-create]");
   if (!button || accessRole === "guest" || getActiveView() !== "crm" || (remoteConfig?.teamEnabled === false && !remoteConfig.teamRequiresKey)) return;
-  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir Equipo.");
+  if (!serverAvailable || !window.crmTeam) return toast("Conecta el CRM para abrir las solicitudes.");
   window.crmStages?.closePreview();
-  if (button.hasAttribute("data-team-open")) return window.crmTeam.open();
+  if (button.dataset.teamOpen) return window.crmTeam.open(button.dataset.teamOpen);
+  const menu = button.closest(".team-menu");
+  if (menu) menu.open = false;
   const chat = getActiveConversation();
-  if (chat) window.crmTeam.create(chat);
+  if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
 function openInboxConversation(id) {
@@ -2735,7 +2744,8 @@ function renderCrm({ listOnly = false } = {}) {
   chatComposer.observeWindow(messages);
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
-  if (nameChanged || !header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
+  const teamMenuOpen = header.querySelector(".team-menu[open]");
+  if (nameChanged || (!teamMenuOpen && !header.contains(document.activeElement)) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
@@ -2744,7 +2754,10 @@ function renderCrm({ listOnly = false } = {}) {
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
-        <button class="chat-icon-button" data-team-create type="button" title="Solicitar al equipo" aria-label="Solicitar al equipo">${crmIcon("team")}</button>
+        <details class="chat-popover team-menu">
+          <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
+          <div class="chat-popover-content">${teamRequestButtons()}</div>
+        </details>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta" aria-label="Registrar venta">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
@@ -2766,7 +2779,7 @@ function renderCrm({ listOnly = false } = {}) {
         </form>
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
-        <button type="button" class="contact-sale-button" data-team-create>${crmIcon("team")} Solicitar al equipo</button>
+        ${teamRequestButtons()}
         <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
