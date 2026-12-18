@@ -28,6 +28,7 @@ window.crmTeam = (() => {
     attach: "m21 11-9 9A6 6 0 0 1 3.5 11.5l9-9a4.1 4.1 0 0 1 6 6l-9 9a2.1 2.1 0 0 1-3-3L15 6",
     file: "M5 3h9l5 5v13H5zm9 0v6h5M9 13h6m-6 4h4",
     download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
+    expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
     send: "M12 20V4m-7 7 7-7 7 7",
   };
   const icon = key => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
@@ -39,6 +40,8 @@ window.crmTeam = (() => {
   const time = new Intl.DateTimeFormat("es-MX", { hour: "numeric", minute: "2-digit" });
   const types = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
   const drafts = new Map();
+  const images = new Map();
+  let imageObserver;
   const pageSize = 50;
   let lastList = "";
   let started = false;
@@ -276,17 +279,118 @@ window.crmTeam = (() => {
     </form>`;
   }
 
+  // Team entries are immutable. Only keep their private blobs while the
+  // corresponding notes are near the viewport of the selected request.
+  function releaseImage(id) {
+    const resource = images.get(id);
+    if (!resource) return;
+    images.delete(id);
+    resource.controller.abort();
+    if (resource.url) URL.revokeObjectURL(resource.url);
+  }
+
+  function clearImages() {
+    imageObserver?.disconnect();
+    imageObserver = null;
+    for (const id of images.keys()) releaseImage(id);
+  }
+
+  function imageResource(id) {
+    if (images.has(id)) return images.get(id);
+    const controller = new AbortController();
+    const resource = { controller, url: "" };
+    images.set(id, resource);
+    resource.promise = apiBlob(`/api/team/files/${encodeURIComponent(id)}`, { signal: controller.signal })
+      .then(blob => {
+        if (!controller.signal.aborted) resource.url = URL.createObjectURL(blob);
+        return blob;
+      }).catch(error => {
+        if (images.get(id) === resource) releaseImage(id);
+        throw error;
+      });
+    return resource;
+  }
+
+  async function loadImage(button) {
+    const id = button.dataset.teamFile;
+    const img = button.querySelector("img");
+    const status = button.querySelector(".team-image-status");
+    const resource = imageResource(id);
+    const current = () => dialog.open && button.isConnected && images.get(id) === resource;
+    const failed = () => {
+      if (!dialog.open || !button.isConnected || (images.has(id) && images.get(id) !== resource)) return;
+      releaseImage(id);
+      img.hidden = true;
+      img.removeAttribute("src");
+      status.hidden = false;
+      status.textContent = "No se pudo cargar. Toca para reintentar.";
+      button.dataset.retryImage = "";
+      button.title = "Volver a cargar la imagen";
+    };
+    delete button.dataset.retryImage;
+    button.title = "Ampliar imagen";
+    status.textContent = "Cargando imagen…";
+    img.onload = () => {
+      if (!current()) return;
+      status.hidden = true;
+      img.hidden = false;
+    };
+    img.onerror = () => { if (current()) failed(); };
+    try {
+      await resource.promise;
+      if (current()) img.src = resource.url;
+    } catch (error) {
+      if (error.name !== "AbortError") failed();
+    }
+  }
+
+  function observeImages(log) {
+    imageObserver?.disconnect();
+    const buttons = log.querySelectorAll(".team-image");
+    if (!("IntersectionObserver" in window)) return buttons.forEach(loadImage);
+    imageObserver = new IntersectionObserver((entries, observer) => {
+      if (observer !== imageObserver) return;
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) {
+          loadImage(target);
+        } else if (images.has(target.dataset.teamFile)) {
+          releaseImage(target.dataset.teamFile);
+          const img = target.querySelector("img");
+          img.hidden = true;
+          img.removeAttribute("src");
+          target.querySelector(".team-image-status").hidden = false;
+        }
+      }
+    }, { root: log, rootMargin: "480px 0px" });
+    buttons.forEach(button => imageObserver.observe(button));
+  }
+
+  function attachment(entry) {
+    const { file } = entry;
+    if (!file) return "";
+    const id = escapeHtml(entry.id);
+    if (types.includes(file.type) && file.type.startsWith("image/")) {
+      return `<button type="button" class="team-file team-image" data-team-file="${id}" title="Ampliar imagen">
+        <span class="team-image-frame">
+          <img alt="${escapeHtml(file.name)}" decoding="async" hidden>
+          <span class="team-image-status">Cargando imagen…</span>
+        </span>
+        ${fileLabel(file)}${icon("expand")}
+      </button>`;
+    }
+    return `<button type="button" class="team-file" data-team-file="${id}" title="Ver o descargar archivo">
+      ${icon("file")}${fileLabel(file)}${icon("next")}</button>`;
+  }
+
   function history(entries) {
     return entries.map((entry, index) => {
-      const file = entry.file;
       const changed = entry.status === "open" ? "Reabierta" : statuses[entry.status];
       const title = index === 0 ? "Solicitud creada" : entry.status ? changed : "";
       return `<article class="team-entry${entry.author === author.trim() ? " team-mine" : ""}">
         <header><strong>${escapeHtml(entry.author)}</strong>${timestamp(entry.createdAt)}</header>
         ${title ? `<div class="team-entry-state">${icon(index ? "check" : "add")}${escapeHtml(title)}</div>` : ""}
         ${entry.body ? `<p>${escapeHtml(entry.body)}</p>` : ""}
-        ${file ? `<button type="button" class="team-file" data-team-file="${escapeHtml(entry.id)}" title="Ver o descargar archivo">
-          ${icon(file.type === "application/pdf" ? "file" : "preview")}${fileLabel(file)}${icon("next")}</button>` : ""}
+        ${attachment(entry)}
       </article>`;
     }).join("");
   }
@@ -319,6 +423,7 @@ window.crmTeam = (() => {
       ${renderComposer(item)}`;
       const log = $(".team-history");
       log.scrollTop = follow || atBottom ? log.scrollHeight : previousTop;
+      observeImages(log);
     }
     renderFile();
     setBusy();
@@ -346,6 +451,7 @@ window.crmTeam = (() => {
       const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       log.innerHTML = history(next.entries);
       if (atBottom) log.scrollTop = log.scrollHeight;
+      observeImages(log);
     }
     if (next.conversation && $("[data-team-client] span")) {
       $("[data-team-client] span").textContent = getConversationDisplayName(next.conversation);
@@ -353,6 +459,7 @@ window.crmTeam = (() => {
   }
 
   function clearSelection() {
+    clearImages();
     selectedId = transition = "";
     detail = client = null;
     creating = false;
@@ -557,7 +664,9 @@ window.crmTeam = (() => {
     viewer.showModal();
     const content = viewer.querySelector(".team-view-content");
     try {
-      const blob = entryId ? await apiBlob(`/api/team/files/${encodeURIComponent(entryId)}`, { signal: request.signal }) : file;
+      const blob = !entryId ? file : file.type === "application/pdf"
+        ? await apiBlob(`/api/team/files/${encodeURIComponent(entryId)}`, { signal: request.signal })
+        : await imageResource(entryId).promise;
       if (request !== viewLoad) return;
       // Never embed arbitrary server content as a same-origin HTML document.
       viewUrl = URL.createObjectURL(blob.slice(0, blob.size, file.type));
@@ -583,6 +692,7 @@ window.crmTeam = (() => {
 
   function close() {
     closeViewer();
+    clearImages();
     if (!dialog.open) return;
     cancelRead();
     dialog.close();
@@ -659,6 +769,7 @@ window.crmTeam = (() => {
       return $("[data-team-author]").select();
     }
     if (d.teamNew !== undefined) return create();
+    if (d.retryImage !== undefined) return loadImage(target);
     if (d.teamFile || d.teamLocal !== undefined) return viewFile(d.teamFile);
     if (d.teamClient !== undefined) {
       const conversation = detail?.conversation;

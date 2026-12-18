@@ -209,6 +209,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 #teamDialog [data-team-status=closed] { margin-left: auto; }
 #teamDialog .team-history { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; }
 #teamDialog .team-entry {
+  flex: none;
   max-width: min(88%, 560px); min-width: 160px; align-self: flex-start; padding: 11px 14px;
   background: white; border-radius: 5px 16px 16px; box-shadow: 0 1px 3px #17244617; overflow-wrap: anywhere;
 }
@@ -226,6 +227,28 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 #teamDialog .team-file:hover { background: #d6dcff; }
 #teamDialog .team-file > :first-child { width: 34px; height: 34px; object-fit: cover; border-radius: 7px; }
 #teamDialog .team-file > svg:first-child { background: #e5e9ff; padding: 7px; }
+#teamDialog .team-entry .team-image {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px;
+  width: min(338px, 100%); max-width: none; padding: 0 0 5px;
+  background: #ffffffa8; cursor: zoom-in; overflow: hidden;
+}
+#teamDialog .team-entry:has(.team-image) { width: 366px; }
+#teamDialog .team-image > .team-image-frame {
+  display: grid; grid-template: 100% / 100%; place-items: center; grid-column: 1 / -1;
+  width: 100%; height: clamp(155px, 33dvh, 288px); border-radius: 10px; overflow: hidden;
+  background: #f0f2f8; box-shadow: inset 0 0 0 1px #1724460d;
+}
+#teamDialog .team-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#teamDialog .team-image-status { padding: 12px; text-align: center; font-size: 13px; color: var(--team-sub); }
+#teamDialog .team-image .team-file-info { padding-left: 8px; }
+#teamDialog .team-image > svg { margin-right: 10px; }
+#teamDialog .team-image:hover { background: var(--team-soft); }
+#teamDialog .team-image[data-retry-image] { cursor: pointer; }
+#teamDialog .team-image[data-retry-image] .team-image-status { color: var(--team-accent); }
+#teamDialog .team-file-picked .team-file > img {
+  flex: none; width: min(30%, 110px); height: clamp(54px, 11dvh, 94px);
+  object-fit: contain; background: white;
+}
 :is(#teamDialog,#teamViewer) .team-file-info { display: grid; min-width: 0; gap: 2px; margin-right: auto; font-size: 13px; color: var(--team-ink); }
 :is(#teamDialog,#teamViewer) .team-file-info span { font-size: 12px; color: var(--team-sub); }
 #teamDialog .team-file-picked { width: 100%; }
