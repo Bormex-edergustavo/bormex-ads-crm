@@ -847,8 +847,8 @@ Deno.serve(async (req) => {
       const rawBody = await req.text();
       await verifyMetaSignature(req, rawBody);
       const body = rawBody ? JSON.parse(rawBody) : {};
-      const payload = extractWhatsAppEvents(body);
       const whatsappSignatureVerified = await verifyWhatsAppReceiptSignature(req, rawBody);
+      const payload = extractWhatsAppEvents(body, whatsappSignatureVerified);
       const receipts = whatsappSignatureVerified ? extractWhatsAppReceipts(body) : [];
       await upsertItems("leads", payload.leads);
       await upsertItems("conversations", payload.conversations);
@@ -1417,6 +1417,19 @@ function compactItemsById(items: Array<Record<string, unknown>>) {
         unreadDelta: previous.unreadReset ? Number(previous.unreadDelta || 0) : Number(previous.unreadDelta || 0) + Number(item.unreadDelta || 0),
       });
     }
+    // Contact events have their own timestamps, independent of chat activity.
+    const merged = map.get(id)!;
+    if (merged.channel === "whatsapp") {
+      for (const [stamp, fields] of [
+        ["whatsappAvatarAt", ["avatarUrl"]],
+        ["whatsappContactUpdatedAt", ["whatsappContactName","whatsappContactRemoved"]],
+      ] as const) {
+        if (!previous[stamp] && !item[stamp]) continue;
+        const latest = String(item[stamp] || "") >= String(previous[stamp] || "") ? item : previous;
+        merged[stamp] = latest[stamp];
+        for (const key of fields) merged[key] = latest[key];
+      }
+    }
   }
   return [...map.values()];
 }
@@ -1443,7 +1456,10 @@ function mergeConversationData(existing: any, incoming: Record<string, unknown>)
       merged[field] = existing[field];
     }
   }
-  if (Object.prototype.hasOwnProperty.call(incoming, "avatarUrl") && !incoming.avatarUrl && existing?.avatarUrl) {
+  if (existing?.whatsappAvatarAt && (!incoming.avatarUrl || String(incoming.whatsappAvatarAt || "") < existing.whatsappAvatarAt)) {
+    merged.avatarUrl = existing.avatarUrl;
+    merged.whatsappAvatarAt = existing.whatsappAvatarAt;
+  } else if (!incoming.avatarUrl && existing?.avatarUrl) {
     merged.avatarUrl = existing.avatarUrl;
   }
   for (const field of ["adId", "ad", "adset", "campaign", "campaignId", "ctwaClid", "sourceUrl", "attributionSource"]) {
@@ -3061,7 +3077,9 @@ function whatsappDeliveryErrorMessage(code: number) {
   return `Meta no entregó el mensaje${code ? ` (código ${code})` : ""}. El contenido se conserva en este chat.`;
 }
 
-function extractWhatsAppEvents(payload: any) {
+function extractWhatsAppEvents(payload: any, signatureVerified = false) {
+  const accountId = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID");
+  const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   const leads = [];
   const conversations = [];
   const messages = [];
@@ -3069,13 +3087,19 @@ function extractWhatsAppEvents(payload: any) {
     for (const change of entry.changes || []) {
       const field = String(change.field || "messages");
       const value = change.value || {};
-      const businessPhone = normalizePhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
-      const contacts = new Map((value.contacts || []).map((contact: any) => [contact.wa_id, contact]));
+      const businessPhone = normalizeWhatsAppEventPhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
+      const trustedPhotos = signatureVerified && payload.object === "whatsapp_business_account"
+        && Boolean(accountId && phoneId) && String(entry.id) === accountId && String(value.metadata?.phone_number_id) === phoneId;
+      const contacts = new Map<string, any>();
+      for (const person of Array.isArray(value.contacts) ? value.contacts : []) {
+        const key = whatsAppProfilePhone(person?.wa_id || person?.phone_number);
+        if (key && key !== businessPhone) contacts.set(key, person);
+      }
       const contactSyncItems = field.toLowerCase().includes("smb_app_state_sync") || value.smb_app_state_sync
         ? getWhatsAppContactSyncItems(value)
         : [];
       for (const contact of contactSyncItems) {
-        const phone = normalizePhone(
+        const phone = whatsAppProfilePhone(
           contact.wa_id ||
             contact.phone_number ||
             contact.contact_phone_number ||
@@ -3093,7 +3117,7 @@ function extractWhatsAppEvents(payload: any) {
           id: `whatsapp_${phone}`, channel: "whatsapp", contactId: phone, phone,
           ...(name ? { name } : {}),
           whatsappContactName: name, whatsappContactUpdatedAt: at, whatsappContactRemoved: removed,
-          avatarUrl: extractWhatsAppContactAvatarUrl(contact),
+          ...whatsAppProfilePhoto(contact, at, trustedPhotos && !removed && phone !== businessPhone),
         });
       }
       for (const message of getWhatsAppMessageItems(value)) {
@@ -3102,7 +3126,7 @@ function extractWhatsAppEvents(payload: any) {
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
         const phone = isEcho ? toPhone || fromPhone : fromPhone || toPhone;
         if (!phone) continue;
-        const contact = ((contacts.get(phone) || contacts.get(message.from) || {}) as any);
+        const contact = contacts.get(isEcho ? toPhone : fromPhone) || {};
         const textBody = extractMessageText(message);
         const at = timestampToIso(message.timestamp);
         const conversationId = `whatsapp_${phone}`;
@@ -3115,7 +3139,7 @@ function extractWhatsAppEvents(payload: any) {
           phone,
           name: contact.profile?.name || phone,
           ...(contact.profile?.name ? { whatsappProfileName: String(contact.profile.name) } : {}),
-          avatarUrl: extractWhatsAppContactAvatarUrl(contact),
+          ...whatsAppProfilePhoto(contact, at, trustedPhotos),
           lastMessage: textBody,
           lastAt: at,
           unread: isEcho ? 0 : 1,
@@ -4283,20 +4307,37 @@ function extractMetaAvatarUrl(event: any, entry: any) {
   );
 }
 
-function extractWhatsAppContactAvatarUrl(contact: any) {
-  return extractFirstHttpUrl(
-    contact.profile?.profile_pic,
-    contact.profile?.profile_pic_url,
-    contact.profile?.picture?.data?.url,
-    contact.profile?.picture,
-    contact.profile?.avatar,
-    contact.profile_pic,
-    contact.profile_pic_url,
-    contact.picture,
-    contact.avatar,
-    contact.photo,
-    contact.image,
-  );
+// A contact identity must match the other end of this chat. Never infer a
+// photo from the sender of an outbound echo, a business profile or an ad.
+function whatsAppProfilePhone(value: unknown) {
+  const phone = String(value ?? "").trim();
+  if (!/^\+?[\d() .-]+$/.test(phone)) return "";
+  return normalizeWhatsAppEventPhone(phone);
+}
+
+// Standard WhatsApp contacts usually provide only a name and identifier.
+// Use an explicit profile photo only if the signed account supplies one.
+function whatsAppProfilePhoto(contact: any, at: string, trusted: boolean) {
+  if (!trusted) return {};
+  for (const profile of [contact?.profile, contact]) {
+    if (!profile || profile.is_silhouette) continue;
+    for (const candidate of [
+      profile.profile_picture_url, profile.profile_pic_url, profile.profile_pic,
+      profile.picture, profile.avatar, profile.avatar_url, profile.avatarUrl, profile.photo,
+    ]) {
+      if (!candidate || candidate.is_silhouette || candidate.data?.is_silhouette) continue;
+      const raw = candidate.data?.url || candidate.url || candidate;
+      if (typeof raw !== "string" || raw.length > 4096) continue;
+      try {
+        const photo = new URL(raw);
+        if (photo.protocol !== "https:" || photo.username || photo.password || photo.port) continue;
+        if (!/(^|\.)(whatsapp\.net|fbcdn\.net|fbsbx\.com)$/.test(photo.hostname)) continue;
+        if ([...photo.searchParams.keys()].some(k => /^(access_token|media_token|appsecret_proof)$/i.test(k))) continue;
+        return { avatarUrl: photo.href, whatsappAvatarAt: at };
+      } catch { /* Ignore malformed profile fields without dropping the message. */ }
+    }
+  }
+  return {};
 }
 
 function extractFirstHttpUrl(...values: unknown[]) {

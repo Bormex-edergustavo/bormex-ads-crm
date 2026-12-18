@@ -84,3 +84,14 @@ test("Private image requests are shared by header and list, use an auth header, 
   assert.notEqual(after, urls[0]);
   h.resetConversationAvatars();
 });
+
+test("An embedded profile must match the complete WhatsApp number, including the country", () => {
+  const h = setup();
+  const customer = { ...chat, contactId:"14155552671", phone:"14155552671" };
+  const sources = contact => [...h.conversationAvatarSources({ ...customer, contact:{...contact,profile:{picture:official}} })];
+  assert.deepEqual(sources({phone_number:"+1 415 555 2671"}),[official]);
+  assert.deepEqual(sources({phone_number:"524155552671"}),[]);
+  assert.deepEqual(sources({contact_phone_number:"5214155552671"}),[]);
+  assert.deepEqual(sources({}),[]);
+  assert.deepEqual(sources({id:"US.14155552671"}),[]);
+});

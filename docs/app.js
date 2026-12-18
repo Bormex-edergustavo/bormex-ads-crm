@@ -2029,6 +2029,13 @@ const avatarColors = [
   ["#e9dffc", "#694198"], ["#f8dfe8", "#9c395b"], ["#dfeac9", "#4c641c"],
 ];
 
+function avatarPhone(value) {
+  const raw = String(value ?? "").trim();
+  if (!/^\+?[\d() .-]+$/.test(raw)) return "";
+  const digits = raw.replace(/\D/g, "");
+  return /^521\d{10}$/.test(digits) || digits.length === 10 ? normalizePhone(digits) : digits;
+}
+
 // Use only this contact's profile. Never infer a portrait from messages or ads.
 function conversationAvatarSources(chat) {
   if (avatarPath.test(chat.crmAvatarUrl)) return [chat.crmAvatarUrl];
@@ -2036,13 +2043,11 @@ function conversationAvatarSources(chat) {
   const profiles = [chat, chat.profile];
   for (const contact of [chat.contact, chat.whatsappContact]) {
     if (!contact) continue;
-    const id = contact.wa_id || contact.id || contact.phone;
-    if (id) {
-      const phone = chat.channel === "whatsapp" ? normalizePhone(id) : "";
-      const belongs = [chat.contactId, chat.phone].some(value =>
-        value && (String(value) === String(id) || (phone && normalizePhone(value) === phone)));
-      if (!belongs) continue;
-    }
+    const id = contact.wa_id || contact.phone_number || contact.contact_phone_number || contact.phone || contact.id;
+    if (chat.channel === "whatsapp") {
+      const expected = avatarPhone(chat.contactId || chat.phone);
+      if (!expected || avatarPhone(id) !== expected) continue;
+    } else if (!id || ![chat.contactId, chat.phone].some(value => value && String(value) === String(id))) continue;
     profiles.push(contact, contact.profile);
   }
   for (const profile of profiles) {

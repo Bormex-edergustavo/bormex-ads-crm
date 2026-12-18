@@ -262,6 +262,51 @@ await test('An incomplete explicitly selected pair fails without another token',
 await test('Messenger webhook accepts only the configured business page',()=>{const h=harness();const event={sender:{id:'customer'},recipient:{id:'page123'},timestamp:1793200000000,message:{mid:'business-msg',text:'Cotización'}};const r=h.c.extractMetaMessagingEvents({object:'page',entry:[{id:'page123',messaging:[event]},{id:'personal-eder',messaging:[{...event,message:{mid:'personal-msg',text:'Personal'}}]}]});assert.equal(r.messages.length,1);assert.equal(r.messages[0].id,'business-msg');assert.equal(r.conversations[0].businessAccountId,'page123');});
 await test('Instagram webhook rejects a different Instagram account',()=>{const h=harness();const r=h.c.extractMetaMessagingEvents({object:'instagram',entry:[{id:'personal-instagram',messaging:[{sender:{id:'customer'},recipient:{id:'personal-instagram'},message:{mid:'personal',text:'Personal'}}]}]});assert.equal(r.messages.length,0);});
 
+// All profile URL examples are synthetic. The standard customer payload has no photo field.
+function profileEvent(h, contacts, message, signed = true, account="waba", field="messages") {
+  return h.c.extractWhatsAppEvents({object:"whatsapp_business_account",entry:[{id:account,changes:[{field,value:{
+    metadata:{phone_number_id:"wa123",display_phone_number:"522220000001"},contacts,
+    messages:[{id:"demo",type:"text",text:{body:"Hola"},timestamp:"1793188800",...message}],
+  }}]}]},signed).conversations[0];
+}
+await test("WhatsApp profiles use the chat partner, never the business or an unidentified contact",()=>{
+  const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:"waba"});
+  const owner={wa_id:"522220000001",profile:{name:"Negocio",picture:"https://pps.whatsapp.net/self.jpg"}};
+  const contact={wa_id:"5212220000002",profile:{name:"Cliente",profile_picture_url:"https://pps.whatsapp.net/demo.jpg"}};
+  const outbound={from:owner.wa_id,to:"522220000002",from_me:true};
+  const echo=profileEvent(h,[owner],outbound);
+  assert.equal(echo.whatsappProfileName,undefined);assert(!echo.avatarUrl);
+  assert(!profileEvent(h,[{profile:owner.profile}],{sender:{wa_id:outbound.to}}).avatarUrl);
+  for(const message of [outbound,{from:outbound.to}]){
+    const chat=profileEvent(h,[owner,contact],message);
+    assert.equal(chat.whatsappProfileName,"Cliente");assert.equal(chat.avatarUrl,contact.profile.profile_picture_url);
+  }
+  const usual=profileEvent(h,[{wa_id:contact.wa_id,profile:{name:"Cliente"}}],{from:outbound.to,referral:{image_url:owner.profile.picture},image:{id:"123"}});
+  assert.equal(usual.whatsappProfileName,"Cliente");assert(!usual.avatarUrl);
+});
+await test("Only an explicit verified account photo from a Meta host is eligible",()=>{
+  const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:"waba"});
+  const from="522220000002", photo="https://pps.whatsapp.net/fixture";
+  const test=(picture,signed=true,account="waba")=>profileEvent(h,[{wa_id:from,picture}],{from},signed,account);
+  assert.equal(test({data:{url:photo}}).avatarUrl,photo);
+  assert(!test(photo,false).avatarUrl);assert(!test(photo,true,"unrelated").avatarUrl);
+  for(const bad of [{data:{url:photo,is_silhouette:true}},"http://pps.whatsapp.net/demo","https://pps.whatsapp.net.example.com/demo",
+    "https://auth@pps.whatsapp.net/demo",photo+"?access_token=test","not an image"])assert(!test(bad).avatarUrl);
+});
+await test("International WhatsApp profile sync preserves the latest available photo independently of chat activity",()=>{
+  const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:"waba"});
+  const from="14155552671", newest="https://pps.whatsapp.net/new", prior="https://pps.whatsapp.net/old";
+  const state=(full_name,timestamp,photo)=>({type:"contact",action:"add",contact:{phone_number:from,full_name,photo},metadata:{timestamp}});
+  const data=h.c.extractWhatsAppEvents({object:"whatsapp_business_account",entry:[{id:"waba",changes:[{field:"smb_app_state_sync",
+    value:{metadata:{phone_number_id:"wa123"},state_sync:[state("Latest","1793188800",newest),state("Prior","1793188700",prior)]}}]}]},true);
+  const recent=profileEvent(h,[{wa_id:from,profile:{name:"Example"}}],{from,timestamp:"1793188900"});
+  const rows=h.c.compactItemsById([...data.conversations,recent]);assert.equal(rows.length,1);
+  const [chat]=rows;
+  assert.equal(chat.phone,from); assert.equal(chat.avatarUrl,newest); assert.equal(chat.whatsappContactName,"Latest");
+  assert.equal(chat.lastAt,recent.lastAt); assert.equal(chat.lastMessage,"Hola");assert.equal(chat.unreadDelta,1);
+  const merged=h.c.mergeConversationData({...chat,crmAvatarUrl:"manual"},data.conversations[1]);
+  assert.equal(merged.avatarUrl,newest);assert.equal(merged.crmAvatarUrl,"manual");
+});
 await test('Business contact sync reads nested contacts and ignores other state types',()=>{
   const h=harness();const payload=h.c.extractWhatsAppEvents({entry:[{changes:[{field:'smb_app_state_sync',value:{state_sync:[
     {type:'contact',action:'add',metadata:{timestamp:'1793188800'},contact:{phone_number:'521234567890',full_name:'Nombre de agenda'}},
