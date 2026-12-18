@@ -18,28 +18,101 @@ window.BormexShipping = (() => {
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
 
-  function selectMessages(s,messages) {
-    s.messages = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
-    const candidate = s.messages.find(m => m.auto) ||
-      s.messages.find(m => m.fields.street || m.fields.postalCode || m.fields.colony) || s.messages[0];
-    s.source = candidate ? s.messages.indexOf(candidate) : 0;
-    return candidate;
+  // Reuse the live CRM thread, composer and event listeners. Only the shipping
+  // pane is redrawn on a quote, a tab switch or a pending request.
+  function dockChat(dialog, pane) {
+    const thread = document.getElementById("messageThread");
+    const panel = thread.closest(".crm-thread-panel");
+    const markers = new Map();
+
+    function move(parent, node, before = null) {
+      if (parent.moveBefore && node.isConnected) parent.moveBefore(node,before);
+      else parent.insertBefore(node,before);
+    }
+
+    function preservePosition(change) {
+      const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+      const top = () => thread.getBoundingClientRect().top;
+      const y = top();
+      const anchor = !bottom && [...thread.children].find(el => el.getBoundingClientRect().bottom > y);
+      const offset = anchor && anchor.getBoundingClientRect().top - y;
+      change();
+      if (bottom) thread.scrollTop = thread.scrollHeight;
+      else if (anchor?.isConnected) thread.scrollTop += anchor.getBoundingClientRect().top - top() - offset;
+      thread.dataset.followBottom = String(bottom);
+    }
+
+    function mount() {
+      preservePosition(() => {
+        for (const node of [panel,document.getElementById("reactionPicker"),document.getElementById("toast")]) {
+          if (!node) continue;
+          const marker = document.createComment("CRM");
+          node.before(marker);
+          markers.set(node,marker);
+          move(dialog,node,node === panel ? pane : null);
+        }
+        dialog.showModal();
+        pane.querySelector("#shippingTitle").focus({preventScroll:true});
+      });
+    }
+
+    function unmount() {
+      if (!markers.size) return;
+      preservePosition(() => {
+        panel.querySelectorAll(".chat-popover[open]").forEach(menu => menu.open = false);
+        thread.querySelectorAll("[data-ship-address]").forEach(el => el.remove());
+        if (dialog.open) dialog.close();
+        for (const [node,marker] of markers) {
+          move(marker.parentNode,node,marker);
+          marker.remove();
+        }
+        markers.clear();
+        dialog.classList.remove("ship-chat-open");
+      });
+    }
+
+    function show(open) {
+      dialog.classList.toggle("ship-chat-open",open);
+      const button = pane.querySelector("[data-ship=chat]");
+      button.textContent = open ? "Volver a guía" : "Ver chat";
+      button.setAttribute("aria-expanded",String(open));
+      if (dialog.open && thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
+    }
+
+    function locate(s) {
+      const control = pane.querySelector("[data-ship=locate]");
+      if (!control) return;
+      const buttons = [...thread.querySelectorAll("[data-ship-address]")];
+      const source = buttons.find(b => b.dataset.shipAddress === s.usedMessage) ||
+        buttons.reverse().find(b => s.addresses.get(b.dataset.shipAddress)?.fields.street);
+      control.hidden = !source;
+      return source?.closest(".message-bubble");
+    }
+
+    // Keep actions on their actual inbound bubble, including newly loaded pages.
+    function annotate(s) {
+      if (thread.dataset.conversationId !== s.conversationId) return;
+      for (const bubble of thread.querySelectorAll(".message-bubble.inbound")) {
+        const id = bubble.dataset.threadKey.slice(4);
+        const current = bubble.querySelector("[data-ship-address]");
+        if (!s.addresses.has(id)) { current?.remove(); continue; }
+        if (current) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.shipAddress = id;
+        button.textContent = "Usar datos para la guía";
+        bubble.querySelector(".message-meta")?.before(button);
+      }
+      locate(s);
+    }
+    return {mount,unmount,show,annotate,locate,panel,thread,preservePosition};
   }
 
-  // Keep the original message visible next to the editable fields. The
-  // operator can change messages without affecting anything already typed.
-  function messagePanel(s) {
-    const m = s.messages[s.source];
-    const selector = s.messages.length > 1 ? `<select data-ship-source aria-label="Mensaje del cliente">
-      ${s.messages.map((row,i) => `<option value="${i}" ${i===s.source?"selected":""}>${esc(
-        (row.fields.street || row.fields.postalCode ? "Dirección · " : "") + row.when + " · " + row.text.replace(/\s+/g," ").slice(0,70)
-      )}</option>`).join("")}</select>` : "";
-    return `<div class="ship-row"><h4>Mensaje del cliente</h4>
-      ${s.history ? '<button type="button" data-ship="earlier" class="ship-text">Buscar anteriores</button>' : ""}</div>
-      ${selector}${m ? `<p class="ship-original" tabindex="0" dir="auto">${esc(m.text)}</p>
-        ${Object.keys(m.fields).length ? `<button type="button" data-ship="suggest">Usar datos de este mensaje</button>` :
-          '<small>Selecciona el texto para copiar los datos que necesites.</small>'}` :
-        '<p>No hay mensajes de texto recibidos a la vista.</p>'}`;
+  function selectMessages(s,messages) {
+    const rows = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
+    s.candidate = rows.find(m => m.auto);
+    s.addresses = new Map(rows.filter(m => Object.keys(m.fields).length).map(m => [String(m.id),m]));
+    return s.candidate;
   }
 
   function shortReference(text) {
@@ -106,11 +179,11 @@ window.BormexShipping = (() => {
         ${s.overview.quotes?.length ? `<div class="ship-note ship-row"><span>Última cotización · ${esc(date(s.overview.quotes[0].createdAt))}</span>
           <button type="button" data-ship="resume" data-i="0" class="ship-primary">Retomar cotización</button></div>` : ""}
         <section class="ship-card">
-          <h3>Destinatario</h3><p data-destination-note>${note}</p>
-          <div class="ship-recipient">
-            <aside class="ship-suggest">${messagePanel(s)}</aside>
-            <div class="ship-fields">${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div></div>
+          <div class="ship-row"><h3>Destinatario</h3>
+            <button hidden type="button" class="ship-text" data-ship="locate">Ver mensaje</button>
           </div>
+          <p data-destination-note>${note}</p>
+          ${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div>
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
           <summary>Remitente ${originReady ? `<small>${esc(join([from.name,from.city,from.postalCode]))}</small>` : ""}</summary>
@@ -270,8 +343,12 @@ window.BormexShipping = (() => {
     dialog.id = "shippingDialog";
     dialog.setAttribute("aria-labelledby","shippingTitle");
     dialog.setAttribute("aria-describedby","shippingContact");
-    document.body.append(dialog);
-    const $ = selector => dialog.querySelector(selector);
+    const pane = document.createElement("div");
+    pane.id = "shippingPane";
+    dialog.append(pane);
+    document.getElementById("crmView").append(dialog);
+    const chat = dockChat(dialog,pane);
+    const $ = selector => pane.querySelector(selector);
     const drafts = new Map();
     const draftsText = new WeakMap();
     const buying = new Set();
@@ -302,8 +379,8 @@ window.BormexShipping = (() => {
         disposeFields(session);
       }
       session = null;
-      if (dialog.open) dialog.close();
-      dialog.replaceChildren();
+      chat.unmount();
+      pane.replaceChildren();
     }
 
     function feedback(text="", error=false) {
@@ -324,14 +401,22 @@ window.BormexShipping = (() => {
         view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
           ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` :
           '<button type="button" class="ship-primary" data-ship="quotes">Ver cotizaciones</button>'}` : "";
-      dialog.classList.toggle("ship-wide",view==="new");
-      dialog.innerHTML = `
+      const inChat = dialog.open && !pane.contains(document.activeElement) && dialog.contains(document.activeElement);
+      if (dialog.open && dialog.dataset.shipView !== view) {
+        chat.preservePosition(() => { dialog.dataset.shipView = view; });
+      } else dialog.dataset.shipView = view;
+      pane.innerHTML = `
         <header>
           <span class="ship-emblem">${packageIcon}</span>
-          <div><h2 id="shippingTitle" tabindex="-1">Guías de envío</h2>
+          <div><h2 id="shippingTitle" tabindex="-1" autofocus>Guías de envío</h2>
             <p id="shippingContact" dir="auto" title="${esc(s.contact.name || s.contact.phone)}">${esc(s.contact.name || s.contact.phone)}</p></div>
+          <button type="button" data-toggle-thread-search title="Buscar en el chat" aria-label="Buscar en el chat">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          </button>
+          <button type="button" data-ship="chat" aria-controls="messageThread replyForm"></button>
           <button type="button" data-ship="close" aria-label="Cerrar" title="Cerrar">×</button>
         </header>
+        <div class="ship-body">
         ${s.overview ? `<div class="ship-nav" role="group" aria-label="Guías de Skydropx">
           <button type="button" data-ship="new" aria-pressed="${view === "new"}">Nueva guía</button>
           <button type="button" data-ship="quotes" aria-pressed="${["rates","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
@@ -339,11 +424,12 @@ window.BormexShipping = (() => {
         </div>` : ""}
         <div class="ship-scroll">${mode}</div>
         <p role="status" aria-live="polite" aria-atomic="true"></p>
-        ${footer ? `<footer>${footer}</footer>` : ""}`;
+        ${footer ? `<footer>${footer}</footer>` : ""}</div>`;
+      chat.show(dialog.classList.contains("ship-chat-open"));
       feedback(notice,error);
-      $("#shippingTitle").focus({preventScroll:true});
+      if (dialog.open && !inChat) $("#shippingTitle").focus({preventScroll:true});
       if (view === "review") {
-        for (const label of dialog.querySelectorAll("[data-description]")) {
+        for (const label of pane.querySelectorAll("[data-description]")) {
           const kind = label.dataset.description;
           const code = s.draft.parcel[catalog.keys[kind]];
           const active = () => session===s && s.view==="review" && label.isConnected;
@@ -353,6 +439,7 @@ window.BormexShipping = (() => {
         }
       }
       if (view === "new") {
+        chat.locate(s);
         const pending = draftsText.get(s.draft) || {};
         s.fields = {};
         for (const [kind,key] of Object.entries(catalog.keys)) {
@@ -398,15 +485,15 @@ window.BormexShipping = (() => {
     async function run(s,notice,task,success,fail) {
       if (s !== session || s.busy) return;
       s.busy = true;
-      const controls = [...dialog.querySelectorAll("button:enabled:not([data-ship=close]), input:enabled, select:enabled")];
+      const controls = [...pane.querySelectorAll("button:enabled:not([data-ship=close],[data-ship=chat],[data-toggle-thread-search]), input:enabled, select:enabled")];
       controls.forEach(el => el.disabled = true);
-      dialog.setAttribute("aria-busy","true");
+      pane.setAttribute("aria-busy","true");
       feedback(notice);
       function finish() {
         s.busy = false;
         controls.forEach(el => el.disabled = false);
-        dialog.querySelectorAll("[data-ship=origin]").forEach(el => el.disabled=false);
-        dialog.removeAttribute("aria-busy");
+        pane.querySelectorAll("[data-ship=origin]").forEach(el => el.disabled=false);
+        pane.removeAttribute("aria-busy");
         feedback();
       }
       try {
@@ -429,9 +516,10 @@ window.BormexShipping = (() => {
         s.overview = data;
         data.quotes ||= [];
         if (!s.draft) {
-          const m = s.messages[s.source];
+          const m = s.candidate;
           const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
           s.autoFilled = m?.auto && (!data.recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
+          if (s.autoFilled) s.usedMessage = String(m.id);
           s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
         }
@@ -445,39 +533,55 @@ window.BormexShipping = (() => {
       close();
       if (!context?.conversationId) return;
       const {conversationId,name,role} = context;
-      const key = JSON.stringify([role,conversationId]);
+      const key = JSON.stringify([role,conversationId,context.identity]);
       const s = session = {
         key, conversationId, contact:{name,phone:phone(context.phone)},
-        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel, history:context.history,
+        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel,
         api:(action,fields) => api(action,{...fields,conversationId})
       };
       s.search = catalog.source(s.api);
-      dialog.removeAttribute("aria-busy");
+      pane.removeAttribute("aria-busy");
       render(s,"loading");
-      dialog.showModal();
-      selectMessages(s,context.messages || []);
+      chat.mount();
+      sync(context.messages);
       return load(s,"new").then(() => {
-        if (s === session && !s.messages.length && s.history && s.view === "new") return earlier(s,true);
+        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.dirty || s.restored || s.overview.recipient) return;
+        // When opening before the first page arrives, retain the existing
+        // read-only fallback. Normal pagination belongs to the live thread.
+        return run(s,"Buscando mensajes del cliente…",() => context.history(() => s === session), rows => {
+          const candidate = selectMessages(s,rows);
+          chat.annotate(s);
+          if (candidate && !s.dirty) {
+            s.draft.to = address({...s.contact,...candidate.fields});
+            s.autoFilled = true;
+            s.usedMessage = String(candidate.id);
+            render(s,"new");
+          }
+        });
       });
     }
 
-    function earlier(s,automatic=false) {
-      readDraft(s);
-      return run(s,"Buscando mensajes del cliente…",() => s.history(() => s === session), rows => {
-        const count = s.messages.length;
-        const candidate = selectMessages(s,rows);
-        if (automatic && candidate?.auto && !s.restored && !s.dirty && !s.overview.recipient) {
-          s.draft.to = address({...s.contact,...candidate.fields});
-          s.autoFilled = true;
-        }
-        render(s,"new",count === rows.length ? "No se encontraron más mensajes de texto." : "");
-      });
+    function sync(messages = []) {
+      const s = session;
+      if (!s) return;
+      if (!s.messages || s.messages.length !== messages.length || messages.some((m,i) => {
+        const old = s.messages[i];
+        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text;
+      })) {
+        s.messages = messages;
+        selectMessages(s,messages);
+      }
+      chat.annotate(s);
     }
 
     function setAddress(group, fields) {
       const form = $("#shippingDraft");
       const a = address(fields);
-      addressKeys.forEach(k => form.elements[group+"."+k].value = a[k]);
+      for (const k of addressKeys) {
+        const input = form.elements[group+"."+k];
+        input.value = a[k];
+        input.setCustomValidity("");
+      }
       session.dirty = true;
       const target = form.elements[group+".name"];
       target.focus({preventScroll:true});
@@ -558,7 +662,9 @@ window.BormexShipping = (() => {
     }
 
     function stage(s,fields) {
-      return run(s,"Preparando mensaje en este chat…",() => share(s.conversationId,fields,() => session===s),close);
+      return run(s,"Preparando mensaje en este chat…",() => share(s.conversationId,fields,() => session===s),() => {
+        chat.show(true);
+      });
     }
 
     function purchase(s) {
@@ -598,21 +704,42 @@ window.BormexShipping = (() => {
       });
     }
 
-    dialog.addEventListener("cancel",event => { event.preventDefault(); close(); });
-    dialog.addEventListener("close",() => { if (!dialog.open && session) close(); });
-    dialog.addEventListener("keydown",event => {
+    dialog.addEventListener("cancel",event => {
+      if (event.target !== dialog) return;
+      event.preventDefault();
+      const menu = chat.panel.querySelector(".chat-popover[open]");
+      if (menu) { menu.open = false; return; }
+      if (chat.thread.classList.contains("is-forwarding")) return chat.panel.querySelector("[data-forward-cancel]").click();
+      if (!chat.panel.querySelector("#threadSearchBar").hidden) return chat.panel.querySelector("[data-close-thread-search]").click();
+      close();
+    });
+    dialog.addEventListener("close",event => { if (event.target === dialog && !dialog.open && session) close(); });
+    chat.thread.addEventListener("click",event => {
+      const s = session;
+      const button = event.target.closest("[data-ship-address]");
+      if (!button || !s || s.busy || s.view !== "new" || chat.thread.dataset.conversationId !== s.conversationId ||
+          chat.thread.classList.contains("is-forwarding")) return;
+      const fields = s.addresses.get(button.dataset.shipAddress)?.fields;
+      if (!fields) return;
+      chat.show(false);
+      readDraft(s);
+      // A partial message can correct a phone or a postal code. Only replace
+      // the entire destination when the message contains an address.
+      const base = fields.street && fields.postalCode ? s.contact : s.draft.to;
+      setAddress("to",{...base,...fields});
+      const form = $("#shippingDraft");
+      $("[data-reference-note]").innerHTML = referenceNote(form.elements["to.reference"].value);
+      s.autoFilled = true;
+      s.usedMessage = button.dataset.shipAddress;
+      chat.locate(s);
+      $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
+    });
+    pane.addEventListener("keydown",event => {
       event.stopPropagation();
       if (event.key !== "Enter" || event.isComposing) return;
       if (event.repeat) event.preventDefault();
     });
-    dialog.addEventListener("change",event => {
-      const s = session;
-      if (!s || s.busy || !event.target.matches("[data-ship-source]")) return;
-      s.source = Number(event.target.value);
-      $(".ship-suggest").innerHTML = messagePanel(s);
-      $("[data-ship-source]")?.focus({preventScroll:true});
-    });
-    dialog.addEventListener("input",event => {
+    pane.addEventListener("input",event => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
@@ -620,7 +747,7 @@ window.BormexShipping = (() => {
       field.setCustomValidity("");
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
     });
-    dialog.addEventListener("submit",event => {
+    pane.addEventListener("submit",event => {
       event.preventDefault();
       event.stopPropagation();
       const s = session;
@@ -638,15 +765,30 @@ window.BormexShipping = (() => {
         render(s,"new","Cuenta de Skydropx vinculada.");
       });
     });
-    dialog.addEventListener("click",event => {
+    pane.addEventListener("click",event => {
       const button = event.target.closest("button[data-ship]");
       const s = session;
       if (!button || !s || button.disabled) return;
       const {ship:action,i} = button.dataset;
       if (action === "close") return close();
+      if (action === "chat") return chat.show(!dialog.classList.contains("ship-chat-open"));
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "locate": {
+          const bubble = chat.locate(s);
+          if (!bubble) return;
+          chat.show(true);
+          chat.thread.dataset.followBottom = "false";
+          const bounds = bubble.getBoundingClientRect();
+          const offset = Math.max(10,(chat.thread.clientHeight-bounds.height)/2);
+          chat.thread.scrollTop += bounds.top - chat.thread.getBoundingClientRect().top - offset;
+          bubble.tabIndex = -1;
+          bubble.focus({preventScroll:true});
+          bubble.classList.add("message-flash");
+          setTimeout(() => bubble.classList.remove("message-flash"),1700);
+          return;
+        }
         case "retry": return load(s,"new");
         case "history":
         case "quotes":
@@ -670,16 +812,6 @@ window.BormexShipping = (() => {
           if (s.view === "new") return;
           if (buying.has(s.key)) return feedback("Compra en curso. Vuelve a consultar el historial en unos segundos.");
           return render(s,"new");
-        case "earlier": return earlier(s);
-        case "suggest": {
-          const fields = s.messages[s.source]?.fields;
-          if (!fields) return;
-          setAddress("to",{...s.contact,...fields});
-          $("[data-reference-note]").innerHTML = referenceNote(fields.reference || "");
-          s.autoFilled = true;
-          $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
-          return;
-        }
         case "shorten": {
           const field = $("#shippingDraft").elements["to.reference"];
           field.value = shortReference(field.value);
@@ -704,7 +836,7 @@ window.BormexShipping = (() => {
           const top = button.getBoundingClientRect().top;
           return change(s,"proposal",{rateIds},() => {
             render(s,"rates","Propuesta guardada. Pásala al chat y pulsa Enviar cuando esté lista.");
-            const next = dialog.querySelectorAll("[data-ship=option]")[i];
+            const next = pane.querySelectorAll("[data-ship=option]")[i];
             if (next) {
               $(".ship-scroll").scrollTop += next.getBoundingClientRect().top - top;
               next.focus({preventScroll:true});
@@ -741,7 +873,7 @@ window.BormexShipping = (() => {
         case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id,() => session===s),() => {});
       }
     });
-    return {open,close,clear() { close(); drafts.clear(); }};
+    return {open,close,sync,clear() { close(); drafts.clear(); }};
   }
   return {create};
 })();

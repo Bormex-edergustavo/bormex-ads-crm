@@ -334,6 +334,9 @@ const messageActions = (() => {
     buttons[Math.min(buttons.length - 1, Math.max(0, next))].focus();
   }, true);
   const outside = event => {
+    // WebKit focuses the containing modal between pointerdown and click
+    // on a menu button. The pointerdown still handles clicks outside.
+    if (open && event.type === "focusin" && event.target === picker.closest("dialog[open]")) return;
     if (open && !picker.contains(event.target) && !open.trigger.contains(event.target)) close();
   };
   document.addEventListener("pointerdown", outside, true);

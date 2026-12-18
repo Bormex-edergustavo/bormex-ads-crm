@@ -2763,6 +2763,10 @@ function renderCrm({ listOnly = false } = {}) {
       .join("") + footer;
   }
 
+  if (shippingPanel && document.querySelector("#shippingDialog[open]")) {
+    try { shippingGuard(activeConversationId); }
+    catch { shippingPanel.close(); }
+  }
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
@@ -2874,6 +2878,7 @@ function renderCrm({ listOnly = false } = {}) {
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, history);
   messageTools.syncForward();
+  if (document.querySelector("#shippingDialog[open]")) shippingPanel?.sync(shippingMessages(active.id,active.channel));
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -3455,7 +3460,7 @@ function openShipping() {
     (chat.phone === chat.contactId ? "" : chat.phone);
   shippingPanel.open({
     conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
-    phone:phone || "", channel,
+    phone:phone || "", channel, identity:[channel,chat.businessAccountId,chat.contactId,chat.phone],
     messages:shippingMessages(id,channel),
     history:shippingHistory(id,channel),
   });
@@ -3502,7 +3507,11 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
   const check = shippingGuard(conversationId,valid);
   const scope = shippingScope;
   const busy = "Ya hay un borrador, una cita o un envío en curso. Termínalo o retíralo antes de preparar otro.";
-  if (!chatComposer.canForwardTo(conversationId)) throw new Error(busy);
+  const ready = () => {
+    if (document.querySelector("#messageThread.is-forwarding")) throw new Error("Termina la selección de mensajes antes de preparar otro.");
+    if (!chatComposer.canForwardTo(conversationId)) throw new Error(busy);
+  };
+  ready();
   const files = [];
   const textOnly = labelId && scope.channel === "instagram";
   const number = String(tracking || "").trim();
@@ -3522,12 +3531,13 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
   check();
   // The composer owns all draft, reply, recording and send locks. It only
   // stages the text and local file here, including when a service window expired.
-  if (!chatComposer.canForwardTo(conversationId) || !chatComposer.prepareForward(conversationId,{text,files})) {
+  ready();
+  if (!chatComposer.prepareForward(conversationId,{text,files})) {
     throw new Error(busy);
   }
   requestAnimationFrame(() => {
     if (scope !== shippingScope || scope.session !== remoteSession || getActiveView() !== "crm" ||
-        getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]")) return;
+        getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]:not(#shippingDialog)")) return;
     document.getElementById("replyForm")?.elements.text?.focus({preventScroll:true});
     toast(textOnly ? "Instagram no admite PDF en el CRM. Revisa el rastreo y pulsa Enviar." :
       "Borrador listo. Revísalo y pulsa Enviar en el chat.");

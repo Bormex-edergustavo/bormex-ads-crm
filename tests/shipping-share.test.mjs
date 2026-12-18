@@ -19,7 +19,7 @@ function fixture(channel = "whatsapp") {
   const frames = [], received = [], requests = [], messages = [], notices = [], downloads = [];
   const chat = {id:"chat",name:"Ejemplo",phone:"5500000000",contactId:"contact",businessAccountId:"cuenta",channel};
   let callbacks, context, visible = false, busy = false, focused = false, printed = 0, cleaned = false;
-  let printPages = [], renderCalls = [];
+  let printPages = [], renderCalls = [], forwarding = false, otherModal = false;
   const dialog = { addEventListener() {}, removeEventListener() {} };
   const ctx = {
     API_BASE:"https://crm.test", accessRole:"ads", panelCode:"panel-simulado", serverAvailable:true, remoteSession:1,
@@ -30,7 +30,11 @@ function fixture(channel = "whatsapp") {
     document:{
       baseURI:"https://crm.test/",
       body:{append(){}},
-      querySelector: selector => visible && /dialog\[open\]/i.test(selector) ? dialog : null,
+      querySelector(selector) {
+        if (selector === "#messageThread.is-forwarding") return forwarding ? {} : null;
+        if (selector === "dialog[open]:not(#shippingDialog)") return otherModal ? dialog : null;
+        return visible && selector === "#shippingDialog[open]" ? dialog : null;
+      },
       querySelectorAll: () => [],
       getElementById: id => {
         assert.equal(id,"replyForm");
@@ -69,11 +73,12 @@ function fixture(channel = "whatsapp") {
   runInNewContext(section,ctx);
   ctx.openShipping();
   return {ctx,callbacks,chat,received,requests,messages,notices,downloads,printPages,renderCalls,
+    startForwarding(){forwarding=true;}, showOtherDialog(){otherModal=true;},
     get context(){return context;}, get focused(){return focused;}, get printed(){return printed;},
     get cleaned(){return cleaned;}, busy(){busy=true;}, close(){visible=false;}, nextFrame(){frames.splice(0).forEach(fn=>fn());}};
 }
 
-test("El texto queda en el compositor del chat, listo para revisar y sin envío",async()=>{
+test("La propuesta queda enfocada en el chat de Guías, sin cerrar la guía ni enviar",async()=>{
   const s = fixture();
   await s.callbacks.share("chat",{text:"Propuesta de prueba"},valid);
   assert.equal(s.received.length,1);
@@ -82,10 +87,27 @@ test("El texto queda en el compositor del chat, listo para revisar y sin envío"
   assert.equal(s.received[0].files.length,0);
   assert.equal(s.requests.length,0);
   assert.equal(s.focused,false);
-  s.close();
   s.nextFrame();
   assert.equal(s.focused,true);
+  s.close();
   await assert.rejects(s.callbacks.share("chat",{text:"Otro"},valid),/sesión/);
+});
+
+test("No mueve el foco si se abre un visor encima de Guías",async()=>{
+  const s = fixture();
+  await s.callbacks.share("chat",{text:"Cotización"},valid);
+  s.showOtherDialog();
+  s.nextFrame();
+  assert.equal(s.focused,false);
+  assert.equal(s.received.length,1);
+});
+
+test("El reenvío bloquea la preparación de propuestas y PDF, incluso si empieza durante la descarga",async()=>{
+  const s = fixture();
+  s.ctx.fetch=async()=>{s.startForwarding();return pdfResponse();};
+  await assert.rejects(s.callbacks.share("chat",label,valid),/selección/);
+  await assert.rejects(s.callbacks.share("chat",{text:"Propuesta"},valid),/selección/);
+  assert.equal(s.received.length,0);
 });
 
 for (const channel of ["whatsapp","messenger"]) {
@@ -115,7 +137,6 @@ test("Instagram prepara únicamente rastreo, avisa y no descarga el PDF",async()
   const s = fixture("instagram");
   await assert.rejects(s.callbacks.share("chat",{labelId:"guia-1"},valid),/rastreo/);
   await s.callbacks.share("chat",{...label,text:"Adjunto PDF"},valid);
-  s.close();
   s.nextFrame();
   assert.match(s.received[0].text,/001234/);
   assert.doesNotMatch(s.received[0].text,/PDF/);

@@ -4202,9 +4202,10 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   --ship-tint: #e6f6f1;
   --ship-border: #d9e4e6;
   --ship-pad: 20px;
-  width: min(740px, calc(100vw - 40px));
+  width: min(1480px, calc(100vw - 36px));
   max-width: 100vw;
-  max-height: min(91dvh, 940px);
+  height: min(94dvh, 1010px);
+  max-height: 100dvh;
   padding: 0;
   margin: auto;
   border: 0;
@@ -4217,238 +4218,277 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-#shippingDialog[open] { display: flex; flex-direction: column; }
+#shippingDialog[open] {
+  display: grid; grid-template-columns: minmax(0,.94fr) minmax(0,1.06fr);
+  grid-template-rows: minmax(0,1fr);
+}
+#shippingPane {
+  display: grid; min-height: 0; min-width: 0; grid-column: 2; grid-row: 1;
+  grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr);
+}
+#shippingPane .ship-body { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#shippingPane [data-ship=chat] { display: none; }
+#shippingPane [data-toggle-thread-search] {
+  display: grid; place-items: center; padding: 0; width: 40px; border-radius: 50%;
+  color: var(--ship-muted); background: transparent;
+}
+#crmView #shippingDialog .crm-thread-panel {
+  display: grid; grid-column: 1; grid-row: 1; min-width: 0;
+  grid-template-rows: 0 auto minmax(0,1fr) auto; height: 100%;
+  border-right: 1px solid #d9e4e6;
+}
+#shippingDialog #threadHeader { display: none; }
+#shippingDialog #messageThread { padding: 20px clamp(17px,2.1vw,38px); overscroll-behavior: contain; }
+#shippingDialog #replyForm { padding: 10px 12px; }
+#shippingDialog #messageThread [data-ship-address] {
+  display: block; margin-top: 9px; width: 100%; min-height: 34px; white-space: normal;
+  color: var(--ship-dark); border: 0; background: var(--ship-tint); border-radius: 8px;
+  padding: 7px 10px; font-size: 13px; font-weight: 600;
+}
+#shippingDialog #messageThread [data-ship-address]:hover { background: #d0eee5; }
+#shippingDialog:not([data-ship-view=new]) #messageThread [data-ship-address],
+#shippingDialog #messageThread.is-forwarding [data-ship-address] { display: none; }
+#shippingDialog:has(#shippingPane[aria-busy=true]) [data-ship-address] { opacity: .55; cursor: wait; }
+#shippingDialog #toast {
+  position: absolute; max-width: min(380px,calc(100% - 32px)); right: 16px; bottom: 80px; z-index: 10;
+}
+@media (min-width: 901px) and (max-width: 1120px) {
+  #shippingDialog { --ship-pad: 12px; }
+  #shippingPane .ship-scroll .ship-card { padding: 13px; }
+  #shippingPane .ship-scroll .ship-grid { gap: 10px; }
+}
+@media (max-width: 900px) {
+  /* Both panes keep their scroll position and live layout while switching. */
+  #shippingDialog { width: 100vw; height: 100dvh; border-radius: 0; }
+  #shippingDialog[open] { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #shippingPane { display: contents; }
+  #shippingPane header { grid-area: 1 / 1; }
+  #shippingPane .ship-body, #crmView #shippingDialog .crm-thread-panel { grid-area: 2 / 1; border: 0; }
+  #shippingDialog:not(.ship-chat-open) .crm-thread-panel,
+  #shippingDialog.ship-chat-open .ship-body { visibility: hidden; pointer-events: none; }
+  #shippingPane [data-ship=chat] { display: block; padding-inline: 10px; white-space: nowrap; }
+  #shippingDialog:not(.ship-chat-open) [data-toggle-thread-search] { display: none; }
+  #shippingDialog #replyForm { padding: 8px 8px max(8px,env(safe-area-inset-bottom)); }
+  #shippingDialog #messageThread { padding: 12px 16px; }
+}
+@media (max-width: 530px) {
+  #shippingDialog #shippingPane .ship-emblem { display: none; }
+  #shippingDialog #shippingPane header { gap: 6px; }
+  #shippingDialog #shippingContact { -webkit-line-clamp: 1; }
+  #shippingDialog #shippingPane [data-ship=chat] { padding-inline: 8px; font-size: 12px; }
+  #shippingDialog #shippingPane [data-toggle-thread-search] { width: 30px; }
+}
+@media (max-width: 375px) {
+  #shippingDialog #shippingPane h2 { font-size: 15px; }
+}
+
 #shippingDialog::backdrop { background: #0b212b80; }
-#shippingDialog :is(h2,h3,h4,p) { padding: 0; margin: 0; }
-#shippingDialog :is(h2,h3) { color: #15282d; font-weight: 680; letter-spacing: -.025em; }
-#shippingDialog h2 { font-size: 20px; line-height: 1.25; outline: none; }
-#shippingDialog h3 { font-size: 17px; }
-#shippingDialog h4 { font-size: 13px; color: var(--ship-green); }
-#shippingDialog :is(p,time) { color: var(--ship-muted); font-size: 13px; }
-#shippingDialog small { color: var(--ship-muted); font-weight: 450; font-size: 12px; }
-#shippingDialog a { color: var(--ship-dark); font-weight: 650; text-underline-offset: 2px; }
-#shippingDialog header, #shippingDialog footer, #shippingDialog .ship-row, #shippingDialog .ship-rate,
-#shippingDialog .ship-buttons {
+#shippingPane :is(h2,h3,h4,p) { padding: 0; margin: 0; }
+#shippingPane :is(h2,h3) { color: #15282d; font-weight: 680; letter-spacing: -.025em; }
+#shippingPane h2 { font-size: 20px; line-height: 1.25; outline: none; }
+#shippingPane h3 { font-size: 17px; }
+#shippingPane h4 { font-size: 13px; color: var(--ship-green); }
+#shippingPane :is(p,time) { color: var(--ship-muted); font-size: 13px; }
+#shippingPane small { color: var(--ship-muted); font-weight: 450; font-size: 12px; }
+#shippingPane a { color: var(--ship-dark); font-weight: 650; text-underline-offset: 2px; }
+#shippingPane header, #shippingPane footer, #shippingPane .ship-row, #shippingPane .ship-rate,
+#shippingPane .ship-buttons {
   display: flex; align-items: center; gap: 10px; justify-content: space-between; flex: none;
 }
-#shippingDialog header { padding: 17px var(--ship-pad) 14px; gap: 12px; }
-#shippingDialog header div { min-width: 0; flex: 1; }
-#shippingDialog #shippingContact {
+#shippingPane header { padding: 17px var(--ship-pad) 14px; gap: 12px; }
+#shippingPane header div { min-width: 0; flex: 1; }
+#shippingPane #shippingContact {
   display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   margin-top: 3px; line-height: 1.25;
 }
-#shippingDialog .ship-emblem {
+#shippingPane .ship-emblem {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
   background: var(--ship-tint); color: var(--ship-green); flex: none;
 }
-#shippingDialog button {
+#shippingPane button {
   min-height: 40px; padding: 8px 14px; border: 0; border-radius: 11px;
   color: var(--ship-dark); background: var(--ship-tint); font-size: 13px; font-weight: 650;
   line-height: 1.3; font-variant-numeric: tabular-nums;
 }
-#shippingDialog .ship-primary { color: white; background: var(--ship-green); }
-#shippingDialog button.ship-text { background: transparent; min-height: 34px; padding: 4px; margin-left: -4px; }
-#shippingDialog [data-ship=close] {
+#shippingPane .ship-primary { color: white; background: var(--ship-green); }
+#shippingPane button.ship-text { background: transparent; min-height: 34px; padding: 4px; margin-left: -4px; }
+#shippingPane [data-ship=close] {
   flex: none; border-radius: 50%; width: 40px; padding: 0; font-size: 25px; line-height: 1;
   font-weight: 400; background: #f0f4f5; color: var(--ship-muted);
 }
-#shippingDialog .ship-nav {
+#shippingPane .ship-nav {
   display: grid; grid-template-columns: 1fr 1fr; flex: none; padding: 4px; margin: 0 var(--ship-pad) 14px;
   border-radius: 13px; background: #eef3f4;
 }
-#shippingDialog .ship-nav button { background: transparent; color: var(--ship-muted); min-height: 34px; }
-#shippingDialog .ship-nav button[aria-pressed=true] {
+#shippingPane .ship-nav button { background: transparent; color: var(--ship-muted); min-height: 34px; }
+#shippingPane .ship-nav button[aria-pressed=true] {
   background: white; color: var(--ship-dark); box-shadow: 0 1px 4px #0c313422;
 }
-#shippingDialog .ship-scroll {
-  min-height: 0; padding: 16px var(--ship-pad); background: #f4f7f7;
+#shippingPane .ship-scroll {
+  flex: 1; min-height: 0; padding: 16px var(--ship-pad); background: #f4f7f7;
   overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-block: 16px;
   border-block: 1px solid #e4ecee;
 }
-#shippingDialog .ship-scroll:empty, #shippingDialog [role=status]:empty, #shippingDialog .ship-buttons:empty { display: none; }
-#shippingDialog :is(.ship-scroll, #shippingDraft) > * + * { margin-top: 14px; }
-#shippingDialog .ship-card {
+#shippingPane .ship-scroll:empty, #shippingPane [role=status]:empty, #shippingPane .ship-buttons:empty { display: none; }
+#shippingPane :is(.ship-scroll, #shippingDraft) > * + * { margin-top: 14px; }
+#shippingPane .ship-card {
   min-width: 0; padding: 17px; border-radius: 15px; border: 1px solid #dee7e8;
   background: white; box-shadow: 0 1px 3px #13293709;
 }
-#shippingDialog .ship-card > * + * { margin-top: 12px; }
-#shippingDialog .ship-card > :is(h3,h4) + p { margin-top: 4px; }
-#shippingDialog .ship-connect { border-color: #a5d8ca; }
-#shippingDialog .ship-connect button { width: 100%; }
-#shippingDialog summary { font-size: 16px; font-weight: 650; cursor: pointer; color: var(--ship-dark); }
-#shippingDialog summary small { margin-left: 8px; font-size: 13px; }
-#shippingDialog .ship-suggest { border-radius: 10px; padding: 10px 12px; background: #f2f9f7; }
-#shippingDialog .ship-suggest summary { font-size: 13px; }
-#shippingDialog .ship-suggest > * + * { margin-top: 8px; }
-#shippingDialog .ship-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
-#shippingDialog .ship-span-2 { grid-column: span 2; }
-#shippingDialog .ship-span-3 { grid-column: span 3; }
-#shippingDialog .ship-span-4 { grid-column: 1 / -1; }
-#shippingDialog label {
+#shippingPane .ship-card > * + * { margin-top: 12px; }
+#shippingPane .ship-card > :is(h3,h4) + p, #shippingPane .ship-card > [data-destination-note] { margin-top: 4px; }
+#shippingPane .ship-connect { border-color: #a5d8ca; }
+#shippingPane .ship-connect button { width: 100%; }
+#shippingPane summary { font-size: 16px; font-weight: 650; cursor: pointer; color: var(--ship-dark); }
+#shippingPane summary small { margin-left: 8px; font-size: 13px; }
+#shippingPane .ship-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+#shippingPane .ship-span-2 { grid-column: span 2; }
+#shippingPane .ship-span-3 { grid-column: span 3; }
+#shippingPane .ship-span-4 { grid-column: 1 / -1; }
+#shippingPane label {
   display: grid; gap: 5px; min-width: 0; color: #354e58; font-size: 13px; font-weight: 600;
 }
-#shippingDialog input {
+#shippingPane input {
   min-width: 0; min-height: 40px; width: 100%; border: 1px solid #c9d6d9; border-radius: 9px;
   font-size: 14px; line-height: 1.4; font-weight: 450; padding: 8px 10px;
   color: #15282d; background: white; box-shadow: none;
 }
-#shippingDialog input::placeholder { color: #6c7f88; font-weight: 400; }
-#shippingDialog input:focus { outline: 0; border-color: var(--ship-green); box-shadow: 0 0 0 3px #00876c20; }
-#shippingDialog input:user-invalid { border-color: #bb4b38; }
-#shippingDialog :is(button,summary,a):focus-visible { outline: 2px solid var(--ship-green); outline-offset: 2px; }
-#shippingDialog .ship-options:not(:empty) {
+#shippingPane input::placeholder { color: #6c7f88; font-weight: 400; }
+#shippingPane input:focus { outline: 0; border-color: var(--ship-green); box-shadow: 0 0 0 3px #00876c20; }
+#shippingPane input:user-invalid { border-color: #bb4b38; }
+#shippingPane :is(button,summary,a):focus-visible { outline: 2px solid var(--ship-green); outline-offset: 2px; }
+#shippingPane .ship-options:not(:empty) {
   display: grid; gap: 6px; max-height: min(30dvh,220px); overflow-y: auto; padding: 5px; margin-top: 6px;
 }
-#shippingDialog .ship-options button { text-align: left; background: white; border: 1px solid var(--ship-border); }
-#shippingDialog :is(.ship-rate,.ship-row,.ship-buttons) { flex-wrap: wrap; }
-#shippingDialog .ship-rate { border-top: 1px solid var(--ship-border); padding-top: 13px; }
-#shippingDialog .ship-rate > div { min-width: 130px; flex: 1; }
-#shippingDialog .ship-rate b { font-size: 15px; }
-#shippingDialog :is(.ship-rate,.ship-row) b { font-variant-numeric: tabular-nums; }
-#shippingDialog .ship-check {
+#shippingPane .ship-options button { text-align: left; background: white; border: 1px solid var(--ship-border); }
+#shippingPane :is(.ship-rate,.ship-row,.ship-buttons) { flex-wrap: wrap; }
+#shippingPane .ship-rate { border-top: 1px solid var(--ship-border); padding-top: 13px; }
+#shippingPane .ship-rate > div { min-width: 130px; flex: 1; }
+#shippingPane .ship-rate b { font-size: 15px; }
+#shippingPane :is(.ship-rate,.ship-row) b { font-variant-numeric: tabular-nums; }
+#shippingPane .ship-check {
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding-block: 14px;
   border-block: 1px solid var(--ship-border);
 }
-#shippingDialog .ship-check :is(p,h4) { margin-block: 3px; }
-#shippingDialog .ship-tag {
+#shippingPane .ship-check :is(p,h4) { margin-block: 3px; }
+#shippingPane .ship-tag {
   font-size: 12px; font-weight: 650; border-radius: 20px; padding: 5px 10px;
   background: #ebf3ff; color: #12477b;
 }
-#shippingDialog .ship-ok { background: var(--ship-tint); color: var(--ship-dark); }
-#shippingDialog .ship-attention, #shippingDialog .ship-warn { color: #894610; }
-#shippingDialog .ship-attention { background: #fff1df; }
-#shippingDialog .ship-tracking { margin-left: 5px; font-size: 15px; user-select: all; color: #15282d; }
-#shippingDialog .ship-buttons { justify-content: flex-start; }
-#shippingDialog .ship-note, #shippingDialog [role=status] {
+#shippingPane .ship-ok { background: var(--ship-tint); color: var(--ship-dark); }
+#shippingPane .ship-attention, #shippingPane .ship-warn { color: #894610; }
+#shippingPane .ship-attention { background: #fff1df; }
+#shippingPane .ship-tracking { margin-left: 5px; font-size: 15px; user-select: all; color: #15282d; }
+#shippingPane .ship-buttons { justify-content: flex-start; }
+#shippingPane .ship-note, #shippingPane [role=status] {
   border-radius: 11px; padding: 11px 13px; font-size: 13px; color: var(--ship-dark); background: var(--ship-tint);
 }
-#shippingDialog [role=status] {
+#shippingPane [role=status] {
   flex: none; max-height: 22dvh; overflow: auto; margin: 10px var(--ship-pad);
 }
-#shippingDialog [role=status].ship-error { background: #fff0eb; color: #9b301d; }
-#shippingDialog footer {
+#shippingPane [role=status].ship-error { background: #fff0eb; color: #9b301d; }
+#shippingPane footer {
   padding: 13px var(--ship-pad) max(13px, env(safe-area-inset-bottom));
   font-size: 13px; color: var(--ship-muted);
 }
-#shippingDialog footer button { min-height: 44px; font-size: 14px; }
+#shippingPane footer button { min-height: 44px; font-size: 14px; }
 @media (hover:hover) and (pointer:fine) {
-  #shippingDialog button:enabled:hover { background: #d0eee5; color: #004c40; }
-  #shippingDialog .ship-primary:enabled:hover { background: #005b4a; color: white; }
+  #shippingPane button:enabled:hover { background: #d0eee5; color: #004c40; }
+  #shippingPane .ship-primary:enabled:hover { background: #005b4a; color: white; }
 }
 @media (max-width: 620px) {
   #shippingDialog { --ship-pad: 13px; width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
-  #shippingDialog header { padding-top: max(10px,env(safe-area-inset-top)); padding-bottom: 10px; }
-  #shippingDialog h2 { font-size: 18px; }
-  #shippingDialog .ship-nav { margin-bottom: 10px; }
-  #shippingDialog .ship-scroll { flex: 1; padding-block: 12px; }
-  #shippingDialog .ship-card { padding: 14px; }
-  #shippingDialog .ship-check { grid-template-columns: 1fr; gap: 10px; }
-  #shippingDialog .ship-grid { gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-  #shippingDialog .ship-span-3, #shippingDialog .ship-span-1:has([name$=".postalCode"]) { grid-column: 1 / -1; }
-  #shippingDialog input { font-size: 16px; min-height: 43px; }
-  #shippingDialog footer { font-size: 12px; }
-  #shippingDialog footer button { padding: 8px 12px; font-size: 13px; }
-  #shippingDialog [data-ship=buy] { flex: 1; }
-  #shippingDialog .ship-rate b { font-size: 14px; }
-  #shippingDialog .ship-rate > div { min-width: 100%; }
+  #shippingPane header { padding-top: max(10px,env(safe-area-inset-top)); padding-bottom: 10px; }
+  #shippingPane h2 { font-size: 18px; }
+  #shippingPane .ship-nav { margin-bottom: 10px; }
+  #shippingPane .ship-scroll { flex: 1; padding-block: 12px; }
+  #shippingPane .ship-card { padding: 14px; }
+  #shippingPane .ship-check { grid-template-columns: 1fr; gap: 10px; }
+  #shippingPane .ship-grid { gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #shippingPane .ship-span-3, #shippingPane .ship-span-1:has([name$=".postalCode"]) { grid-column: 1 / -1; }
+  #shippingPane input { font-size: 16px; min-height: 43px; }
+  #shippingPane footer { font-size: 12px; }
+  #shippingPane footer button { padding: 8px 12px; font-size: 13px; }
+  #shippingPane [data-ship=buy] { flex: 1; }
+  #shippingPane .ship-rate b { font-size: 14px; }
+  #shippingPane .ship-rate > div { min-width: 100%; }
 }
 @media (max-width: 350px), (max-height: 520px) {
   #shippingDialog { --ship-pad: 9px; max-height: 100dvh; }
-  #shippingDialog header { padding-block: 6px; }
-  #shippingDialog h2 { font-size: 16px; }
-  #shippingDialog .ship-card { padding: 11px; }
-  #shippingDialog footer { padding-block: 8px; }
-  #shippingDialog .ship-nav { margin-bottom: 6px; }
-  #shippingDialog [role=status] { margin-block: 4px; padding: 7px 10px; }
+  #shippingPane header { padding-block: 6px; }
+  #shippingPane h2 { font-size: 16px; }
+  #shippingPane .ship-card { padding: 11px; }
+  #shippingPane footer { padding-block: 8px; }
+  #shippingPane .ship-nav { margin-bottom: 6px; }
+  #shippingPane [role=status] { margin-block: 4px; padding: 7px 10px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   #shippingDialog[open] { animation: ship-open .19s cubic-bezier(.2,.75,.3,1); }
-  #shippingDialog button { transition: color .14s, background-color .14s; }
+  #shippingPane button { transition: color .14s, background-color .14s; }
   @keyframes ship-open { from { opacity: 0; transform: translateY(7px) scale(.99); } }
 }
 @media (prefers-reduced-motion:reduce) {
-  #shippingDialog input { transition: none; }
+  #shippingPane input { transition: none; }
 }
-#shippingDialog [data-origins] { font-size:13px; color:#51696f; }
-#shippingDialog [data-origins] button {
+#shippingPane [data-origins] { font-size:13px; color:#51696f; }
+#shippingPane [data-origins] button {
   display:grid; width:100%; gap:4px; padding:10px 12px; white-space:normal;
   text-align:left; justify-content:stretch; overflow-wrap:anywhere; line-height:1.4;
 }
-#shippingDialog [data-origins] button:hover { background:#f2faf7; border-color:var(--ship-green); }
-#shippingDialog [data-origins] strong { font-size:14px; color:var(--ship-green); }
-#shippingDialog [data-origins] small { color:#50656d; font-size:12px; }
+#shippingPane [data-origins] button:hover { background:#f2faf7; border-color:var(--ship-green); }
+#shippingPane [data-origins] strong { font-size:14px; color:var(--ship-green); }
+#shippingPane [data-origins] small { color:#50656d; font-size:12px; }
 
-/* Compare the received text and recipient without having to dismiss the form. */
-#shippingDialog .ship-nav { grid-template-columns: .92fr 1.24fr .94fr; }
-#shippingDialog .ship-nav button { padding: 6px 3px; min-width: 0; }
-#shippingDialog .ship-suggest { min-width: 0; overflow: clip; padding: 10px 14px 14px; border: 1px solid #cde9df; }
-#shippingDialog .ship-suggest h4 { font-size: 14px; }
-#shippingDialog .ship-suggest select {
-  display: block; width: 100%; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: #26434a;
-  background: white; border: 1px solid #bdd8d1; border-radius: 8px; padding: 8px 5px; font-size: 13px;
-}
-#shippingDialog .ship-original {
-  font-size: 14px; color: #183839; line-height: 1.48; white-space: pre-wrap; user-select: text;
-  -webkit-user-select: text; max-height: min(34dvh,345px); overflow: auto; scrollbar-width: thin;
-}
-#shippingDialog .ship-fields { min-width: 0; }
-#shippingDialog .ship-recipient { display: grid; gap: 18px; align-items: start; grid-template-columns: minmax(0,1fr); }
-#shippingDialog [data-reference-note]:not(:empty) { margin-top: 10px; }
-#shippingDialog [data-reference-note] button { white-space: normal; margin-top: 7px; background: white; }
-#shippingDialog .ship-note.ship-attention { color: #78420d; background: #fff3e2; }
-#shippingDialog [data-ship=option][aria-pressed=true] { background: #006852; color: white; }
-#shippingDialog button:disabled { opacity: .55; cursor: default; }
-#shippingDialog .ship-card > small { display: block; }
-#shippingDialog .ship-card > strong { display: block; }
-#shippingDialog :is([data-ship=share],[data-ship=buy]) { min-width: 0; white-space: normal; }
-@media (min-width: 951px) {
-  #shippingDialog.ship-wide { width: min(1120px,calc(100vw - 50px)); }
-  #shippingDialog .ship-recipient { grid-template-columns: minmax(280px, .76fr) minmax(0, 1.24fr); }
-  #shippingDialog .ship-suggest { position: sticky; top: 0; }
-  #shippingDialog .ship-original { max-height: min(42dvh, 370px); }
-}
+#shippingPane .ship-nav { grid-template-columns: .92fr 1.24fr .94fr; }
+#shippingPane .ship-nav button { padding: 6px 3px; min-width: 0; }
+#shippingPane [data-reference-note]:not(:empty) { margin-top: 10px; }
+#shippingPane [data-reference-note] button { white-space: normal; margin-top: 7px; background: white; }
+#shippingPane .ship-note.ship-attention { color: #78420d; background: #fff3e2; }
+#shippingPane [data-ship=option][aria-pressed=true] { background: #006852; color: white; }
+#shippingPane button:disabled { opacity: .55; cursor: default; }
+#shippingPane .ship-card > small { display: block; }
+#shippingPane .ship-card > strong { display: block; }
+#shippingPane :is([data-ship=share],[data-ship=buy]) { min-width: 0; white-space: normal; }
 @media (max-width: 620px) {
-  #shippingDialog .ship-nav button { font-size: 12px; }
-  #shippingDialog .ship-suggest { padding: 9px; }
-  #shippingDialog .ship-suggest select { font-size: 16px; }
-  #shippingDialog .ship-rate, #shippingDialog .ship-buttons { gap: 7px; }
-  #shippingDialog .ship-rate button { padding: 7px 9px; }
-  #shippingDialog .ship-rate b { margin-right: auto; }
+  #shippingPane .ship-nav button { font-size: 12px; }
+  #shippingPane .ship-rate, #shippingPane .ship-buttons { gap: 7px; }
+  #shippingPane .ship-rate button { padding: 7px 9px; }
+  #shippingPane .ship-rate b { margin-right: auto; }
 }
 @media (max-width: 380px) {
-  #shippingDialog .ship-nav button { font-size: 11px; }
-  #shippingDialog footer button { padding-inline: 7px; }
+  #shippingPane .ship-nav button { font-size: 11px; }
+  #shippingPane footer button { padding-inline: 7px; }
 }
 
 /* Catalog results stay with their field in both layouts. */
-#shippingDialog .ship-catalog {
+#shippingPane .ship-catalog {
   min-width: 0; align-self: start; display: grid; grid-template-columns: minmax(0,1fr);
   gap: 7px; border: 1px solid var(--ship-border); border-radius: 12px;
   background: #f7faf9; padding: 13px;
 }
-#shippingDialog .ship-search { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px; }
-#shippingDialog .ship-search button { padding-inline: 12px; }
-#shippingDialog .ship-hint { font-size: 13px; color: var(--ship-muted); }
-#shippingDialog .ship-selected {
+#shippingPane .ship-search { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 7px; }
+#shippingPane .ship-search button { padding-inline: 12px; }
+#shippingPane .ship-hint { font-size: 13px; color: var(--ship-muted); }
+#shippingPane .ship-selected {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px 9px; border-radius: 10px; color: var(--ship-dark); background: var(--ship-tint);
 }
-#shippingDialog .ship-selected strong { font-variant-numeric: tabular-nums; }
-#shippingDialog .ship-selected span { min-width: 0; }
-#shippingDialog .ship-selected button { flex: none; white-space: nowrap; background: white; padding: 6px 9px; min-height: 32px; }
-#shippingDialog .ship-shortcuts:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; }
-#shippingDialog .ship-shortcuts button { background: white; border: 1px solid #bedad3; padding: 6px 10px; min-height: 34px; border-radius: 18px; font-size: 12px; }
-#shippingDialog [data-catalog-results]:empty { display:none; }
-#shippingDialog [data-catalog-results]:not(:empty) { margin: 0; max-height: min(33dvh,238px); }
-#shippingDialog [data-catalog-results] button {
+#shippingPane .ship-selected strong { font-variant-numeric: tabular-nums; }
+#shippingPane .ship-selected span { min-width: 0; }
+#shippingPane .ship-selected button { flex: none; white-space: nowrap; background: white; padding: 6px 9px; min-height: 32px; }
+#shippingPane .ship-shortcuts:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; }
+#shippingPane .ship-shortcuts button { background: white; border: 1px solid #bedad3; padding: 6px 10px; min-height: 34px; border-radius: 18px; font-size: 12px; }
+#shippingPane [data-catalog-results]:empty { display:none; }
+#shippingPane [data-catalog-results]:not(:empty) { margin: 0; max-height: min(33dvh,238px); }
+#shippingPane [data-catalog-results] button {
   display: flex; gap: 8px; align-items: center; justify-content: space-between;
   min-width: 0; white-space: normal; padding: 9px; overflow-wrap: anywhere;
 }
-#shippingDialog [data-catalog-results] b { flex: none; color: var(--ship-muted); font-size: 12px; }
+#shippingPane [data-catalog-results] b { flex: none; color: var(--ship-muted); font-size: 12px; }
 @media (max-width: 620px) {
-  #shippingDialog .ship-catalog { padding: 10px; }
-  #shippingDialog .ship-search { grid-template-columns: minmax(0,1fr) auto; }
-  #shippingDialog .ship-search button { padding: 7px 9px; }
+  #shippingPane .ship-catalog { padding: 10px; }
+  #shippingPane .ship-search { grid-template-columns: minmax(0,1fr) auto; }
+  #shippingPane .ship-search button { padding: 7px 9px; }
 }
 
 </style>
@@ -6660,6 +6700,9 @@ const messageActions = (() => {
     buttons[Math.min(buttons.length - 1, Math.max(0, next))].focus();
   }, true);
   const outside = event => {
+    // WebKit focuses the containing modal between pointerdown and click
+    // on a menu button. The pointerdown still handles clicks outside.
+    if (open && event.type === "focusin" && event.target === picker.closest("dialog[open]")) return;
     if (open && !picker.contains(event.target) && !open.trigger.contains(event.target)) close();
   };
   document.addEventListener("pointerdown", outside, true);
@@ -12062,28 +12105,101 @@ window.BormexShipping = (() => {
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
 
-  function selectMessages(s,messages) {
-    s.messages = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
-    const candidate = s.messages.find(m => m.auto) ||
-      s.messages.find(m => m.fields.street || m.fields.postalCode || m.fields.colony) || s.messages[0];
-    s.source = candidate ? s.messages.indexOf(candidate) : 0;
-    return candidate;
+  // Reuse the live CRM thread, composer and event listeners. Only the shipping
+  // pane is redrawn on a quote, a tab switch or a pending request.
+  function dockChat(dialog, pane) {
+    const thread = document.getElementById("messageThread");
+    const panel = thread.closest(".crm-thread-panel");
+    const markers = new Map();
+
+    function move(parent, node, before = null) {
+      if (parent.moveBefore && node.isConnected) parent.moveBefore(node,before);
+      else parent.insertBefore(node,before);
+    }
+
+    function preservePosition(change) {
+      const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+      const top = () => thread.getBoundingClientRect().top;
+      const y = top();
+      const anchor = !bottom && [...thread.children].find(el => el.getBoundingClientRect().bottom > y);
+      const offset = anchor && anchor.getBoundingClientRect().top - y;
+      change();
+      if (bottom) thread.scrollTop = thread.scrollHeight;
+      else if (anchor?.isConnected) thread.scrollTop += anchor.getBoundingClientRect().top - top() - offset;
+      thread.dataset.followBottom = String(bottom);
+    }
+
+    function mount() {
+      preservePosition(() => {
+        for (const node of [panel,document.getElementById("reactionPicker"),document.getElementById("toast")]) {
+          if (!node) continue;
+          const marker = document.createComment("CRM");
+          node.before(marker);
+          markers.set(node,marker);
+          move(dialog,node,node === panel ? pane : null);
+        }
+        dialog.showModal();
+        pane.querySelector("#shippingTitle").focus({preventScroll:true});
+      });
+    }
+
+    function unmount() {
+      if (!markers.size) return;
+      preservePosition(() => {
+        panel.querySelectorAll(".chat-popover[open]").forEach(menu => menu.open = false);
+        thread.querySelectorAll("[data-ship-address]").forEach(el => el.remove());
+        if (dialog.open) dialog.close();
+        for (const [node,marker] of markers) {
+          move(marker.parentNode,node,marker);
+          marker.remove();
+        }
+        markers.clear();
+        dialog.classList.remove("ship-chat-open");
+      });
+    }
+
+    function show(open) {
+      dialog.classList.toggle("ship-chat-open",open);
+      const button = pane.querySelector("[data-ship=chat]");
+      button.textContent = open ? "Volver a guía" : "Ver chat";
+      button.setAttribute("aria-expanded",String(open));
+      if (dialog.open && thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
+    }
+
+    function locate(s) {
+      const control = pane.querySelector("[data-ship=locate]");
+      if (!control) return;
+      const buttons = [...thread.querySelectorAll("[data-ship-address]")];
+      const source = buttons.find(b => b.dataset.shipAddress === s.usedMessage) ||
+        buttons.reverse().find(b => s.addresses.get(b.dataset.shipAddress)?.fields.street);
+      control.hidden = !source;
+      return source?.closest(".message-bubble");
+    }
+
+    // Keep actions on their actual inbound bubble, including newly loaded pages.
+    function annotate(s) {
+      if (thread.dataset.conversationId !== s.conversationId) return;
+      for (const bubble of thread.querySelectorAll(".message-bubble.inbound")) {
+        const id = bubble.dataset.threadKey.slice(4);
+        const current = bubble.querySelector("[data-ship-address]");
+        if (!s.addresses.has(id)) { current?.remove(); continue; }
+        if (current) continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.shipAddress = id;
+        button.textContent = "Usar datos para la guía";
+        bubble.querySelector(".message-meta")?.before(button);
+      }
+      locate(s);
+    }
+    return {mount,unmount,show,annotate,locate,panel,thread,preservePosition};
   }
 
-  // Keep the original message visible next to the editable fields. The
-  // operator can change messages without affecting anything already typed.
-  function messagePanel(s) {
-    const m = s.messages[s.source];
-    const selector = s.messages.length > 1 ? `<select data-ship-source aria-label="Mensaje del cliente">
-      ${s.messages.map((row,i) => `<option value="${i}" ${i===s.source?"selected":""}>${esc(
-        (row.fields.street || row.fields.postalCode ? "Dirección · " : "") + row.when + " · " + row.text.replace(/\s+/g," ").slice(0,70)
-      )}</option>`).join("")}</select>` : "";
-    return `<div class="ship-row"><h4>Mensaje del cliente</h4>
-      ${s.history ? '<button type="button" data-ship="earlier" class="ship-text">Buscar anteriores</button>' : ""}</div>
-      ${selector}${m ? `<p class="ship-original" tabindex="0" dir="auto">${esc(m.text)}</p>
-        ${Object.keys(m.fields).length ? `<button type="button" data-ship="suggest">Usar datos de este mensaje</button>` :
-          '<small>Selecciona el texto para copiar los datos que necesites.</small>'}` :
-        '<p>No hay mensajes de texto recibidos a la vista.</p>'}`;
+  function selectMessages(s,messages) {
+    const rows = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
+    s.candidate = rows.find(m => m.auto);
+    s.addresses = new Map(rows.filter(m => Object.keys(m.fields).length).map(m => [String(m.id),m]));
+    return s.candidate;
   }
 
   function shortReference(text) {
@@ -12150,11 +12266,11 @@ window.BormexShipping = (() => {
         ${s.overview.quotes?.length ? `<div class="ship-note ship-row"><span>Última cotización · ${esc(date(s.overview.quotes[0].createdAt))}</span>
           <button type="button" data-ship="resume" data-i="0" class="ship-primary">Retomar cotización</button></div>` : ""}
         <section class="ship-card">
-          <h3>Destinatario</h3><p data-destination-note>${note}</p>
-          <div class="ship-recipient">
-            <aside class="ship-suggest">${messagePanel(s)}</aside>
-            <div class="ship-fields">${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div></div>
+          <div class="ship-row"><h3>Destinatario</h3>
+            <button hidden type="button" class="ship-text" data-ship="locate">Ver mensaje</button>
           </div>
+          <p data-destination-note>${note}</p>
+          ${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div>
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
           <summary>Remitente ${originReady ? `<small>${esc(join([from.name,from.city,from.postalCode]))}</small>` : ""}</summary>
@@ -12314,8 +12430,12 @@ window.BormexShipping = (() => {
     dialog.id = "shippingDialog";
     dialog.setAttribute("aria-labelledby","shippingTitle");
     dialog.setAttribute("aria-describedby","shippingContact");
-    document.body.append(dialog);
-    const $ = selector => dialog.querySelector(selector);
+    const pane = document.createElement("div");
+    pane.id = "shippingPane";
+    dialog.append(pane);
+    document.getElementById("crmView").append(dialog);
+    const chat = dockChat(dialog,pane);
+    const $ = selector => pane.querySelector(selector);
     const drafts = new Map();
     const draftsText = new WeakMap();
     const buying = new Set();
@@ -12346,8 +12466,8 @@ window.BormexShipping = (() => {
         disposeFields(session);
       }
       session = null;
-      if (dialog.open) dialog.close();
-      dialog.replaceChildren();
+      chat.unmount();
+      pane.replaceChildren();
     }
 
     function feedback(text="", error=false) {
@@ -12368,14 +12488,22 @@ window.BormexShipping = (() => {
         view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
           ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` :
           '<button type="button" class="ship-primary" data-ship="quotes">Ver cotizaciones</button>'}` : "";
-      dialog.classList.toggle("ship-wide",view==="new");
-      dialog.innerHTML = `
+      const inChat = dialog.open && !pane.contains(document.activeElement) && dialog.contains(document.activeElement);
+      if (dialog.open && dialog.dataset.shipView !== view) {
+        chat.preservePosition(() => { dialog.dataset.shipView = view; });
+      } else dialog.dataset.shipView = view;
+      pane.innerHTML = `
         <header>
           <span class="ship-emblem">${packageIcon}</span>
-          <div><h2 id="shippingTitle" tabindex="-1">Guías de envío</h2>
+          <div><h2 id="shippingTitle" tabindex="-1" autofocus>Guías de envío</h2>
             <p id="shippingContact" dir="auto" title="${esc(s.contact.name || s.contact.phone)}">${esc(s.contact.name || s.contact.phone)}</p></div>
+          <button type="button" data-toggle-thread-search title="Buscar en el chat" aria-label="Buscar en el chat">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          </button>
+          <button type="button" data-ship="chat" aria-controls="messageThread replyForm"></button>
           <button type="button" data-ship="close" aria-label="Cerrar" title="Cerrar">×</button>
         </header>
+        <div class="ship-body">
         ${s.overview ? `<div class="ship-nav" role="group" aria-label="Guías de Skydropx">
           <button type="button" data-ship="new" aria-pressed="${view === "new"}">Nueva guía</button>
           <button type="button" data-ship="quotes" aria-pressed="${["rates","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
@@ -12383,11 +12511,12 @@ window.BormexShipping = (() => {
         </div>` : ""}
         <div class="ship-scroll">${mode}</div>
         <p role="status" aria-live="polite" aria-atomic="true"></p>
-        ${footer ? `<footer>${footer}</footer>` : ""}`;
+        ${footer ? `<footer>${footer}</footer>` : ""}</div>`;
+      chat.show(dialog.classList.contains("ship-chat-open"));
       feedback(notice,error);
-      $("#shippingTitle").focus({preventScroll:true});
+      if (dialog.open && !inChat) $("#shippingTitle").focus({preventScroll:true});
       if (view === "review") {
-        for (const label of dialog.querySelectorAll("[data-description]")) {
+        for (const label of pane.querySelectorAll("[data-description]")) {
           const kind = label.dataset.description;
           const code = s.draft.parcel[catalog.keys[kind]];
           const active = () => session===s && s.view==="review" && label.isConnected;
@@ -12397,6 +12526,7 @@ window.BormexShipping = (() => {
         }
       }
       if (view === "new") {
+        chat.locate(s);
         const pending = draftsText.get(s.draft) || {};
         s.fields = {};
         for (const [kind,key] of Object.entries(catalog.keys)) {
@@ -12442,15 +12572,15 @@ window.BormexShipping = (() => {
     async function run(s,notice,task,success,fail) {
       if (s !== session || s.busy) return;
       s.busy = true;
-      const controls = [...dialog.querySelectorAll("button:enabled:not([data-ship=close]), input:enabled, select:enabled")];
+      const controls = [...pane.querySelectorAll("button:enabled:not([data-ship=close],[data-ship=chat],[data-toggle-thread-search]), input:enabled, select:enabled")];
       controls.forEach(el => el.disabled = true);
-      dialog.setAttribute("aria-busy","true");
+      pane.setAttribute("aria-busy","true");
       feedback(notice);
       function finish() {
         s.busy = false;
         controls.forEach(el => el.disabled = false);
-        dialog.querySelectorAll("[data-ship=origin]").forEach(el => el.disabled=false);
-        dialog.removeAttribute("aria-busy");
+        pane.querySelectorAll("[data-ship=origin]").forEach(el => el.disabled=false);
+        pane.removeAttribute("aria-busy");
         feedback();
       }
       try {
@@ -12473,9 +12603,10 @@ window.BormexShipping = (() => {
         s.overview = data;
         data.quotes ||= [];
         if (!s.draft) {
-          const m = s.messages[s.source];
+          const m = s.candidate;
           const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
           s.autoFilled = m?.auto && (!data.recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
+          if (s.autoFilled) s.usedMessage = String(m.id);
           s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
         }
@@ -12489,39 +12620,55 @@ window.BormexShipping = (() => {
       close();
       if (!context?.conversationId) return;
       const {conversationId,name,role} = context;
-      const key = JSON.stringify([role,conversationId]);
+      const key = JSON.stringify([role,conversationId,context.identity]);
       const s = session = {
         key, conversationId, contact:{name,phone:phone(context.phone)},
-        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel, history:context.history,
+        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel,
         api:(action,fields) => api(action,{...fields,conversationId})
       };
       s.search = catalog.source(s.api);
-      dialog.removeAttribute("aria-busy");
+      pane.removeAttribute("aria-busy");
       render(s,"loading");
-      dialog.showModal();
-      selectMessages(s,context.messages || []);
+      chat.mount();
+      sync(context.messages);
       return load(s,"new").then(() => {
-        if (s === session && !s.messages.length && s.history && s.view === "new") return earlier(s,true);
+        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.dirty || s.restored || s.overview.recipient) return;
+        // When opening before the first page arrives, retain the existing
+        // read-only fallback. Normal pagination belongs to the live thread.
+        return run(s,"Buscando mensajes del cliente…",() => context.history(() => s === session), rows => {
+          const candidate = selectMessages(s,rows);
+          chat.annotate(s);
+          if (candidate && !s.dirty) {
+            s.draft.to = address({...s.contact,...candidate.fields});
+            s.autoFilled = true;
+            s.usedMessage = String(candidate.id);
+            render(s,"new");
+          }
+        });
       });
     }
 
-    function earlier(s,automatic=false) {
-      readDraft(s);
-      return run(s,"Buscando mensajes del cliente…",() => s.history(() => s === session), rows => {
-        const count = s.messages.length;
-        const candidate = selectMessages(s,rows);
-        if (automatic && candidate?.auto && !s.restored && !s.dirty && !s.overview.recipient) {
-          s.draft.to = address({...s.contact,...candidate.fields});
-          s.autoFilled = true;
-        }
-        render(s,"new",count === rows.length ? "No se encontraron más mensajes de texto." : "");
-      });
+    function sync(messages = []) {
+      const s = session;
+      if (!s) return;
+      if (!s.messages || s.messages.length !== messages.length || messages.some((m,i) => {
+        const old = s.messages[i];
+        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text;
+      })) {
+        s.messages = messages;
+        selectMessages(s,messages);
+      }
+      chat.annotate(s);
     }
 
     function setAddress(group, fields) {
       const form = $("#shippingDraft");
       const a = address(fields);
-      addressKeys.forEach(k => form.elements[group+"."+k].value = a[k]);
+      for (const k of addressKeys) {
+        const input = form.elements[group+"."+k];
+        input.value = a[k];
+        input.setCustomValidity("");
+      }
       session.dirty = true;
       const target = form.elements[group+".name"];
       target.focus({preventScroll:true});
@@ -12602,7 +12749,9 @@ window.BormexShipping = (() => {
     }
 
     function stage(s,fields) {
-      return run(s,"Preparando mensaje en este chat…",() => share(s.conversationId,fields,() => session===s),close);
+      return run(s,"Preparando mensaje en este chat…",() => share(s.conversationId,fields,() => session===s),() => {
+        chat.show(true);
+      });
     }
 
     function purchase(s) {
@@ -12642,21 +12791,42 @@ window.BormexShipping = (() => {
       });
     }
 
-    dialog.addEventListener("cancel",event => { event.preventDefault(); close(); });
-    dialog.addEventListener("close",() => { if (!dialog.open && session) close(); });
-    dialog.addEventListener("keydown",event => {
+    dialog.addEventListener("cancel",event => {
+      if (event.target !== dialog) return;
+      event.preventDefault();
+      const menu = chat.panel.querySelector(".chat-popover[open]");
+      if (menu) { menu.open = false; return; }
+      if (chat.thread.classList.contains("is-forwarding")) return chat.panel.querySelector("[data-forward-cancel]").click();
+      if (!chat.panel.querySelector("#threadSearchBar").hidden) return chat.panel.querySelector("[data-close-thread-search]").click();
+      close();
+    });
+    dialog.addEventListener("close",event => { if (event.target === dialog && !dialog.open && session) close(); });
+    chat.thread.addEventListener("click",event => {
+      const s = session;
+      const button = event.target.closest("[data-ship-address]");
+      if (!button || !s || s.busy || s.view !== "new" || chat.thread.dataset.conversationId !== s.conversationId ||
+          chat.thread.classList.contains("is-forwarding")) return;
+      const fields = s.addresses.get(button.dataset.shipAddress)?.fields;
+      if (!fields) return;
+      chat.show(false);
+      readDraft(s);
+      // A partial message can correct a phone or a postal code. Only replace
+      // the entire destination when the message contains an address.
+      const base = fields.street && fields.postalCode ? s.contact : s.draft.to;
+      setAddress("to",{...base,...fields});
+      const form = $("#shippingDraft");
+      $("[data-reference-note]").innerHTML = referenceNote(form.elements["to.reference"].value);
+      s.autoFilled = true;
+      s.usedMessage = button.dataset.shipAddress;
+      chat.locate(s);
+      $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
+    });
+    pane.addEventListener("keydown",event => {
       event.stopPropagation();
       if (event.key !== "Enter" || event.isComposing) return;
       if (event.repeat) event.preventDefault();
     });
-    dialog.addEventListener("change",event => {
-      const s = session;
-      if (!s || s.busy || !event.target.matches("[data-ship-source]")) return;
-      s.source = Number(event.target.value);
-      $(".ship-suggest").innerHTML = messagePanel(s);
-      $("[data-ship-source]")?.focus({preventScroll:true});
-    });
-    dialog.addEventListener("input",event => {
+    pane.addEventListener("input",event => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
@@ -12664,7 +12834,7 @@ window.BormexShipping = (() => {
       field.setCustomValidity("");
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
     });
-    dialog.addEventListener("submit",event => {
+    pane.addEventListener("submit",event => {
       event.preventDefault();
       event.stopPropagation();
       const s = session;
@@ -12682,15 +12852,30 @@ window.BormexShipping = (() => {
         render(s,"new","Cuenta de Skydropx vinculada.");
       });
     });
-    dialog.addEventListener("click",event => {
+    pane.addEventListener("click",event => {
       const button = event.target.closest("button[data-ship]");
       const s = session;
       if (!button || !s || button.disabled) return;
       const {ship:action,i} = button.dataset;
       if (action === "close") return close();
+      if (action === "chat") return chat.show(!dialog.classList.contains("ship-chat-open"));
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "locate": {
+          const bubble = chat.locate(s);
+          if (!bubble) return;
+          chat.show(true);
+          chat.thread.dataset.followBottom = "false";
+          const bounds = bubble.getBoundingClientRect();
+          const offset = Math.max(10,(chat.thread.clientHeight-bounds.height)/2);
+          chat.thread.scrollTop += bounds.top - chat.thread.getBoundingClientRect().top - offset;
+          bubble.tabIndex = -1;
+          bubble.focus({preventScroll:true});
+          bubble.classList.add("message-flash");
+          setTimeout(() => bubble.classList.remove("message-flash"),1700);
+          return;
+        }
         case "retry": return load(s,"new");
         case "history":
         case "quotes":
@@ -12714,16 +12899,6 @@ window.BormexShipping = (() => {
           if (s.view === "new") return;
           if (buying.has(s.key)) return feedback("Compra en curso. Vuelve a consultar el historial en unos segundos.");
           return render(s,"new");
-        case "earlier": return earlier(s);
-        case "suggest": {
-          const fields = s.messages[s.source]?.fields;
-          if (!fields) return;
-          setAddress("to",{...s.contact,...fields});
-          $("[data-reference-note]").innerHTML = referenceNote(fields.reference || "");
-          s.autoFilled = true;
-          $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
-          return;
-        }
         case "shorten": {
           const field = $("#shippingDraft").elements["to.reference"];
           field.value = shortReference(field.value);
@@ -12748,7 +12923,7 @@ window.BormexShipping = (() => {
           const top = button.getBoundingClientRect().top;
           return change(s,"proposal",{rateIds},() => {
             render(s,"rates","Propuesta guardada. Pásala al chat y pulsa Enviar cuando esté lista.");
-            const next = dialog.querySelectorAll("[data-ship=option]")[i];
+            const next = pane.querySelectorAll("[data-ship=option]")[i];
             if (next) {
               $(".ship-scroll").scrollTop += next.getBoundingClientRect().top - top;
               next.focus({preventScroll:true});
@@ -12785,7 +12960,7 @@ window.BormexShipping = (() => {
         case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id,() => session===s),() => {});
       }
     });
-    return {open,close,clear() { close(); drafts.clear(); }};
+    return {open,close,sync,clear() { close(); drafts.clear(); }};
   }
   return {create};
 })();
@@ -15557,6 +15732,10 @@ function renderCrm({ listOnly = false } = {}) {
       .join("") + footer;
   }
 
+  if (shippingPanel && document.querySelector("#shippingDialog[open]")) {
+    try { shippingGuard(activeConversationId); }
+    catch { shippingPanel.close(); }
+  }
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
@@ -15668,6 +15847,7 @@ function renderCrm({ listOnly = false } = {}) {
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, history);
   messageTools.syncForward();
+  if (document.querySelector("#shippingDialog[open]")) shippingPanel?.sync(shippingMessages(active.id,active.channel));
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -16249,7 +16429,7 @@ function openShipping() {
     (chat.phone === chat.contactId ? "" : chat.phone);
   shippingPanel.open({
     conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
-    phone:phone || "", channel,
+    phone:phone || "", channel, identity:[channel,chat.businessAccountId,chat.contactId,chat.phone],
     messages:shippingMessages(id,channel),
     history:shippingHistory(id,channel),
   });
@@ -16296,7 +16476,11 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
   const check = shippingGuard(conversationId,valid);
   const scope = shippingScope;
   const busy = "Ya hay un borrador, una cita o un envío en curso. Termínalo o retíralo antes de preparar otro.";
-  if (!chatComposer.canForwardTo(conversationId)) throw new Error(busy);
+  const ready = () => {
+    if (document.querySelector("#messageThread.is-forwarding")) throw new Error("Termina la selección de mensajes antes de preparar otro.");
+    if (!chatComposer.canForwardTo(conversationId)) throw new Error(busy);
+  };
+  ready();
   const files = [];
   const textOnly = labelId && scope.channel === "instagram";
   const number = String(tracking || "").trim();
@@ -16316,12 +16500,13 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
   check();
   // The composer owns all draft, reply, recording and send locks. It only
   // stages the text and local file here, including when a service window expired.
-  if (!chatComposer.canForwardTo(conversationId) || !chatComposer.prepareForward(conversationId,{text,files})) {
+  ready();
+  if (!chatComposer.prepareForward(conversationId,{text,files})) {
     throw new Error(busy);
   }
   requestAnimationFrame(() => {
     if (scope !== shippingScope || scope.session !== remoteSession || getActiveView() !== "crm" ||
-        getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]")) return;
+        getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]:not(#shippingDialog)")) return;
     document.getElementById("replyForm")?.elements.text?.focus({preventScroll:true});
     toast(textOnly ? "Instagram no admite PDF en el CRM. Revisa el rastreo y pulsa Enviar." :
       "Borrador listo. Revísalo y pulsa Enviar en el chat.");
