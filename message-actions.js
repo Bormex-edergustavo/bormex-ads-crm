@@ -13,6 +13,7 @@ const messageActions = (() => {
   const reply = icon('<path d="M9 4 2 11l7 7v-4.4c5.6 0 9.1 1 12.7 6C20 12.4 17 8.4 9 8.4z"/>');
   const menu = icon('<path d="m6 9 6 6 6-6"/>');
   const forward = icon('<path d="m15 4 7 7-7 7v-4.4c-5.6 0-9.1 1-12.7 6C4 12.4 7 8.4 15 8.4z"/>');
+  const photos = icon('<rect x="6" y="3" width="15" height="15" rx="3"/><path d="m6 14 4-4 3 3 3-4 5 6M3 7v11a3 3 0 0 0 3 3h11"/><circle cx="11" cy="7" r="1"/>');
   const trash = icon('<path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/>');
   const plus = icon('<path d="M5 12h14M12 5v14"/>');
   const quick = ["👍","❤️","😂","😮","😢","🙏"];
@@ -266,6 +267,7 @@ const messageActions = (() => {
       <div class="reaction-footer">
         ${respond ? `<button type="button" data-quote-reply>${reply} Responder</button>` : ""}
         ${available.forward ? `<button type="button" data-forward-message>${forward} Reenviar</button>` : ""}
+        ${available.forward && messageTools.hasPhotos(message) ? `<button type="button" data-select-photos>${photos} Seleccionar fotos</button>` : ""}
         ${outbound && react ? `<button type="button" data-emoji="">${smile} Quitar reacción</button>` : ""}
         ${available.remove ? `<button type="button" data-remove-message>${trash} Eliminar para mí</button>` : ""}
         ${!respond && !react && !available.forward && !available.remove ? '<button type="button" data-close>Cerrar</button>' : ""}
@@ -294,6 +296,7 @@ const messageActions = (() => {
     }
     close(true);
     if (button.hasAttribute("data-forward-message") && messageTools.canForward(message)) return messageTools.forward(message);
+    if (button.hasAttribute("data-select-photos")) return messageTools.selectPhotos(message);
     if (button.hasAttribute("data-remove-message") && messageTools.canRemove(message)) return messageTools.remove(message);
     if (button.hasAttribute("data-quote-reply")) return respondTo(message);
     if (button.hasAttribute("data-emoji")) {

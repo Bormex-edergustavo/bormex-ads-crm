@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { resolveObjectURL } from "node:buffer";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -9,17 +10,21 @@ const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function mount() {
   const store = new Map(), paths = [], cleared = [];
-  const node = {children:[], addEventListener(){}, setAttribute(){}};
+  const node = {children:[], addEventListener(){}, setAttribute(){}, replaceChildren(){},
+    classList:{remove(){}}, querySelector:()=>node };
   const ctx = {
     document:{ addEventListener(){}, createElement:()=>node, getElementById:()=>node, body:{append(){}} },
     window: node, localStorage:{ getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v) },
-    accessRole:"sales", escapeHtml: String, state:{messages:[]},
+    accessRole:"sales", escapeHtml: String, state:{messages:[],conversations:[]},
+    activeConversationId:"c", getActiveView:()=>"crm", AbortController, URL,
+    Image:class { naturalWidth=12; async decode(){} },
     getConversationDisplayName: c => c.name, clearTimeout,
     chatComposer:{clearRemovedReply(id){cleared.push(id);}}, renderCrm(){},
     async apiBlob(path) { paths.push(path); return new Blob(["test"], {type:"image/png"}); },
     getAttachmentType:a=>a.type, mediaUrlFilename:()=> "foto.jpg", File,
   };
-  const actions = runInNewContext(source.replace("return { isRemoved,","return { save, bodyText, copyFile, isRemoved,") + "\nmessageTools", ctx);
+  const actions = runInNewContext(source.replace("return { isRemoved,",
+    "return { save, bodyText, copyFile, chatPhotos, photoAsset, prepare, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
   const ui = runInNewContext(controls.replace("return { sync,","return { quote, sync,") + "\nmessageActions", ctx);
   return { actions,ui,ctx,store,paths,cleared };
 }
@@ -140,4 +145,69 @@ test("Recovering a forward requests authenticated CRM media paths, ignoring remo
   await actions.copyFile({...m,channel:"messenger"},0);
   await actions.copyFile({...m,attachments:[{...a,storagePath:"private"}]},0);
   assert.deepEqual(paths,["/api/media/whatsapp/a%2Fb/foto.jpg","/api/media/message/msg%2F1/0/foto.jpg","/api/media/message/msg%2F1/0/foto.jpg"]);
+});
+
+function gallery() {
+  const fixture = mount();
+  const {actions,ctx} = fixture;
+  const photo = {type:"image",filename:"private.png",id:"123",caption:"No copiar"};
+  const album = {...message, replyToId:"private",attachments:[photo,{type:"video"},{...photo,id:"456",storagePath:"saved"}]};
+  const target = {id:"other",channel:"whatsapp",phone:"520000000000",name:"Destino"};
+  const drafts = [];
+  ctx.state.messages = [album, {...album,id:"hidden"}, {...album,id:"elsewhere",conversationId:"other"},
+    {...album,id:"deleted",deleted:true}, {...album,id:"sticker",type:"sticker"}];
+  actions.save(ctx.state.messages[1], true);
+  const s = {id:album.id, chat:"c",role:ctx.accessRole, assets:new Map(), picked:new Set([1,0]),
+    photos:actions.chatPhotos("c"),fetching:0,queue:[]};
+  actions.set(s);
+  ctx.chatComposer.canForwardTo = id => id === target.id;
+  ctx.chatComposer.prepareForward = (id,content) => drafts.push({id,content});
+  ctx.openTeamConversation = c => { ctx.activeConversationId = c.id; };
+  ctx.getActiveConversation = () => target;
+  return {...fixture,s,target,drafts};
+}
+
+test("Picking photos reads just the selected album files, in order, without copying reply or sender data", async () => {
+  const {actions,s,target,drafts,paths} = gallery();
+  assert.deepEqual(Array.from(s.photos,p=>p.index),[0,2]);
+  const first = actions.photoAsset(s,1);
+  await first.ready;
+  await actions.prepare(s,target);
+  assert.deepEqual(paths,["/api/media/message/msg/2/foto.jpg","/api/media/whatsapp/123/foto.jpg?photo=1"]);
+  assert.equal(drafts.length,1);
+  assert.equal(drafts[0].id,target.id);
+  const {content} = drafts[0];
+  assert.deepEqual(Object.keys(content), ["text","files"]);
+  assert.equal(content.text,"");
+  assert.deepEqual(Array.from(content.files,f=>f.name),["foto-1.png","foto-2.png"]);
+  assert.equal(s.assets.size,0);
+  assert.equal(first.controller.signal.aborted,true);
+  assert.equal(resolveObjectURL(first.url), undefined);
+  assert.equal(await content.files[0].text(),"test");
+});
+
+test("A damaged or withdrawn photo cannot create a partial draft or change the destination", async () => {
+  const {actions,ctx,s,target,drafts} = gallery();
+  let count = 0;
+  ctx.Image = class { naturalWidth=12; async decode(){ if (++count===2) throw new Error("corrupt"); } };
+  await actions.prepare(s,target);
+  assert.equal(s.assets.size,1);
+  assert.equal(ctx.activeConversationId,"c");
+  ctx.state.messages = ctx.state.messages.map(m=>({...m,deleted:true}));
+  await actions.prepare(s,target);
+  assert.equal(drafts.length,0);
+  assert.equal(s.assets.size,0);
+});
+
+test("Internal photos are read privately and stripped of request metadata before opening a chat", async () => {
+  const {actions,s,target,drafts,paths} = gallery();
+  let finished = false;
+  s.team = {valid:()=>true,finish:()=>finished=true};
+  s.photos = ["first","second"].map(id=>({id, file:{type:"image/png",size:4,name:"internal.png"}}));
+  await actions.prepare(s,target);
+  assert.equal(finished,true);
+  assert.deepEqual(paths,["/api/team/files/second","/api/team/files/first"]);
+  assert.equal(drafts[0].content.text,"");
+  assert.equal(drafts[0].content.files[0].name,"foto-1.png");
+  assert.equal(drafts[0].content.files.length,2);
 });

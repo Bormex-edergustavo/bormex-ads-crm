@@ -1,5 +1,5 @@
 // Private requests have a separate form, history, and in-memory drafts.
-// The only hand-off to the inbox is an explicit click on "Abrir chat".
+// Only an explicit action can open a chat or prepare a photo draft.
 window.crmTeam = (() => {
   const dialog = document.createElement("dialog");
   dialog.id = "teamDialog";
@@ -19,6 +19,7 @@ window.crmTeam = (() => {
     pencil: "m4 16 12-12a3 3 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4",
     back: "M20 12H4l8-8m-8 8 8 8",
     next: "M4 12h16l-8-8m8 8-8 8",
+    forward: "m15 4 7 7-7 7v-4.4c-5.6 0-9.1 1-12.7 6C4 12.4 7 8.4 15 8.4z",
     add: "M12 5v14M5 12h14",
     check: "m4 12 5 5L20 6",
     archive: "M3 4h18v5H3zM5 9v11h14V9m-9 4h4",
@@ -344,9 +345,16 @@ window.crmTeam = (() => {
     }
   }
 
-  function observeImages(log) {
+  function syncImages(log) {
     imageObserver?.disconnect();
     const buttons = log.querySelectorAll(".team-image");
+    const forward = $("[data-team-forward-photos]");
+    if (!buttons.length) {
+      forward?.remove();
+      return;
+    }
+    if (!forward) $(".team-details .team-section-title").insertAdjacentHTML("beforeend",
+      `<button type="button" data-team-forward-photos aria-haspopup="dialog" title="Elegir fotos para un chat">${icon("forward")}Reenviar fotos</button>`);
     if (!("IntersectionObserver" in window)) return buttons.forEach(loadImage);
     imageObserver = new IntersectionObserver((entries, observer) => {
       if (observer !== imageObserver) return;
@@ -365,11 +373,31 @@ window.crmTeam = (() => {
     buttons.forEach(button => imageObserver.observe(button));
   }
 
+  const isPhoto = file => types.includes(file?.type) && file.type.startsWith("image/");
+
+  function forwardPhotos() {
+    const id = selectedId, session = remoteSession, role = accessRole;
+    const valid = () => started && dialog.open && !sending && !creating && selectedId === id &&
+      detail?.item.id === id && role && role !== "guest" && role === accessRole && remoteSession === session &&
+      getActiveView() === "crm" && remoteConfig.teamEnabled !== false;
+    if (!valid()) return;
+    // Whitelist only saved photo metadata. Never pass notes, drafts or author names.
+    const entries = detail.entries.filter(e => isPhoto(e.file)).map(({ id, createdAt, file }) => ({
+      id, createdAt, file: { name: file.name, type: file.type, size: file.size },
+    }));
+    if (!entries.length) return;
+    messageTools.teamPhotos({ entries, valid, finish() {
+      if (!valid()) return false;
+      close();
+      return true;
+    } });
+  }
+
   function attachment(entry) {
     const { file } = entry;
     if (!file) return "";
     const id = escapeHtml(entry.id);
-    if (types.includes(file.type) && file.type.startsWith("image/")) {
+    if (isPhoto(file)) {
       return `<button type="button" class="team-file team-image" data-team-file="${id}" title="Ampliar imagen">
         <span class="team-image-frame">
           <img alt="${escapeHtml(file.name)}" decoding="async" hidden>
@@ -423,7 +451,7 @@ window.crmTeam = (() => {
       ${renderComposer(item)}`;
       const log = $(".team-history");
       log.scrollTop = follow || atBottom ? log.scrollHeight : previousTop;
-      observeImages(log);
+      syncImages(log);
     }
     renderFile();
     setBusy();
@@ -451,7 +479,7 @@ window.crmTeam = (() => {
       const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       log.innerHTML = history(next.entries);
       if (atBottom) log.scrollTop = log.scrollHeight;
-      observeImages(log);
+      syncImages(log);
     }
     if (next.conversation && $("[data-team-client] span")) {
       $("[data-team-client] span").textContent = getConversationDisplayName(next.conversation);
@@ -544,7 +572,7 @@ window.crmTeam = (() => {
   function setBusy() {
     if (!dialog.open) return;
     dialog.setAttribute("aria-busy", String(Boolean(sending)));
-    for (const control of dialog.querySelectorAll("form input, form button, form textarea, [data-team-status], [data-team-author]")) {
+    for (const control of dialog.querySelectorAll("form input, form button, form textarea, [data-team-status], [data-team-author], [data-team-forward-photos]")) {
       control.disabled = Boolean(sending);
     }
   }
@@ -769,6 +797,7 @@ window.crmTeam = (() => {
       return $("[data-team-author]").select();
     }
     if (d.teamNew !== undefined) return create();
+    if (d.teamForwardPhotos !== undefined) return forwardPhotos();
     if (d.retryImage !== undefined) return loadImage(target);
     if (d.teamFile || d.teamLocal !== undefined) return viewFile(d.teamFile);
     if (d.teamClient !== undefined) {

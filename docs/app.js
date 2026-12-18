@@ -3507,7 +3507,8 @@ function openWhatsAppDraft() {
     toast("Escribe un mensaje o selecciona un archivo");
     return;
   }
-  const phone = normalizePhone(conversation.phone);
+  const phone = avatarPhone(conversation.phone || conversation.contactId);
+  if (!/^\d{7,15}$/.test(phone)) return toast("Revisa el número del contacto.");
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text || "")}`, "_blank", "noopener,noreferrer");
   if (mediaFile) {
     toast("WhatsApp se abrió con el texto. Adjunta los archivos en esa ventana.");
@@ -3849,7 +3850,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 
 const chatComposer = createChatComposer({
-  apiBlob, normalizePhone, toast,
+  apiBlob, normalizePhone:avatarPhone, toast,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {

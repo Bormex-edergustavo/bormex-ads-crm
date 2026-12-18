@@ -505,8 +505,8 @@ function forwardFixture(overrides = {}) {
   const byId = document.getElementById = id => document.querySelector("#" + id);
   const input = node(), requests = [];
   byId("replyForm").elements = { text: input };
-  const create = runInNewContext(source + "\ncreateChatComposer", {
-    document, navigator: {}, window: node(), URL, File, AbortController, setTimeout, clearTimeout,
+  const create = runInNewContext(source.replace("return { select, leave,", "return { submitDraft, select, leave,") + "\ncreateChatComposer", {
+    document, navigator: {}, window: node(), URL, File, FormData, AbortController, setTimeout, clearTimeout,
   });
   let chat;
   const composer = create({
@@ -559,6 +559,39 @@ test("Forwarding checks the active destination twice and preserves drafts, quote
   select("target");
   assert.equal(input.value, "Editado");
   assert.deepEqual(requests, []);
+});
+
+test("A photo selection only uploads on submission and sends as new media without forwarding metadata", async () => {
+  const uploads = [], messages = [];
+  const {composer,select} = forwardFixture({
+    async apiForm(path,data) {
+      assert.equal(path,"/api/media/upload");
+      assert.equal(data.get("conversationId"),"target");
+      uploads.push(await data.get("file").text());
+      return {mediaId:"new-" + uploads.length, type:"image"};
+    },
+    async api(path,options) {
+      if (path !== "/api/messages") return {open:true};
+      messages.push(JSON.parse(options.body));
+      return {messages:[{conversationId:"target",id:"sent-" + messages.length}]};
+    },
+    onAccepted(){}, onFinished(){},
+  });
+  select("target","instagram");
+  const files = ["B","A"].map(name=>new File([name], name+".png", {type:"image/png"}));
+  assert.ok(composer.prepareForward("target",{files, forwarded:true, reply:{id:"original"}, mediaTemplate:{}}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(uploads,[]);
+  assert.deepEqual(messages,[]);
+  await composer.submitDraft();
+  composer.reset();
+  assert.deepEqual(uploads,["B","A"]);
+  assert.deepEqual(messages.map(m=>m.mediaId),["new-1","new-2"]);
+  for (const m of messages) {
+    assert.equal(m.text,"");
+    assert.equal(m.conversationId,"target");
+    assert.doesNotMatch(JSON.stringify(m),/forward|reenvi|context|replyTo|quoted|mediaTemplate|original/i);
+  }
 });
 
 test("Forwarded media uses the normal editable preview, selection and validation without uploads", async () => {

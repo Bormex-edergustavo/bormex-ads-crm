@@ -52,3 +52,50 @@
   #messageToolDialog button[data-forward-chat] { padding:6px 2px; gap:9px; }
   #messageToolDialog input::placeholder { font-size:14px; }
 }
+
+/* The grid keeps each photo intact, with the send order visible on every tile. */
+#messageToolDialog.photo-picker { width: min(588px, calc(100vw - 20px)); max-height: 92dvh; }
+#messageToolDialog :is(header,footer) { flex: none; }
+#messageToolDialog .photo-grid {
+  display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px;
+  min-height: 94px; max-height: 56dvh; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+#messageToolDialog button[data-photo-pick] {
+  position: relative; display: grid; width: 100%; aspect-ratio: 1; grid-template: 100% / 100%;
+  place-items: center; min-height: 0; padding: 0; border-radius: 12px; overflow: hidden;
+  background: #f1f4f5; color: #15463e; isolation: isolate;
+}
+#messageToolDialog [data-photo-pick] img {
+  display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain;
+}
+#messageToolDialog [data-photo-pick] small { position: absolute; inset: 45% 0 auto; font-size: 12px; }
+#messageToolDialog [data-photo-pick][data-failed] small { color: #006651; font-weight: 600; }
+#messageToolDialog [data-photo-pick] b {
+  position: absolute; top: 6px; right: 6px; display: grid; place-items: center;
+  width: 25px; height: 25px; background: #1c303847; border: 2px solid white; color: white;
+  border-radius: 50%; box-shadow: 0 1px 5px #16363150; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#messageToolDialog [data-photo-pick][aria-pressed=true] b,
+#messageToolDialog [data-photos-next] { background: #00775f; color: white; }
+#messageToolDialog [data-photo-pick][aria-pressed=true]::after {
+  content: ""; position: absolute; inset: 0; border: 3px solid #00846b; border-radius: inherit;
+}
+#messageToolDialog [data-photo-pick]:focus-visible { outline: 3px solid #4156b7; outline-offset: -5px; }
+#messageToolDialog [data-photos-older] { grid-column: 1 / -1; }
+#messageToolDialog [data-photos-next] { min-height: 42px; padding-inline: 22px; }
+#messageToolDialog [data-photo-count] { margin-right: auto; font-weight: 600; }
+#messageToolDialog button:disabled { opacity: .55; cursor: default; }
+#messageToolDialog .tool-excerpt { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#messageToolDialog .tool-excerpt span { flex-shrink: 1; min-width: 0; }
+#messageToolDialog .tool-excerpt button { flex: none; font-size: 13px; padding: 5px 9px; background: white; }
+#messageToolDialog [data-forward-more] { width: 100%; margin-top: 5px; }
+@media(max-width:520px) {
+  #messageToolDialog .photo-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+  #messageToolDialog [data-photo-pick] b { width: 22px; height: 22px; top: 5px; right: 5px; }
+  #messageToolDialog [data-photo-pick] small { font-size: 11px; }
+}
+@media(max-height:480px) {
+  #messageToolDialog[open] { padding: 10px 14px; gap: 6px; max-height: 98dvh; }
+  #messageToolDialog[open] > small { display: none; }
+  #messageToolDialog .photo-grid { grid-template-columns: repeat(5,minmax(0,1fr)); }
+}

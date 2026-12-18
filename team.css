@@ -195,7 +195,12 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 #teamDialog .team-details { padding: 18px 24px 14px; background: #fff; border-bottom: 1px solid var(--team-line); overflow: auto; flex: none; max-height: 40%; }
 #teamDialog .team-section-title > div { min-width: 0; }
 #teamDialog .team-section-title h3 { overflow-wrap: anywhere; }
-#teamDialog .team-detail-kind { font-size: 13px; color: var(--team-accent); margin-bottom: 6px; font-weight: 600; }
+#teamDialog .team-detail-kind { flex-wrap: wrap; font-size: 13px; color: var(--team-accent); margin-bottom: 6px; font-weight: 600; }
+#teamDialog [data-team-forward-photos] {
+  margin-left: auto; flex: none; padding: 0 10px; color: var(--team-accent);
+  background: var(--team-soft); font-weight: 600;
+}
+#teamDialog [data-team-forward-photos]:hover { background: #e1e5ff; }
 #teamDialog [data-team-client], #teamDialog .team-client {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; margin-top: 5px;
   color: var(--team-accent); font-size: 13px; min-height: 28px; white-space: nowrap;
@@ -312,6 +317,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   #teamDialog :is([data-team-note],[data-team-transition]) { padding: 9px 10px; }
 }
 @media (max-width: 400px) {
+  #teamDialog [data-team-forward-photos] { padding-inline: 7px; font-size: 12px; }
+  #teamDialog [data-team-forward-photos] svg { display: none; }
   #teamDialog .team-symbol, #teamDialog .team-actions button svg { display: none; }
   #teamDialog footer .team-primary { padding-inline: 10px; }
   #teamDialog .team-actions button { padding-inline: 7px; }
