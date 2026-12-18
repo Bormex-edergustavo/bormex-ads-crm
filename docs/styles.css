@@ -2572,3 +2572,41 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView .composer-pill textarea::placeholder { font-size: 13px; }
   #crmView .reply-title small { font-size: 11px; }
 }
+
+/* Contact photos are separate from the chat and its shared files. */
+#crmView crm-avatar.conversation-avatar { font-size: 17px; font-weight: 600; letter-spacing: .01em; vertical-align: middle; flex-shrink: 0; }
+#crmView [data-open-avatar] { display: inline-flex; position: relative; flex: none; padding: 0; min-height: 0; border: 0; border-radius: 100%; background: transparent; box-shadow: none; }
+#crmView [data-open-avatar]:focus-visible { outline: 2px solid #008069; outline-offset: 2px; }
+#crmView [data-open-avatar] svg { position: absolute; bottom: -1px; right: -2px; width: 17px; height: 17px; padding: 3px; border-radius: 50%; fill: none; background: #008069; color: white; stroke: currentColor; stroke-width: 2.1; box-shadow: 0 0 0 1.5px #f0f2f5; }
+#crmView [data-open-avatar]:hover svg { background: #006452; }
+#crmView .thread-header [data-open-avatar] .conversation-avatar { width: 40px; height: 40px; font-size: 15px; }
+#crmView .contact-profile [data-open-avatar] .conversation-avatar { width: 94px; height: 94px; font-size: 31px; }
+#crmView .contact-profile [data-open-avatar] svg { width: 29px; height: 29px; padding: 6px; right: 1px; bottom: 1px; box-shadow: 0 0 0 2px #fff; }
+#stageDialog .stage-subtitle .conversation-avatar { width: 36px; height: 36px; font-size: 14px; margin-right: 10px; vertical-align: middle; }
+#contactPhotoDialog { position: fixed; inset: 0; width: min(378px, calc(100vw - 20px)); max-width: none; max-height: 94dvh; padding: 20px; border: 0; border-radius: 20px; background: white; color: #111b21; text-align: center; box-shadow: 0 10px 60px #0b141a33; overscroll-behavior: contain; overflow: auto; }
+#contactPhotoDialog::backdrop { background: #0b141a80; }
+#contactPhotoDialog header, #contactPhotoDialog footer, #contactPhotoDialog label { display: flex; align-items: center; gap: 8px; }
+#contactPhotoDialog header { justify-content: space-between; }
+#contactPhotoDialog h2 { margin: 0; font-weight: 600; font-size: 18px; letter-spacing: normal; }
+#contactPhotoDialog [data-photo-preview] { margin: 12px auto; }
+#contactPhotoDialog :is(canvas, crm-avatar.conversation-avatar) { width: min(60vw, 34dvh, 230px); height: min(60vw, 34dvh, 230px); font-size: min(21vw, 12dvh, 74px); border-radius: 50%; }
+#contactPhotoDialog canvas { margin-block: 12px; touch-action: none; cursor: grab; }
+#contactPhotoDialog canvas:active { cursor: grabbing; }
+#contactPhotoDialog [data-photo-crop] { font-size: 12px; margin-bottom: 12px; color: #54656f; }
+#contactPhotoDialog label { width: min(100%, 254px); margin: 0 auto; font-size: 13px; font-weight: 500; }
+#contactPhotoDialog input[type=range] { flex: 1; min-width: 0; padding: 0; min-height: 30px; border: none; box-shadow: none; accent-color: #008069; }
+#contactPhotoDialog strong { display: block; margin: 8px auto; font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+#contactPhotoDialog p { margin: 6px auto; max-width: 292px; font-size: 13px; line-height: 1.45; color: #54656f; }
+#contactPhotoDialog p:empty { display: none; }
+#contactPhotoDialog [role=alert] { color: #a52232; }
+#contactPhotoDialog footer { justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+#contactPhotoDialog button { color: #006451; font-size: 14px; background: #e8f5f0; border: 0; border-radius: 30px; min-height: 40px; padding: 10px 16px; cursor: pointer; }
+#contactPhotoDialog button[data-close-photo] { display: grid; place-items: center; background: #f0f2f5; padding: 8px; color: #54656f; }
+#contactPhotoDialog button[data-save-photo], #contactPhotoDialog footer:has([data-save-photo][hidden]) [data-pick-photo] { color: #fff; background: #008069; }
+#contactPhotoDialog button[data-remove-photo] { color: #a52232; background: #fef1f2; }
+#contactPhotoDialog button:hover { filter: brightness(.95); }
+@media (max-width: 760px) {
+  #crmView .thread-header [data-open-avatar] { margin-right: 5px; }
+  #crmView .thread-header [data-open-avatar] .conversation-avatar { width: 34px; height: 34px; font-size: 13px; }
+  #crmView .thread-header [data-open-avatar] svg { width: 15px; height: 15px; padding: 2px; }
+}

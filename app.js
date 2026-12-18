@@ -65,7 +65,6 @@ let crmContactInfoOpen = false;
 let crmMobileThreadOpen = false;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
-const mediaObjectUrlCache = new Map();
 const socialInboxCursors = new Map();
 let socialInboxSyncing = false;
 
@@ -162,6 +161,7 @@ function wait(ms) {
 function resetRemoteSessionState({ clearData = false } = {}) {
   paymentReviews.lock();
   window.crmStages?.reset();
+  resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
@@ -1918,7 +1918,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -2022,36 +2022,328 @@ function getConversationDisplayName(conversation) {
   return conversation?.customName || conversation?.whatsappContactName || conversation?.name || conversation?.phone || conversation?.contactId || "";
 }
 
-function getConversationAvatarUrl(conversation) {
-  return [
-    conversation?.avatarUrl,
-    conversation?.avatar_url,
-    conversation?.profilePic,
-    conversation?.profile_pic,
-    conversation?.picture,
-  ]
-    .map((value) => String(value || "").trim())
-    .find((value) => /^https?:\/\//i.test(value)) || "";
-}
+const avatarPath = /^\/api\/media\/avatar\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const profilePath = /^\/api\/media\/profile\/[^/]+$/;
+const avatarColors = [
+  ["#cdeee5", "#016452"], ["#d9e9ff", "#27579c"], ["#f9e2cd", "#924816"],
+  ["#e9dffc", "#694198"], ["#f8dfe8", "#9c395b"], ["#dfeac9", "#4c641c"],
+];
 
-function getConversationInitial(conversation) {
-  const label = getConversationDisplayName(conversation).replace(/^\+?52/, "").trim();
-  const namedInitial = label.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/)?.[0];
-  if (namedInitial) return namedInitial.toUpperCase();
-  return { whatsapp: "WA", messenger: "M", instagram: "IG" }[conversation?.channel] || "?";
-}
-
-function renderConversationAvatar(conversation) {
-  const avatarUrl = getConversationAvatarUrl(conversation);
-  const channel = escapeHtml(conversation?.channel || "");
-  if (avatarUrl) {
-    return `
-      <span class="conversation-avatar ${channel}">
-        <img src="${escapeHtml(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
-      </span>
-    `;
+// Use only this contact's profile. Never infer a portrait from messages or ads.
+function conversationAvatarSources(chat) {
+  if (avatarPath.test(chat.crmAvatarUrl)) return [chat.crmAvatarUrl];
+  const sources = new Set();
+  const profiles = [chat, chat.profile];
+  for (const contact of [chat.contact, chat.whatsappContact]) {
+    if (!contact) continue;
+    const id = contact.wa_id || contact.id || contact.phone;
+    if (id) {
+      const phone = chat.channel === "whatsapp" ? normalizePhone(id) : "";
+      const belongs = [chat.contactId, chat.phone].some(value =>
+        value && (String(value) === String(id) || (phone && normalizePhone(value) === phone)));
+      if (!belongs) continue;
+    }
+    profiles.push(contact, contact.profile);
   }
-  return `<span class="conversation-avatar ${channel}" aria-hidden="true">${crmIcon("user")}</span>`;
+  for (const profile of profiles) {
+    if (!profile || typeof profile !== "object") continue;
+    const fields = [
+      profile.avatarUrl, profile.avatar_url, profile.avatar, profile.profilePic, profile.profile_pic,
+      profile.profilePicUrl, profile.profile_pic_url, profile.profilePictureUrl, profile.profile_picture_url,
+      profile.profilePicture, profile.profile_picture, profile.picture,
+    ];
+    if (profile !== chat) fields.push(profile.photo, profile.image);
+    for (const entry of fields) {
+      if (entry?.data?.is_silhouette || entry?.is_silhouette) continue;
+      const raw = entry?.data?.url || entry?.url || entry;
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      if (avatarPath.test(raw)) { sources.add(raw); continue; }
+      try {
+        const url = new URL(raw);
+        if (url.protocol !== "https:" || url.username || url.password ||
+            url.searchParams.has("access_token") || url.searchParams.has("media_token")) continue;
+        sources.add(url.href);
+      } catch { /* Missing or malformed profile field. */ }
+    }
+  }
+  if (chat.id && ["instagram", "messenger"].includes(chat.channel)) {
+    sources.add(`/api/media/profile/${encodeURIComponent(chat.id)}`);
+  }
+  return [...sources];
+}
+
+function getConversationInitial(chat) {
+  const name = String(getConversationDisplayName(chat));
+  const words = name.match(/\p{L}[\p{L}\p{M}]*/gu) || [];
+  if (words.length) {
+    const first = Array.from(words[0])[0];
+    const last = words.length > 1 ? Array.from(words.at(-1))[0] : "";
+    return (first + last).toLocaleUpperCase("es-MX");
+  }
+  return name.replace(/\D/g, "").slice(-2) || ({ whatsapp: "WA", messenger: "M", instagram: "IG" }[chat.channel] || "?");
+}
+
+function renderConversationAvatar(chat) {
+  let seed = 0;
+  for (const char of String(chat.id || chat.contactId || chat.phone || "")) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  const [bg, fg] = avatarColors[seed % avatarColors.length];
+  const sources = conversationAvatarSources(chat);
+  return `<crm-avatar class="conversation-avatar ${escapeHtml(chat.channel)}" aria-hidden="true"
+    style="background:${bg};color:${fg}"${sources.length ? ` data-photos="${escapeHtml(JSON.stringify(sources))}"` : ""}>${escapeHtml(getConversationInitial(chat))}</crm-avatar>`;
+}
+
+function avatarAction(chat) {
+  const label = conversationAvatarSources(chat).some(path => !(failedAvatars.get(path) > Date.now()))
+    ? "Ver o cambiar foto del contacto" : "Agregar foto del contacto";
+  return `<button type="button" data-open-avatar aria-label="${label}" title="${label}" aria-haspopup="dialog">
+    ${renderConversationAvatar(chat)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+  </button>`;
+}
+
+// A list row, header, profile and stage dialog share one authenticated fetch.
+// Neither the authorization header nor a public storage URL goes into the DOM.
+const privateAvatars = new Map();
+const failedAvatars = new Map();
+
+function releaseAvatar(path) {
+  const entry = privateAvatars.get(path);
+  if (!entry) return;
+  privateAvatars.delete(path);
+  entry.controller.abort();
+  if (entry.url) URL.revokeObjectURL(entry.url);
+}
+
+function resetConversationAvatars() {
+  document.getElementById("contactPhotoDialog")?.close();
+  for (const path of privateAvatars.keys()) releaseAvatar(path);
+  failedAvatars.clear();
+}
+
+function privateAvatarUrl(path) {
+  const cached = privateAvatars.get(path);
+  if (cached) {
+    privateAvatars.delete(path);
+    privateAvatars.set(path, cached);
+    return cached.request;
+  }
+  const entry = { controller: new AbortController() };
+  const headers = panelCode ? { Authorization: `Basic ${btoa(`panel:${panelCode}`)}` } : {};
+  entry.request = fetch(API_BASE + path, {
+    headers, cache: "no-store", redirect: "error", signal: entry.controller.signal,
+  }).then(async response => {
+    if (response.status === 204 && !entry.controller.signal.aborted) {
+      // Don't ask the provider again on every inbox refresh when no photo is available.
+      failedAvatars.set(path, Date.now() + 60 * 60 * 1000);
+    }
+    if (!response.ok || response.status === 204) throw new Error("No se pudo cargar la foto.");
+    const blob = await response.blob();
+    const social = profilePath.test(path);
+    const types = social ? ["image/jpeg", "image/png", "image/webp"] : ["image/jpeg"];
+    if (entry.controller.signal.aborted || !types.includes(blob.type.split(";")[0]) || blob.size > (social ? 5 * 1024 * 1024 : 65536)) throw new Error("Foto no disponible.");
+    entry.url = URL.createObjectURL(blob);
+    return entry.url;
+  }).catch(error => {
+    if (privateAvatars.get(path) === entry) privateAvatars.delete(path);
+    throw error;
+  });
+  privateAvatars.set(path, entry);
+  if (privateAvatars.size > 200) releaseAvatar(privateAvatars.keys().next().value);
+  return entry.request;
+}
+
+const visibleAvatars = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    visibleAvatars.unobserve(target);
+    if (target.isConnected) target.loadPhoto();
+  }
+}, { rootMargin: "100px" });
+
+customElements.define("crm-avatar", class extends HTMLElement {
+  connectedCallback() {
+    if (this.dataset.photos && !this.querySelector("img")) visibleAvatars.observe(this);
+  }
+  disconnectedCallback() { visibleAvatars.unobserve(this); }
+
+  async loadPhoto() {
+    for (const path of JSON.parse(this.dataset.photos)) {
+      if (!this.isConnected) return;
+      if (failedAvatars.get(path) > Date.now()) continue;
+      try {
+        const image = new Image();
+        image.alt = "";
+        image.referrerPolicy = "no-referrer";
+        image.draggable = false;
+        image.src = avatarPath.test(path) || profilePath.test(path) ? await privateAvatarUrl(path) : path;
+        await image.decode();
+        if (this.isConnected) this.replaceChildren(image);
+        return;
+      } catch {
+        if (this.isConnected && !(failedAvatars.get(path) > Date.now())) failedAvatars.set(path, Date.now() + 60000);
+      }
+    }
+    const editor = this.closest("#contactPhotoDialog");
+    if (editor && !editor.querySelector("[data-photo-preview]").hidden && editor.querySelector("[data-save-photo]").hidden) {
+      editor.querySelector("[data-photo-note]").textContent = "No hay una foto disponible para este contacto.";
+      editor.querySelector("[data-pick-photo]").textContent = "Agregar foto";
+    }
+  }
+});
+
+async function readContactPhoto(file) {
+  if (!file.size || !/^(image\/(jpeg|png|webp|gif|heic|heif|avif)|application\/octet-stream|)$/i.test(file.type)) {
+    throw new Error("Selecciona una foto en JPG, PNG, WebP o HEIC.");
+  }
+  try {
+    return await createImageBitmap(file);
+  } catch {
+    if (/\.hei[cf]$/i.test(file.name) || /^image\/hei[cf]/i.test(file.type)) {
+      const { heicTo } = await import("./vendor/heic-to/heic-to.min.js");
+      return heicTo({ blob: file, type: "bitmap" });
+    }
+    throw new Error("No se pudo abrir la foto. Prueba otro archivo.");
+  }
+}
+
+function openContactPhoto(chat) {
+  if (!chat || document.getElementById("contactPhotoDialog")) return;
+  const previous = chat.crmAvatarUrl || "";
+  const hasPhoto = conversationAvatarSources(chat).length > 0;
+  const dialog = document.createElement("dialog");
+  dialog.id = "contactPhotoDialog";
+  dialog.setAttribute("aria-labelledby", "contactPhotoTitle");
+  dialog.innerHTML = `<header><h2 id="contactPhotoTitle">Foto del contacto</h2>
+    <button type="button" data-close-photo aria-label="Cerrar">${crmIcon("close")}</button></header>
+    <div data-photo-preview>${renderConversationAvatar(chat)}</div>
+    <canvas width="256" height="256" tabindex="0" aria-label="Mueve la foto arrastrando o con las flechas" hidden></canvas>
+    <div data-photo-crop hidden><label>Zoom <input type="range" min="1" max="4" value="1" step="0.05"></label>Arrastra la foto para encuadrarla.</div>
+    <strong>${escapeHtml(getConversationDisplayName(chat))}</strong>
+    <p data-photo-note>${hasPhoto ? "" : escapeHtml(getChannelLabel(chat.channel)) + " no proporcionó una foto."}</p>
+    <p>Los cambios solo se verán en el CRM del equipo. El contacto no recibirá ningún mensaje.</p>
+    <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif" hidden>
+    <p role="alert"></p>
+    <footer><button type="button" data-pick-photo>${hasPhoto ? "Cambiar foto" : "Agregar foto"}</button>
+      <button type="button" data-remove-photo ${previous ? "" : "hidden"}>Quitar foto</button>
+      <button type="button" data-save-photo hidden>Guardar foto</button>
+    </footer>`;
+  document.getElementById("crmView").append(dialog);
+  const find = selector => dialog.querySelector(selector);
+  const picker = find("input[type=file]"), canvas = find("canvas"), zoom = find("input[type=range]");
+  const preview = find("[data-photo-preview]"), note = find("[data-photo-note]"), error = find("[role=alert]");
+  const save = find("[data-save-photo]"), choose = find("[data-pick-photo]"), remove = find("[data-remove-photo]");
+  let photo, removing = false, saving = false, dx = 0, dy = 0, drag = null;
+  function draw() {
+    if (!photo || saving) return;
+    const scale = canvas.width * Number(zoom.value) / Math.min(photo.width, photo.height);
+    const w = photo.width * scale, h = photo.height * scale;
+    const bound = (offset, size) => Math.min((size - canvas.width) / 2, Math.max((canvas.width - size) / 2, offset));
+    dx = bound(dx, w);
+    dy = bound(dy, h);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(photo, (canvas.width - w) / 2 + dx, (canvas.height - h) / 2 + dy, w, h);
+  }
+  zoom.oninput = draw;
+  canvas.onpointerdown = event => {
+    canvas.setPointerCapture(event.pointerId);
+    drag = { x: event.clientX - dx * canvas.clientWidth / canvas.width, y: event.clientY - dy * canvas.clientWidth / canvas.width };
+  };
+  canvas.onlostpointercapture = () => { drag = null; };
+  canvas.onpointermove = event => {
+    if (!drag) return;
+    dx = (event.clientX - drag.x) * canvas.width / canvas.clientWidth;
+    dy = (event.clientY - drag.y) * canvas.width / canvas.clientWidth;
+    draw();
+  };
+  canvas.onkeydown = event => {
+    const delta = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -6], ArrowDown: [0, 6] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    dx += delta[0];
+    dy += delta[1];
+    draw();
+  };
+  const controls = [choose, remove, save, zoom];
+  choose.onclick = () => picker.click();
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    picker.value = "";
+    if (!file) return;
+    controls.forEach(control => { control.disabled = true; });
+    error.textContent = "";
+    try {
+      const bitmap = await readContactPhoto(file);
+      if (!dialog.open) { bitmap.close(); return; }
+      photo?.close();
+      photo = bitmap;
+      removing = false;
+      dx = dy = 0;
+      zoom.value = 1;
+      draw();
+      canvas.hidden = find("[data-photo-crop]").hidden = save.hidden = false;
+      preview.hidden = remove.hidden = true;
+      save.textContent = "Guardar foto";
+      choose.textContent = "Elegir otra";
+      note.textContent = "";
+    } catch {
+      error.textContent = "No se pudo abrir la foto. Prueba con un archivo JPG, PNG o HEIC.";
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
+  };
+  remove.onclick = () => {
+    removing = true;
+    remove.hidden = true;
+    preview.innerHTML = renderConversationAvatar({ ...chat, crmAvatarUrl: "" });
+    note.textContent = "Al guardar, se quitará la foto que añadió el equipo.";
+    save.textContent = "Confirmar eliminación";
+    save.hidden = false;
+  };
+  save.onclick = async () => {
+    if (saving || (!photo && !removing)) return;
+    let dataUrl = "";
+    if (!removing) {
+      dataUrl = canvas.toDataURL("image/jpeg", .86);
+      if (dataUrl.length > 87000) dataUrl = canvas.toDataURL("image/jpeg", .68);
+      if (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > 87000) {
+        error.textContent = "No se pudo preparar esta foto. Prueba otra.";
+        return;
+      }
+    }
+    saving = true;
+    error.textContent = "";
+    controls.forEach(control => { control.disabled = true; });
+    find("[data-close-photo]").disabled = true;
+    save.textContent = "Guardando…";
+    try {
+      const { conversation } = await api(`/api/conversations/${encodeURIComponent(chat.id)}/avatar`, {
+        method: "PUT", body: JSON.stringify({ dataUrl, previous }),
+      });
+      if (!dialog.open) return;
+      if (conversation?.id !== chat.id || (removing ? conversation.crmAvatarUrl !== "" : !avatarPath.test(conversation.crmAvatarUrl))) {
+        throw new Error("El servidor no confirmó la foto.");
+      }
+      releaseAvatar(previous);
+      applyRemoteState({ partial: true, conversations: [conversation] });
+      renderCrm();
+      dialog.close();
+      toast(removing ? "Foto del CRM eliminada" : "Foto guardada en el CRM");
+    } catch (err) {
+      error.textContent = err.status === 409 ? "Otro equipo cambió la foto. Cierra y abre de nuevo el contacto." : "No se guardó el cambio. Vuelve a intentarlo.";
+      if (err.status === 409) scheduleFreshSync(0);
+      save.textContent = removing ? "Confirmar eliminación" : "Guardar foto";
+      controls.forEach(control => { control.disabled = false; });
+      find("[data-close-photo]").disabled = false;
+      saving = false;
+    }
+  };
+  dialog.addEventListener("keydown", event => event.stopPropagation());
+  dialog.oncancel = event => { if (saving) event.preventDefault(); };
+  dialog.onclose = () => { photo?.close(); dialog.remove(); };
+  find("[data-close-photo]").onclick = () => dialog.close();
+  dialog.showModal();
 }
 
 function normalizeInboxSearch(value) {
@@ -2211,6 +2503,13 @@ function scheduleConversationSearch() {
   }, 350);
 }
 
+function openInboxConversation(id) {
+  activeConversationId = id;
+  crmMobileThreadOpen = true;
+  renderCrm();
+  focusReplyComposer();
+}
+
 function renderCrm() {
   document.querySelectorAll("[data-read-filter]").forEach(button => {
     const selected = button.dataset.readFilter === document.getElementById("crmUnreadFilter").value;
@@ -2228,7 +2527,7 @@ function renderCrm() {
 
   const conversations = getConversationRows();
   // Filtering changes the list, never the recipient of an open chat or its draft.
-  if (!activeConversationId && conversations.length && !window.crmStages?.filtered) activeConversationId = conversations[0].id;
+  if (!activeConversationId && conversations.length && (!window.crmStages || window.crmStages.autoSelect)) activeConversationId = conversations[0].id;
   const footer = window.crmStages?.render() || "";
   if (!conversations.length) {
     const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
@@ -2247,7 +2546,6 @@ function renderCrm() {
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
-              ${window.crmStages?.label(conversation) || ""}
               ${due || tags.length ? `<span class="tag-mini-row">${due ? `<span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span>` : ""}${tags.slice(0, 2).map(tag => `<span class="tag-mini" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`).join("")}</span>` : ""}
             </span>
           </button>
@@ -2283,8 +2581,8 @@ function renderCrm() {
   if (!header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
+      ${avatarAction(active)}
       <button class="thread-contact-button" data-toggle-contact-info type="button" title="Información del contacto">
-        ${renderConversationAvatar(active)}
         <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
       </button>
       <div class="stage-current"></div>
@@ -2299,7 +2597,7 @@ function renderCrm() {
   const contactContent = document.getElementById("crmContactContent");
   if (!contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
     contactContent.innerHTML = `
-      <div class="contact-profile">${renderConversationAvatar(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p></div>
+      <div class="contact-profile">${avatarAction(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p></div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3><button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
@@ -2371,7 +2669,7 @@ function renderCrm() {
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
-      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments, message.direction, message.deliveryError]));
+      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
         ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
@@ -2387,6 +2685,7 @@ function renderCrm() {
   }
   thread.dataset.followBottom = String(previousThreadConversationId !== activeConversationId || threadWasNearBottom);
   hydrateMediaAttachments(thread);
+  threadMedia.observe();
   if (thread.dataset.followBottom === "true") requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
   highlightThreadSearch(false);
 }
@@ -2438,7 +2737,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           const label = getAttachmentLabel(attachment);
           const type = getAttachmentType(attachment);
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
-            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label, attachment);
+            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type, attachment.ticket), type, label, attachment);
           }
           if (attachment.url) {
             return renderMediaPreview(attachment.url, type, label, attachment);
@@ -2446,7 +2745,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           if (attachment.id) {
             return `
               <div class="message-media-frame is-loading"
-                data-whatsapp-media-id="${escapeHtml(attachment.id)}"
+                data-whatsapp-media-id="${escapeHtml(attachment.id)}" data-ticket="${escapeHtml(attachment.ticket || "")}"
                 data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
@@ -2552,16 +2851,17 @@ function mediaUrlFilename(label = "", type = "") {
   return `${base}.${extension}`;
 }
 
-function authenticatedMediaUrl(mediaId, label = "archivo", type = "document") {
-  const token = panelCode ? btoa(`panel:${panelCode}`) : "";
-  const query = token ? `?media_token=${encodeURIComponent(token)}` : "";
-  const filename = mediaUrlFilename(label, type);
-  return `${API_BASE}/api/media/whatsapp/${encodeURIComponent(mediaId)}/${encodeURIComponent(filename)}${query}`;
+function mediaTicketQuery(ticket) {
+  return ticket ? `?ticket=${encodeURIComponent(ticket)}` : "";
 }
 
-function authenticatedMessageMediaUrl(messageId, index, label, type) {
-  const token = panelCode ? btoa(`panel:${panelCode}`) : "";
-  return `${API_BASE}/api/media/message/${encodeURIComponent(messageId)}/${index}/${encodeURIComponent(mediaUrlFilename(label, type))}?media_token=${encodeURIComponent(token)}`;
+function authenticatedMediaUrl(mediaId, label = "archivo", type = "document", ticket = "") {
+  const filename = mediaUrlFilename(label, type);
+  return `${API_BASE}/api/media/whatsapp/${encodeURIComponent(mediaId)}/${encodeURIComponent(filename)}${mediaTicketQuery(ticket)}`;
+}
+
+function authenticatedMessageMediaUrl(messageId, index, label, type, ticket) {
+  return `${API_BASE}/api/media/message/${encodeURIComponent(messageId)}/${index}/${encodeURIComponent(mediaUrlFilename(label, type))}${mediaTicketQuery(ticket)}`;
 }
 
 function renderSocialInboxStatus() {
@@ -2619,15 +2919,10 @@ async function hydrateMediaAttachments(root) {
       const fallbackType = frame.dataset.mediaType || "document";
       if (!mediaId || frame.classList.contains("is-ready")) return;
       try {
-        const cacheKey = `${mediaId}:${label}:${fallbackType}`;
-        const cached = mediaObjectUrlCache.get(cacheKey) || {
-          url: authenticatedMediaUrl(mediaId, label, fallbackType),
-          type: fallbackType,
-        };
-        mediaObjectUrlCache.set(cacheKey, cached);
+        const url = authenticatedMediaUrl(mediaId, label, fallbackType, frame.dataset.ticket);
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
-        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label, { voice: frame.dataset.voice === "true" });
+        frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true" });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
@@ -2840,9 +3135,10 @@ async function saveConversationPatch(patch, message) {
   const updated = { ...conversation, ...patch };
   try {
     if (serverAvailable) {
+      const { crmAvatarUrl: _avatar, ...details } = updated;
       const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
         method: "POST",
-        body: JSON.stringify(updated),
+        body: JSON.stringify(details),
       });
       applyRemoteState(remoteState);
     } else {
@@ -3385,10 +3681,7 @@ document.addEventListener("click", (event) => {
 
   const conversationButton = event.target.closest(".conversation-item[data-conversation-id]");
   if (conversationButton) {
-    activeConversationId = conversationButton.dataset.conversationId;
-    crmMobileThreadOpen = true;
-    renderCrm();
-    focusReplyComposer();
+    openInboxConversation(conversationButton.dataset.conversationId);
     return;
   }
 
@@ -3510,6 +3803,10 @@ document.addEventListener("click", event => {
     document.getElementById("crmUnreadFilter").value = readFilter.dataset.readFilter;
     document.getElementById("crmUnreadFilter").dispatchEvent(new Event("change"));
   }
+  if (event.target.closest("[data-open-avatar]")) {
+    openContactPhoto(getActiveConversation());
+    return;
+  }
   if (event.target.closest("[data-toggle-contact-info]")) {
     crmContactInfoOpen = !crmContactInfoOpen; updateCrmPanels();
   }
@@ -3558,16 +3855,6 @@ crmMessageThread.addEventListener("scroll", () => {
 }, { passive: true });
 
 document.getElementById("syncSocialInbox")?.addEventListener("click", syncSocialInboxFromPanel);
-document.getElementById("messageThread").addEventListener("error", (event) => {
-  const element = event.target;
-  if (!element.matches?.("[data-media-preview]")) return;
-  const container = element.closest(".message-video-card, .message-media-link, .message-audio-card");
-  if (!container || container.querySelector(".media-error")) return;
-  const note = document.createElement("span");
-  note.className = "media-error";
-  note.textContent = "No se pudo cargar este archivo. Intenta descargarlo.";
-  container.append(note);
-}, true);
 document.getElementById("crmChannelFilter").addEventListener("change", async () => {
   renderCrm();
   if (window.crmStages?.ready) return;

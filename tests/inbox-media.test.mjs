@@ -108,6 +108,117 @@ function harness(overrides={}) {
   };
   return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches};
 }
+await test("A media ticket can only read one attachment, cannot renew itself, and contains no panel login",async()=>{
+  const h=harness();
+  const m={id:"msg:01",channel:"messenger",attachments:[{type:"image",url:"https://scontent.xx.fbcdn.net/pic.jpg"}]};
+  h.tables.bormex_messages.set(m.id,m);
+  const {messages}=await h.c.withMediaTickets({messages:[m]});
+  assert(!m.attachments[0].ticket);
+  const ticket=messages[0].attachments[0].ticket;
+  assert(ticket); assert(!ticket.includes(btoa('panel:test-password')));
+  const path="/api/media/message/msg%3A01/0/test.jpg";
+  const link=path+"?ticket="+ticket;
+  assert.equal((await h.request(link,"GET",null,false)).status,206);
+  for (const wrong of [link+"&renew=1",link.replace("/0/","/1/"),link.replace("01/","02/"),
+      "/api/media/whatsapp/123/photo.jpg?ticket="+ticket,"/api/stages?ticket="+ticket,
+      link.replace(ticket,ticket.replace(/^\d{10}/,"9999999999"))]){
+    assert.equal((await h.request(wrong,"GET",null,false)).status,401);
+  }
+  assert.equal((await h.request(link,"POST",null,false)).status,401);
+  assert.equal((await h.request(path+"?renew=1")).status,200);
+  const proxy=new URL(await h.c.mediaProxyUrl("123","image.jpg","image/jpeg","image"));
+  assert(!proxy.searchParams.has("media_token"));
+  assert(await h.c.permitsMediaRead(h.c.mediaScope("/api/media/whatsapp/123/image.jpg"),proxy.searchParams.get("ticket")));
+  assert(!await h.c.permitsMediaRead(h.c.mediaScope("/api/media/whatsapp/124/image.jpg"),proxy.searchParams.get("ticket")));
+});
+await test("CRM avatar routes require a session, restrict write access and never send to a channel", async()=>{
+  const h=harness(), version='ba5f065a-c706-49c9-a879-ad8529ad6dfc',path='/api/conversations/whatsapp_contact/avatar';
+  for(const [url,method] of [[path,'PUT'],['/api/media/avatar/'+version,'GET'],['/api/media/profile/messenger_contact','GET']]){
+    assert.equal((await h.request(url,method,null,false)).status,401);
+    assert(h.c.isPathAllowed(url,method,'sales'));assert(!h.c.isPathAllowed(url,method,'guest'));
+  }
+  const preflight=await h.request(path,'OPTIONS',null,false);
+  assert(preflight.headers.get('access-control-allow-methods').includes('PUT'));
+  for(const dataUrl of [null,undefined,'file:///private','data:image/jpeg;base64,YmFk','data:image/jpeg;base64,'+'x'.repeat(90001)]){
+    assert.equal((await h.request(path,'PUT',{dataUrl,previous:''})).status,400);
+  }
+  assert.equal(h.calls.length,0);
+  const encoded=Buffer.from('ffd8ffe000040000ffc0000b080100010001011100ffd9','hex').toString('base64');
+  let stored='';
+  h.c.fetch=async(url,options)=>{
+    assert.equal(new URL(url).host,'storage.test');
+    const args=JSON.parse(options.body);
+    if(url.endsWith('/bormex_avatar')){
+      assert.equal(args.p_version,version);return Response.json(stored||null);
+    }
+    assert(url.endsWith('/bormex_set_avatar'));assert.equal(args.p_id,'whatsapp_contact');
+    if(args.p_previous!==(stored?'/api/media/avatar/'+version:''))return Response.json({conflict:true});
+    stored=args.p_base64;
+    return Response.json({conversation:{id:args.p_id,crmAvatarUrl:stored?'/api/media/avatar/'+version:''}});
+  };
+  const body={dataUrl:'data:image/jpeg;base64,'+encoded,previous:''};
+  const r=await h.request(path,'PUT',body);assert.equal(r.status,200);
+  const img=(await r.json()).conversation.crmAvatarUrl;
+  assert.equal(img,'/api/media/avatar/'+version);
+  const photo=await h.request(img);assert.equal(photo.headers.get('content-type'),'image/jpeg');
+  assert.equal(Buffer.from(await photo.arrayBuffer()).toString('base64'),encoded);
+  assert.equal((await h.request(path,'PUT',body)).status,409);
+  assert.equal((await h.request(path,'PUT',{previous:img,dataUrl:''})).status,200);
+  assert.equal((await h.request(img)).status,404);
+});
+await test("Messenger profile photos use the signed-in business account only, never a WhatsApp image", async()=>{
+  const h=harness();
+  assert.equal((await h.request('/api/media/profile/whatsapp_contact')).status,204);
+  const normal=h.c.fetch;
+  h.tables.bormex_conversations.get('messenger_contact').contactId='90000012';
+  let count=0;
+  h.c.fetch=async(url,opts)=>{
+    if(new URL(url).host==='storage.test')return normal(url,opts);
+    count++;
+    if(new URL(url).host==='graph.facebook.com'){
+      assert.equal(opts.headers.get('authorization'),'Bearer page-token');
+      assert(new URL(url).pathname.endsWith('/90000012/picture'));
+      assert.equal(new URL(url).searchParams.get('redirect'),'false');
+      return Response.json({data:{url:'https://scontent.xx.fbcdn.net/pic.jpg',is_silhouette:false}});
+    }
+    assert.equal(String(url),'https://scontent.xx.fbcdn.net/pic.jpg');assert(!opts.headers);
+    return new Response(new Uint8Array(15),{headers:{'content-type':'image/jpeg'}});
+  };
+  const social=await h.request('/api/media/profile/messenger_contact');
+  assert.equal(social.status,200);assert.equal(count,2);
+});
+await test("Inbound WhatsApp uses the active CRM pair and preserves Safari byte ranges",async()=>{
+  const h=harness({WHATSAPP_MEDIA_ACCESS_TOKEN:'revoked',WHATSAPP_MEDIA_APP_SECRET:'old',WHATSAPP_SEND_APP_SECRET:'active'});
+  h.c.fetch=async(input,options)=>{
+    const u=new URL(input);
+    assert.equal(new Headers(options.headers).get('authorization'),'Bearer wa-send');
+    assert(!u.searchParams.has('access_token'));
+    assert.equal(options.redirect,'error');
+    if(u.hostname==='graph.facebook.com'){
+      assert.equal(u.searchParams.get('appsecret_proof'),await h.c.metaAppSecretProof('wa-send','active'));
+      return Response.json({url:'https://lookaside.fbsbx.com/file',mime_type:'video/mp4'});
+    }
+    assert.equal(options.headers.get('range'),'bytes=0-1');
+    return new Response(new Uint8Array(2),{status:206,headers:{'content-range':'bytes 0-1/150'}});
+  };
+  const r=await h.request('/api/media/whatsapp/123/video.mp4','GET',null,true,{range:'bytes=0-1'});
+  assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes 0-1/150');
+  assert.equal((await r.arrayBuffer()).byteLength,2);
+});
+await test("Media fallback signs each request separately and rejects untrusted binary hosts",async()=>{
+  const h=harness({WHATSAPP_MEDIA_ACCESS_TOKEN:'legacy',WHATSAPP_MEDIA_APP_SECRET:'old',WHATSAPP_SEND_APP_SECRET:'active'});
+  const seen=[];
+  h.c.fetch=async(input,options)=>{
+    const u=new URL(input);assert.equal(u.hostname,'graph.facebook.com');
+    const token=options.headers.authorization.slice(7);seen.push(token);
+    assert.equal(u.searchParams.get('appsecret_proof'),await h.c.metaAppSecretProof(token,token==='legacy'?'old':'active'));
+    if(token==='wa-send')return Response.json({error:{code:190}},{status:400});
+    return Response.json({url:'https://lookaside.fbsbx.com.example.org/file'});
+  };
+  assert.equal((await h.request('/api/media/whatsapp/123/foto.jpg')).status,502);
+  assert.equal((await h.request('/api/media/whatsapp/bad/foto.jpg')).status,400);
+  assert.deepEqual(seen,['wa-send','legacy']);
+});
 await test("The sidebar only shows CRM and Confirmaciones while direct sale registration stays available",()=>{
   const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
   const sidebar=html.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)[1];
@@ -596,7 +707,7 @@ await test("The stage board and history stay behind CRM authentication", async()
   const stage = {id:"new",name:"  Revisión   de   pedido  ",color:"#123aBc"};
   const params = h.c.stageChange({revision:3,stages:[stage]});
   assert.equal(params.p_stages[0].name,"Revisión de pedido");
-  for(const stages of [[stage,{...stage,id:"dup",name:"Revision DE pedido"}],[{...stage,id:"__proto__"}],
+  for(const stages of [[],[stage,{...stage,id:"dup",name:"Revision DE pedido"}],[{...stage,id:"__proto__"}],
       [{...stage,name:"Todos"}],[{...stage,color:"red;display:none"}],new Array(31).fill(stage)]){
     assert.equal((await h.request("/api/stages","POST",{revision:2,stages})).status,400);
   }

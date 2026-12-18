@@ -482,12 +482,17 @@ Deno.serve(async (req) => {
 
     const url = new URL(req.url);
     const pathname = normalizePath(url.pathname);
-    const accessRole = getAccessRole(req, pathname);
+    const scope = req.method === "GET" ? mediaScope(pathname) : "";
+    const renew = Boolean(scope && url.searchParams.has("renew"));
+    const accessRole = getAccessRole(req, renew ? "" : pathname) ||
+      (!renew && scope && await permitsMediaRead(scope, url.searchParams.get("ticket") || "") ? "sales" : "");
 
     if (!isPublicPath(pathname) && !accessRole) return unauthorized();
     if (!isPublicPath(pathname) && !isPathAllowed(pathname, req.method, accessRole)) {
       return text("Acceso no permitido para este usuario", 403);
     }
+
+    if (renew) return json({ ticket: await mediaTicket(scope) });
 
     if ((pathname === "/" || pathname === "/index.html") && req.method === "GET") {
       return html(frontendRedirectHtml());
@@ -599,12 +604,22 @@ Deno.serve(async (req) => {
       });
     }
 
+    const avatarMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/avatar$/);
+    if (avatarMatch && req.method === "PUT") {
+      if (Number(req.headers.get("content-length")) > 90000) throw new HttpError(413, "La foto es demasiado grande.");
+      return await changeAvatar(decodeURIComponent(avatarMatch[1]), await readJson(req));
+    }
+    const storedAvatar = pathname.match(/^\/api\/media\/avatar\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/);
+    if (storedAvatar && req.method === "GET") return await readAvatar(storedAvatar[1]);
+    const socialAvatar = pathname.match(/^\/api\/media\/profile\/([^/]+)$/);
+    if (socialAvatar && req.method === "GET") return await readSocialAvatar(decodeURIComponent(socialAvatar[1]));
+
     const conversationMessagesMatch = pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
     if (conversationMessagesMatch && req.method === "GET") {
       const conversationId = decodeURIComponent(conversationMessagesMatch[1]);
       const limit = clampInteger(url.searchParams.get("limit"), 1, CONVERSATION_MESSAGE_LIMIT, CONVERSATION_MESSAGE_LIMIT);
       const before = normalizeSyncCursor(url.searchParams.get("before"));
-      return json(await readConversationMessages(conversationId, { limit, before }));
+      return json(await withMediaTickets(await readConversationMessages(conversationId, { limit, before })));
     }
 
     if (pathname.startsWith("/api/whatsapp/faq/media")) {
@@ -645,11 +660,13 @@ Deno.serve(async (req) => {
       try {
         message.record = await readItemById("messages", String(message.record.id)) || message.record;
       } catch { console.error("crm_accepted_status_refresh_failed"); }
-      return json(messageDeltaState(message, accessRole));
+      const delta = messageDeltaState(message, accessRole);
+      // A preview failure cannot change a confirmed send into a failed one.
+      return json(await withMediaTickets(delta).catch(() => delta));
     }
 
     if (pathname === "/api/meta/inbox/sync" && req.method === "POST") {
-      return json(await syncSocialInbox(await readJson(req)));
+      return json(await withMediaTickets(await syncSocialInbox(await readJson(req))));
     }
 
     if (pathname === "/api/media/upload/session" && req.method === "POST") return json(await startCrmUpload(await readJson(req)));
@@ -960,7 +977,7 @@ function getAccessRole(req: Request, pathname = "") {
   if (!password) return "ads";
   const header = req.headers.get("authorization") || "";
   let encodedCredentials = header.startsWith("Basic ") ? header.slice(6) : "";
-  if (!encodedCredentials && req.method === "GET" && pathname.startsWith("/api/media/")) {
+  if (!encodedCredentials && req.method === "GET" && /^\/api\/media\/(whatsapp|message|file)\//.test(pathname)) {
     encodedCredentials = new URL(req.url).searchParams.get("media_token") || "";
   }
   if (!encodedCredentials) return "";
@@ -990,6 +1007,8 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (pathname === "/api/stages/chats" && method === "GET") return true;
   if (method === "GET" && pathname === "/api/conversations/search") return true;
   if (method === "GET" && /^\/api\/conversations\/[^/]+\/messages$/.test(pathname)) return true;
+  if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
+  if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
   if (method === "POST" && pathname === "/api/messages") return true;
   if (method === "POST" && pathname === "/api/media/whatsapp") return true;
@@ -1249,8 +1268,8 @@ function stageChange(input: any) {
   if (!Number.isSafeInteger(input?.revision) || input.revision < 1) throw new HttpError(400, "Actualiza la bandeja antes de guardar.");
   const args = { p_revision: input.revision, p_conversation: null, p_previous: null, p_target: null, p_stages: null };
   if ("stages" in input) {
-    if (!Array.isArray(input.stages) || input.stages.length > 30 || "conversationId" in input)
-      throw new HttpError(400, "Puedes guardar hasta 30 estatus.");
+    if (!Array.isArray(input.stages) || !input.stages.length || input.stages.length > 30 || "conversationId" in input)
+      throw new HttpError(400, "Guarda entre 1 y 30 estatus.");
     const ids = new Set(), names = new Set(["todos", "sin asignar"]);
     const stages = input.stages.map((s: any) => {
       const id = stageId(s?.id);
@@ -2016,7 +2035,7 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
     body = buildWhatsAppMessageBody(to, textBody, {
       ...media,
       id: "",
-      url: mediaProxyUrl(String(media.id || ""), media.filename, media.mimeType, media.type),
+      url: await mediaProxyUrl(String(media.id || ""), media.filename, media.mimeType, media.type),
     });
     response = await postWhatsAppMessage(phoneNumberId, token, body);
     payload = await response.json();
@@ -2079,13 +2098,12 @@ function shouldRetryMediaByLink(payload: any, media: { type: string; id?: string
   return Boolean(media.id && !media.url && code === "100" && message.includes("invalid parameter"));
 }
 
-function mediaProxyUrl(mediaId: string, filename = "", mimeType = "", type = "") {
+async function mediaProxyUrl(mediaId: string, filename = "", mimeType = "", type = "") {
   if (!mediaId) return "";
   const base = publicFunctionBaseUrl();
   const safeFilename = mediaProxyFilename(filename, mimeType, type);
   const url = new URL(`${base}/api/media/whatsapp/${encodeURIComponent(mediaId)}/${encodeURIComponent(safeFilename)}`);
-  const token = mediaProxyToken();
-  if (token) url.searchParams.set("media_token", token);
+  url.searchParams.set("ticket", await mediaTicket(JSON.stringify(["whatsapp",mediaId])));
   return url.toString();
 }
 
@@ -2142,10 +2160,53 @@ function publicFunctionBaseUrl() {
   return "https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm";
 }
 
-function mediaProxyToken() {
-  const password = Deno.env.get("PANEL_PASSWORD") || "";
-  if (!password) return "";
-  return btoa(`${Deno.env.get("PANEL_USERNAME") || "panel"}:${password}`);
+// Safari fetches native video ranges itself. Give the player permission to
+// read one attachment, without embedding a reusable panel login in the URL.
+function mediaScope(path: string) {
+  const wa = path.match(/^\/api\/media\/whatsapp\/(\d{1,40})\/[^/]+$/);
+  if (wa) return JSON.stringify(["whatsapp",wa[1]]);
+  const msg = path.match(/^\/api\/media\/message\/([^/]+)\/(\d+)\/[^/]+$/);
+  return msg ? JSON.stringify(["message",decodeURIComponent(msg[1]),Number(msg[2])]) : "";
+}
+
+let ticketKey: Promise<CryptoKey> | undefined;
+function mediaTicketKey() {
+  const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || readFirstSecretKey();
+  if (!secret) throw new HttpError(503, "Falta configurar los archivos privados.");
+  return ticketKey ||= crypto.subtle.importKey("raw", new TextEncoder().encode("bormex.media.1:" + secret),
+    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+}
+
+async function mediaTicket(scope: string) {
+  // Same ticket across polling cycles so the browser can reuse downloaded bytes.
+  const until = (Math.floor(Date.now()/3600000)+6)*3600;
+  const bytes = new TextEncoder().encode(until + ":" + scope);
+  const mac = await crypto.subtle.sign("HMAC",await mediaTicketKey(),bytes);
+  return until+"."+btoa(String.fromCharCode(...new Uint8Array(mac))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+
+async function permitsMediaRead(scope: string, ticket: string) {
+  if (!scope || !/^\d{10}\.[A-Za-z0-9_-]{43}$/.test(ticket)) return false;
+  const [until,encoded] = ticket.split(".");
+  if (+until <= Date.now()/1000) return false;
+  const signature = Uint8Array.from(atob(encoded.replace(/-/g,"+").replace(/_/g,"/")+"="),c=>c.charCodeAt(0));
+  return crypto.subtle.verify("HMAC",await mediaTicketKey(),signature,new TextEncoder().encode(until + ":" + scope));
+}
+
+async function withMediaTickets(result: any) {
+  // Only decorate responses, never store temporary tickets in message history.
+  if (!result.messages?.length) return result;
+  const messages = await Promise.all(result.messages.map(async (m: any) => {
+    if (!Array.isArray(m.attachments) || !m.attachments.length) return m;
+    const attachments = await Promise.all(m.attachments.map(async (a: any, index: number) => {
+      const useMessage = m.id && (a.storagePath || ["messenger","instagram"].includes(m.channel));
+      const scope = useMessage ? ["message",String(m.id),index] : ["whatsapp",String(a.id)];
+      if (!useMessage && !a.id) return a;
+      return { ...a, ticket:await mediaTicket(JSON.stringify(scope)) };
+    }));
+    return { ...m, attachments };
+  }));
+  return { ...result, messages };
 }
 
 async function uploadWhatsAppMedia(formData: FormData) {
@@ -2226,34 +2287,52 @@ function parseWhatsAppMediaRequest(pathname: string) {
 
 async function downloadWhatsAppMedia(mediaId: string, req: Request, filename = "") {
   if (dualhookRuntimeEnabled()) return downloadDualhookMedia(mediaId, req, filename);
+  if (!/^\d{1,40}$/.test(mediaId)) throw new HttpError(400, "Identificador de medio no válido");
+  // Each app must use its own proof, including on a retry. Never repeat a
+  // write, or treat a rate limit as an invitation to retry a download.
+  const primary = { token: whatsappSendAccessToken(), appSecret: whatsappSendAppSecret() };
+  if (primary.token && primary.appSecret) {
+    try {
+      return await readWhatsAppFile(mediaId, req, filename, primary);
+    } catch (error) {
+      if (!(error instanceof HttpError) || ![401,403,503].includes(error.status)) throw error;
+      const fallback = whatsappMediaCredentials();
+      if (!fallback.token || !fallback.appSecret || fallback.token === primary.token) throw error;
+      return await readWhatsAppFile(mediaId, req, filename, fallback);
+    }
+  }
+  return await readWhatsAppFile(mediaId, req, filename, whatsappMediaCredentials());
+}
+
+async function readWhatsAppFile(mediaId: string, req: Request, filename: string, credentials: { token: string; appSecret: string }) {
   let stage: "credentials" | "proof" | "metadata" | "binary" = "credentials";
   let upstreamStatus = 0;
   try {
-    const credentials = whatsappMediaCredentials();
     const token = credentials.token;
-    if (!token) {
-      throw new HttpError(503, "Faltan credenciales de medios");
-    }
-    if (!mediaId) throw new HttpError(400, "Falta media id");
+    if (!token) throw new HttpError(503, "Faltan credenciales de medios");
 
     stage = "proof";
     const appSecretProof = await metaAppSecretProof(token, credentials.appSecret);
     stage = "metadata";
-    const metadata = await graphRequest(
-      `/${mediaId}`,
-      token,
-      "GET",
-      appSecretProof ? { appsecret_proof: appSecretProof } : {},
-    );
-    const mediaUrl = String(metadata.url || "");
-    if (!mediaUrl) throw new HttpError(404, "Meta no devolvio URL para este archivo");
+    const endpoint = new URL(`https://graph.facebook.com/${graphVersion()}/${mediaId}`);
+    if (appSecretProof) endpoint.searchParams.set("appsecret_proof", appSecretProof);
+    const info = await fetch(endpoint, {
+      headers: { authorization: `Bearer ${token}` }, redirect: "error",
+    });
+    const metadata = await info.json();
+    if (!info.ok) throw new HttpError(info.status, graphApiErrorMessage(metadata, info.status));
+    if (!metadata.url) throw new HttpError(404, "Meta no devolvió dirección para este archivo");
+    const mediaUrl = new URL(metadata.url);
+    if (!["lookaside.fbsbx.com", "lookaside.facebook.com", "mmg.whatsapp.net"].includes(mediaUrl.hostname)
+        || mediaUrl.protocol !== "https:" || mediaUrl.port || mediaUrl.username || mediaUrl.password)
+      throw new HttpError(502, "Dirección de medio no válida");
 
     stage = "binary";
     const headers = new Headers({ authorization: `Bearer ${token}` });
     const range = req.headers.get("range");
     if (range) headers.set("range", range);
 
-    const response = await fetch(mediaUrl, { headers });
+    const response = await fetch(mediaUrl, { headers, redirect: "error" });
     upstreamStatus = response.status;
     if (!response.ok || !response.body) {
       let errorText = "";
@@ -4086,13 +4165,106 @@ async function enrichMetaConversationProfiles(conversations: Array<Record<string
   }
 }
 
+const avatarHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
+function parseAvatarData(value: unknown) {
+  if (value === "") return "";
+  const invalid = () => new HttpError(400, "Selecciona una foto JPEG de hasta 64 KB.");
+  const prefix = "data:image/jpeg;base64,";
+  if (typeof value !== "string" || !value.startsWith(prefix) || value.length > prefix.length + 87384) throw invalid();
+  const encoded = value.slice(prefix.length);
+  let bytes: string;
+  try { bytes = atob(encoded); } catch { throw invalid(); }
+  if (bytes.length > 65536 || !bytes.startsWith("\xff\xd8\xff") || !bytes.endsWith("\xff\xd9") || btoa(bytes) !== encoded) throw invalid();
+  // The CRM canvas sends a small JPEG. Bound the decoded dimensions too.
+  const word = (offset: number) => bytes.charCodeAt(offset) * 256 + bytes.charCodeAt(offset+1);
+  for (let i=2; i+4<bytes.length && bytes.charCodeAt(i)===255;) {
+    const marker = bytes.charCodeAt(i+1);
+    const size = word(i+2);
+    if (size < 2 || i+2+size > bytes.length || marker === 0xda) break;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      const w = word(i+7), h = word(i+5);
+      if (size >= 11 && w > 0 && h > 0 && w <= 512 && h <= 512) return encoded;
+      break;
+    }
+    i += 2 + size;
+  }
+  throw invalid();
+}
+
+async function changeAvatar(id: string, body: any) {
+  if (typeof body?.previous !== "string" || body.previous.length > 100) throw new HttpError(400, "Actualiza la foto antes de guardar.");
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_set_avatar", {
+    method: "POST", body: JSON.stringify({ p_id:id, p_previous:body.previous, p_base64:parseAvatarData(body.dataUrl) }),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudo guardar la foto.");
+  const result = await response.json();
+  if (result?.missing) throw new HttpError(404, "No se encontró la conversación.");
+  if (result?.conflict) throw new HttpError(409, "Otro equipo modificó la foto. Actualiza el contacto.");
+  return json(result);
+}
+
+async function readAvatar(version: string) {
+  const response = await supabaseFetch("/rest/v1/rpc/bormex_avatar", {
+    method: "POST", body: JSON.stringify({ p_version:version }),
+  });
+  if (!response.ok) throw new HttpError(503, "No se pudo consultar la foto.");
+  const data = await response.json();
+  if (!data) throw new HttpError(404, "Esta foto ya no está disponible.");
+  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+  return cors(new Response(bytes, { headers: { ...avatarHeaders, "content-type":"image/jpeg" } }));
+}
+
+async function readSocialAvatar(id: string) {
+  // Keep provider payloads and customer identifiers out of diagnostics.
+  let phase = "contact";
+  const unavailable = (reason = phase) => cors(new Response(null, {
+    status:204, headers:{ ...avatarHeaders, "x-avatar-result": reason },
+  }));
+  const chat = await readItemById("conversations", id);
+  if (!chat || !["messenger","instagram"].includes(chat.channel) || !/^\d{1,30}$/.test(chat.contactId)) return unavailable();
+  try {
+    let url = "";
+    if (chat.channel === "messenger") {
+      // Request the picture by Page-scoped ID with the same Page account.
+      // Unlike the name fields, this edge can return a photo independently.
+      phase = "picture";
+      const target = await socialTarget("messenger");
+      const pic = await socialGraph(target, `/${chat.contactId}/picture?redirect=false&width=160&height=160`).catch(() => null);
+      if (pic?.data?.is_silhouette) return unavailable("silhouette");
+      if (safeMetaMediaUrl(pic?.data?.url)) url = pic.data.url;
+      phase = pic?.data?.url ? "picture-host" : "profile";
+    }
+    if (!url) url = (await fetchMetaMessagingProfile(chat.channel, chat.contactId))?.avatarUrl || "";
+    if (!url) return unavailable("no-photo");
+    if (!safeMetaMediaUrl(url)) return unavailable("profile-host");
+    phase = "download";
+    const options = { redirect: "manual" as const, signal: AbortSignal.timeout(10000) };
+    let photo = await fetch(url, options);
+    for (let hop = 0; hop < 2 && photo.status >= 300 && photo.status < 400; hop++) {
+      const next = photo.headers.get("location") || "";
+      await photo.body?.cancel();
+      if (!safeMetaMediaUrl(next)) return unavailable("redirect");
+      photo = await fetch(next, options);
+    }
+    const mime = (photo.headers.get("content-type") || "").split(";")[0].trim();
+    if (!photo.ok || !photo.body || !["image/jpeg","image/png","image/webp"].includes(mime)
+        || Number(photo.headers.get("content-length")) > 5 * 1024 * 1024) {
+      await photo.body?.cancel();
+      return unavailable("image-" + photo.status);
+    }
+    return cors(new Response(photo.body,{headers:{ ...avatarHeaders,"content-type":mime }}));
+  } catch (error) {
+    // Meta can withhold a private or expired profile without affecting the chat.
+    const code = error instanceof HttpError && error.message.match(/\bcode (\d{1,6})\b/);
+    return unavailable(code ? phase+"-"+code[1] : phase);
+  }
+}
+
 async function fetchMetaMessagingProfile(channel: string, contactId: string) {
-  const token = channel === "instagram" ? instagramAccessToken() || messengerAccessToken() : messengerAccessToken();
-  if (!token || !contactId) return null;
-  const fields = channel === "instagram"
-    ? "name,username,profile_pic"
-    : "first_name,last_name,name,profile_pic,picture";
-  const payload = await graphRequest(`/${contactId}`, token, "GET", { fields });
+  if (!/^\d{1,30}$/.test(contactId)) return null;
+  const target = await socialTarget(channel);
+  const fields = channel === "instagram" ? "name,username,profile_pic" : "first_name,last_name,profile_pic";
+  const payload = await socialGraph(target, `/${contactId}?fields=${fields}`);
   const name = [payload.first_name, payload.last_name].filter(Boolean).join(" ") || payload.name || payload.username || "";
   const avatarUrl = extractFirstHttpUrl(payload.profile_pic, payload.picture?.data?.url, payload.picture);
   return { name: String(name || ""), avatarUrl };
@@ -4793,7 +4965,7 @@ function text(payload: string, status = 200, headers: HeadersInit = {}) {
 function cors(response: Response) {
   response.headers.set("access-control-allow-origin", "*");
   response.headers.set("access-control-allow-headers", "authorization, content-type, range, x-cron-secret");
-  response.headers.set("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+  response.headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
   return response;
 }
 

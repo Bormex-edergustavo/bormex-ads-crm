@@ -9,31 +9,39 @@ const search = app.slice(app.indexOf("function normalizeInboxSearch"), app.index
 const makeBoard = () => ({
   revision: 4,
   stages: [{ id: "new", name: "Nuevos", color: "#035fd9" }, { id: "order", name: "Pedidos", color: "#22995c" }],
-  assignments: { recent: "new", old: "order" },
-  counts: { new: 1, order: 1, "": 1 },
-  countsByChannel: { whatsapp: { new: 1, order: 1 }, messenger: { "": 1 } },
+  defaultStageId: "new",
+  assignments: { old: "order" },
+  counts: { new: 2, order: 1 },
+  countsByChannel: { whatsapp: { new: 1, order: 1 }, messenger: { new: 1 } },
 });
 
 function harness() {
   const elements = new Map();
   function get(name) {
     if (!elements.has(name)) elements.set(name, {
-      value: "", dataset: {}, children: [], handlers: {},
+      value: "", dataset: {}, children: [], handlers: {}, style: {}, scrollTop: 0, clientHeight: 408,
+      setAttribute(k,v) { this[k] = v; }, removeAttribute(k) {delete this[k];}, contains() {return false;},
+      getBoundingClientRect() {return {left: 10,bottom: 38};}, focus() { document.activeElement = this; },
+      append(el) { this.children.push(el); }, remove() {},
       querySelector: get, querySelectorAll: () => [], addEventListener(type, fn) { this.handlers[type] = fn; },
       closest() { return this; }, hasAttribute() { return false; }, scrollIntoView() {},
-      replaceChildren() { this.innerHTML = ""; }, showModal() { this.open = true; }, close() { this.open = false; },
+      replaceChildren() { this.children = []; this.innerHTML = ""; }, showModal() { this.open = true; }, close() { this.open = false; },
       classList: { add() {}, remove() {}, toggle() {} },
     });
     return elements.get(name);
   }
   const document = get("document");
   document.getElementById = get;
+  document.createElement = () => get(Symbol());
+  get("stageFilters").children = ["new", "order"].map(id => ({...get("button"), dataset: {stageFilter:id}}));
   const board = makeBoard();
   const calls = [];
   const timers = new Set();
   const context = vm.createContext({
-    window: {}, document, URLSearchParams, ResizeObserver: class { observe() {} },
-    getActiveView: () => "crm", accessRole: "sales", crmMobileThreadOpen: false,
+    window: { innerWidth: 1280 }, document, URLSearchParams, AbortController, ResizeObserver: class { observe() {} },
+    getActiveView: () => "crm", accessRole: "sales", crmMobileThreadOpen: false, crmContactInfoOpen: false,
+    renderConversationAvatar: () => "<crm-avatar></crm-avatar>", chatPreviewText: s => s, formatChatListTime: () => "12:00",
+    openInboxConversation: id => { context.opened = id; },
     getConversationDisplayName: row => row.name, getConversationAttribution: () => null, conversationTags: () => [],
     escapeHtml: s => String(s).replaceAll("<", "&lt;").replaceAll('"', "&quot;"),
     toast() {}, setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
@@ -42,13 +50,13 @@ function harness() {
     mergeRemoteState({ conversations }) { context.state.conversations.push(...conversations); },
     api: async (url, options) => {
       calls.push({ url, body: options?.body && JSON.parse(options.body) });
-      if (url.startsWith("/api/stages/chats?")) return { conversations: [{ id: "old", whatsappContactName: "Peña", channel: "whatsapp" }], hasMore: false };
+      if (url.startsWith("/api/stages/chats?")) return { conversations: [{ id: "old", whatsappContactName: "Peña", channel: "whatsapp", lastDirection: "out", lastMessage: "Tu pedido" }], hasMore: false, total:1 };
       return structuredClone(board);
     }
   });
   vm.runInContext(search + "\n" + source, context);
   const filter = id => get("stageBar").handlers.click({ target: { ...get("button"), dataset: {stageFilter: id} } });
-  const flush = async () => { for (const fn of timers) { timers.delete(fn); await fn(); } };
+  const flush = async () => { for (const fn of timers) { timers.delete(fn); await fn(); } await new Promise(resolve => setImmediate(resolve)); };
   return { board, calls, context, filter, flush, get, ui: context.window.crmStages };
 }
 
@@ -57,11 +65,12 @@ test("Counts cover the full inbox and the selected channel without downloading a
   await h.ui.refresh();
   await h.flush();
   assert.equal(h.calls.length, 1);
-  assert.match(h.get("stageFilters").innerHTML, /Todos<\/span><small>3/);
+  assert.match(h.get("stageFilters").innerHTML, /Nuevos<\/span><small>2/);
+  assert.doesNotMatch(h.get("stageFilters").innerHTML, /Todos|Sin asignar/);
+  assert.equal(h.context.getConversationRows().length, 2);
   h.get("crmChannelFilter").value = "whatsapp";
   h.ui.render();
-  assert.match(h.get("stageFilters").innerHTML, /Todos<\/span><small>2/);
-  assert.match(h.get("stageFilters").innerHTML, /Sin asignar<\/span><small>0/);
+  assert.match(h.get("stageFilters").innerHTML, /Nuevos<\/span><small>1/);
   h.ui.reset();
   await h.flush();
   assert.equal(h.calls.length, 1);
@@ -80,22 +89,22 @@ test("Filtering includes older chats and handles accents in WhatsApp contact nam
   assert.match(h.calls[1].url, /stageId=order&q=PENA/);
   assert.equal(h.context.getConversationRows()[0].id, "old");
   h.get("crmSearch").value = "";
-  h.filter("");
-  assert.equal(h.context.getConversationRows()[0].id, "legacy");
+  h.filter("new");
+  assert.equal(h.context.getConversationRows().length, 2);
 });
 
-test("A removed stage returns the filter to Todos, preserving all chats", async () => {
+test("Removing the default moves implicit chats to the new default without losing them", async () => {
   const h = harness();
   await h.ui.refresh();
   h.filter("new");
   h.board.stages.shift();
-  delete h.board.assignments.recent;
+  h.board.defaultStageId = "order";
   h.board.revision++;
-  h.board.counts = { order: 1, "": 2 };
+  h.board.counts = { order: 3 };
   await h.ui.refresh();
   assert.equal(h.ui.filtered, false);
   assert.equal(h.context.state.conversations.length, 2);
-  h.filter("");
+  assert.match(h.get("stageFilters").innerHTML, /data-stage-filter="order" aria-pressed="true"/);
   assert.equal(h.context.getConversationRows().length, 2);
 });
 
@@ -131,4 +140,40 @@ test("Stage and client names are escaped, invalid colors cannot inject styles", 
   const html = h.ui.button({ id: "recent", name: '"<img>' }, true) + h.get("stageFilters").innerHTML;
   assert.doesNotMatch(html, /<img|url\(unknown\)/);
   assert.match(html, /&lt;img/);
+});
+
+test("Hovering a stage lists its contacts across channels without changing the inbox or its recipient", async () => {
+  const h = harness();
+  await h.ui.refresh();
+  h.get("crmChannelFilter").value = "messenger";
+  const filters = h.get("stageFilters");
+  filters.handlers.pointerover({target: filters.children[1], pointerType:"mouse"});
+  await h.flush();
+  assert.equal(h.get("stagePreview").hidden, false);
+  assert.match(h.calls.at(-1).url, /stageId=order&channel=all/);
+  const html = h.get("stagePreviewPages").children[0].innerHTML;
+  assert.match(html, /Tú: <\/b>Tu pedido/);
+  assert.match(html, /crm-avatar/);
+  assert.equal(h.context.opened, undefined);
+  assert.equal(h.context.state.conversations.length, 2);
+  const target = { closest: () => ({ dataset: { previewIndex:"0" } }) };
+  h.get("stagePreview").handlers.click({target});
+  assert.equal(h.context.opened, "old");
+  assert.equal(h.get("stagePreview").hidden, true);
+  assert.equal(h.context.state.conversations.length, 3);
+  assert.equal(h.get("crmChannelFilter").value, "messenger");
+});
+
+test("Keyboard opens preview without changing chats and stale results cannot reopen it", async () => {
+  const h = harness();
+  await h.ui.refresh();
+  const filters = h.get("stageFilters");
+  filters.handlers.keydown({target: filters.children[1], key:"ArrowDown", preventDefault() {}});
+  assert.equal(h.context.document.activeElement, h.get("stagePreviewList"));
+  h.ui.closePreview(true);
+  await h.flush();
+  assert.equal(h.get("stagePreview").hidden, true);
+  assert.equal(h.get("stagePreviewPages").children.length, 0);
+  assert.equal(h.context.document.activeElement, filters.children[1]);
+  assert.equal(h.context.opened, undefined);
 });

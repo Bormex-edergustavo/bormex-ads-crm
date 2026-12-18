@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="bormex-api-base" content="https://tnajelbyzkrifukfgnxv.functions.supabase.co/bormex-crm" />
     <title>Bormex Ads CRM</title>
-    <link rel="stylesheet" href="styles.css?v=20261218-menu-2" />
-    <link rel="stylesheet" href="stages.css?v=20261218-1" />
+    <link rel="stylesheet" href="styles.css?v=20261218-prospectos-3" />
+    <link rel="stylesheet" href="thread-media.css?v=20261218-prospectos-3" />
+    <link rel="stylesheet" href="stages.css?v=20261218-prospectos-3" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -170,6 +171,21 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
           </div>
+          <section id="stagePreview" role="dialog" aria-labelledby="stagePreviewTitle" hidden>
+            <header>
+              <h3 id="stagePreviewTitle"></h3><span id="stagePreviewCount"></span>
+              <button class="chat-icon-button" data-preview-close type="button" aria-label="Cerrar vista previa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </header>
+            <label class="stage-preview-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+              <input id="stagePreviewSearch" type="search" aria-label="Buscar en este estatus" aria-controls="stagePreviewList" placeholder="Buscar en este estatus" autocomplete="off" />
+            </label>
+            <div id="stagePreviewList" tabindex="0" role="listbox" aria-label="Chats de este estatus">
+              <div id="stagePreviewPages" role="presentation"></div>
+            </div>
+            <p id="stagePreviewStatus" role="status"></p>
+            <button data-preview-retry type="button" hidden>Reintentar</button>
+          </section>
           <section class="crm-shell">
             <dialog id="stageDialog" aria-labelledby="stageTitle"></dialog>
             <div class="crm-list-panel">
@@ -639,12 +655,12 @@
       <button type="button" data-shift="1" aria-label="Siguiente"><i data-lucide="chevron-right"></i></button>
       <div role="status"></div>
     </dialog>
-    <script src="thread-media.js?v=20261218-1"></script>
-    <script src="composer.js?v=20261218-1"></script>
-    <script src="stages.js?v=20261218-1"></script>
+    <script src="thread-media.js?v=20261218-prospectos-3"></script>
+    <script src="composer.js?v=20261218-prospectos-3"></script>
+    <script src="stages.js?v=20261218-prospectos-3"></script>
     <script src="payment-reviews.js?v=20261208-eliminar-1"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
-    <script src="app.js?v=20261218-menu-2"></script>
+    <script src="app.js?v=20261218-prospectos-3"></script>
     <script>
       window.lucide?.createIcons();
     </script>

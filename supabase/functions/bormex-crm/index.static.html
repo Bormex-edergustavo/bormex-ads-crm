@@ -2581,10 +2581,101 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
   #crmView .reply-title small { font-size: 11px; }
 }
 
+/* Contact photos are separate from the chat and its shared files. */
+#crmView crm-avatar.conversation-avatar { font-size: 17px; font-weight: 600; letter-spacing: .01em; vertical-align: middle; flex-shrink: 0; }
+#crmView [data-open-avatar] { display: inline-flex; position: relative; flex: none; padding: 0; min-height: 0; border: 0; border-radius: 100%; background: transparent; box-shadow: none; }
+#crmView [data-open-avatar]:focus-visible { outline: 2px solid #008069; outline-offset: 2px; }
+#crmView [data-open-avatar] svg { position: absolute; bottom: -1px; right: -2px; width: 17px; height: 17px; padding: 3px; border-radius: 50%; fill: none; background: #008069; color: white; stroke: currentColor; stroke-width: 2.1; box-shadow: 0 0 0 1.5px #f0f2f5; }
+#crmView [data-open-avatar]:hover svg { background: #006452; }
+#crmView .thread-header [data-open-avatar] .conversation-avatar { width: 40px; height: 40px; font-size: 15px; }
+#crmView .contact-profile [data-open-avatar] .conversation-avatar { width: 94px; height: 94px; font-size: 31px; }
+#crmView .contact-profile [data-open-avatar] svg { width: 29px; height: 29px; padding: 6px; right: 1px; bottom: 1px; box-shadow: 0 0 0 2px #fff; }
+#stageDialog .stage-subtitle .conversation-avatar { width: 36px; height: 36px; font-size: 14px; margin-right: 10px; vertical-align: middle; }
+#contactPhotoDialog { position: fixed; inset: 0; width: min(378px, calc(100vw - 20px)); max-width: none; max-height: 94dvh; padding: 20px; border: 0; border-radius: 20px; background: white; color: #111b21; text-align: center; box-shadow: 0 10px 60px #0b141a33; overscroll-behavior: contain; overflow: auto; }
+#contactPhotoDialog::backdrop { background: #0b141a80; }
+#contactPhotoDialog header, #contactPhotoDialog footer, #contactPhotoDialog label { display: flex; align-items: center; gap: 8px; }
+#contactPhotoDialog header { justify-content: space-between; }
+#contactPhotoDialog h2 { margin: 0; font-weight: 600; font-size: 18px; letter-spacing: normal; }
+#contactPhotoDialog [data-photo-preview] { margin: 12px auto; }
+#contactPhotoDialog :is(canvas, crm-avatar.conversation-avatar) { width: min(60vw, 34dvh, 230px); height: min(60vw, 34dvh, 230px); font-size: min(21vw, 12dvh, 74px); border-radius: 50%; }
+#contactPhotoDialog canvas { margin-block: 12px; touch-action: none; cursor: grab; }
+#contactPhotoDialog canvas:active { cursor: grabbing; }
+#contactPhotoDialog [data-photo-crop] { font-size: 12px; margin-bottom: 12px; color: #54656f; }
+#contactPhotoDialog label { width: min(100%, 254px); margin: 0 auto; font-size: 13px; font-weight: 500; }
+#contactPhotoDialog input[type=range] { flex: 1; min-width: 0; padding: 0; min-height: 30px; border: none; box-shadow: none; accent-color: #008069; }
+#contactPhotoDialog strong { display: block; margin: 8px auto; font-weight: 600; font-size: 17px; overflow-wrap: anywhere; }
+#contactPhotoDialog p { margin: 6px auto; max-width: 292px; font-size: 13px; line-height: 1.45; color: #54656f; }
+#contactPhotoDialog p:empty { display: none; }
+#contactPhotoDialog [role=alert] { color: #a52232; }
+#contactPhotoDialog footer { justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+#contactPhotoDialog button { color: #006451; font-size: 14px; background: #e8f5f0; border: 0; border-radius: 30px; min-height: 40px; padding: 10px 16px; cursor: pointer; }
+#contactPhotoDialog button[data-close-photo] { display: grid; place-items: center; background: #f0f2f5; padding: 8px; color: #54656f; }
+#contactPhotoDialog button[data-save-photo], #contactPhotoDialog footer:has([data-save-photo][hidden]) [data-pick-photo] { color: #fff; background: #008069; }
+#contactPhotoDialog button[data-remove-photo] { color: #a52232; background: #fef1f2; }
+#contactPhotoDialog button:hover { filter: brightness(.95); }
+@media (max-width: 760px) {
+  #crmView .thread-header [data-open-avatar] { margin-right: 5px; }
+  #crmView .thread-header [data-open-avatar] .conversation-avatar { width: 34px; height: 34px; font-size: 13px; }
+  #crmView .thread-header [data-open-avatar] svg { width: 15px; height: 15px; padding: 2px; }
+}
+
+</style>
+    <style>
+/* One compact recovery control per failed attachment, independent of its caption. */
+#crmView .attachment-list .thread-media-recovery,
+#mediaGallery .thread-media-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: min(290px, 64vw);
+  max-width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  color: #374a51;
+  background: #0b141a09;
+}
+#mediaGallery .thread-media-recovery { margin: auto; background: #fff; }
+#crmView .attachment-list .thread-media-recovery p,
+#mediaGallery .thread-media-recovery p {
+  flex: 0 0 100%;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: inherit;
+  margin: 0;
+}
+#crmView .attachment-list .thread-media-recovery :is(button, a),
+#mediaGallery .thread-media-recovery :is(button, a) {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 18px;
+  color: #006b55;
+  background: transparent;
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+#crmView .attachment-list .thread-media-recovery button,
+#mediaGallery .thread-media-recovery button { background: #00755e; color: #fff; }
+#crmView .attachment-list .thread-media-recovery button:hover,
+#mediaGallery .thread-media-recovery button:hover { background: #00624e; }
+#crmView .attachment-list .thread-media-recovery a:hover,
+#mediaGallery .thread-media-recovery a:hover { text-decoration: underline; }
+@media (max-width: 370px) {
+  #crmView .attachment-list .thread-media-recovery { padding: 8px; gap: 4px; }
+  #crmView .attachment-list .thread-media-recovery :is(button, a) { padding-inline: 6px; }
+}
+
 </style>
     <style>
 /* Keep the composer anchored as the stage bar appears and on narrow screens. */
-#crmView.active { display: flex; flex-direction: column; gap: 0; }
+#crmView.active { position: relative; display: flex; flex-direction: column; gap: 0; }
 #crmView .crm-shell { flex: 1 1 0; min-width: 0; position: relative; }
 #stageBar {
   display: flex; align-items: center; gap: 6px; padding: 7px 12px; min-width: 0;
@@ -2627,7 +2718,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 #stageBar button[data-stage-scroll="1"] { right: 0; }
 #stageBar button[data-stage-edit] { flex: 0 0 auto; color: #007363; font-weight: 500; }
 #stageBar button[data-stage-retry] { color: #973024; }
-#stageBar.is-dragging [data-stage-filter]:not([data-stage-filter="*"]) { background: #edfaf5; }
+#stageBar.is-dragging [data-stage-filter] { background: #edfaf5; }
 #stageBar.is-dragging #stageFilters .is-over { outline: 2px dashed #008069; outline-offset: -2px; background: #d0f5dd; }
 #crmView .stage-dot {
   display: inline-block; flex: none; width: 9px; height: 9px;
@@ -2646,12 +2737,6 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 #crmView .stage-row [data-stage-move]:hover::before { box-shadow: 0 0 0 1px #008069; }
 #crmView .stage-row [data-stage-move] > * { position: relative; }
 #crmView .stage-row [data-stage-move] svg { width: 12px; height: 12px; stroke-width: 2.5; }
-#crmView .stage-label {
-  display: inline-flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%;
-  font-size: 11px; color: #54656f; line-height: 1.2; border-radius: 8px;
-}
-#crmView .stage-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#crmView .stage-label .stage-dot { width: 7px; height: 7px; }
 #crmView .stage-current:empty { display: none; }
 #crmView .stage-current [data-stage-move] { background: #fff; min-height: 33px; color: #36454d; }
 #crmView .stage-current [data-stage-move] span { max-width: min(14vw, 180px); }
@@ -2726,6 +2811,61 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   #stageBar button, #stageDialog button, #crmView [data-stage-move] { transition: none; }
+}
+
+/* The hover window is a sibling of the scrollable strip, so the list stays
+   usable above either pane and does not resize the open conversation. */
+#stageFilters button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #7fbeac; color: #006453; }
+#stagePreview {
+  position: absolute; z-index: 19; width: min(398px, calc(100% - 16px)); max-height: calc(100dvh - 58px);
+  border: 1px solid #e5ece9; border-radius: 16px; background: #fff; overflow: auto;
+  box-shadow: 0 6px 28px #0b252626, 0 2px 6px #0b141a0c; padding: 8px;
+  color: #111b21; overscroll-behavior: contain;
+}
+#stagePreview header { display: flex; gap: 9px; align-items: center; padding: 0 2px 6px 9px; }
+#stagePreview h3 {
+  display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 600; margin: 0;
+  letter-spacing: -.1px; color: #111b21; overflow-wrap: anywhere;
+}
+#stagePreviewCount { font-size: 13px; color: #54656f; }
+#stagePreview header button { margin-left: auto; width: 32px; height: 32px; }
+#stagePreview :is(header button, .stage-preview-search) svg {
+  width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round;
+}
+#stagePreview .stage-preview-search {
+  position: relative; display: block; margin: 0 5px 6px; color: #667781;
+}
+#stagePreview .stage-preview-search svg { position: absolute; top: 9px; left: 12px; pointer-events: none; }
+#stagePreviewSearch {
+  display: block; background: #f0f2f5; color: #111b21; border: none; border-radius: 22px; box-shadow: none;
+  min-height: 36px; width: 100%; padding: 7px 12px 7px 39px; font-size: 14px; font-weight: 400;
+}
+#stagePreviewList {
+  max-height: min(408px, max(68px, calc(100dvh - 202px))); min-height: 1px; overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c6cbcf transparent; outline: none;
+}
+#stagePreviewPages { position: relative; overflow: hidden; }
+#stagePreviewPages > div { position: absolute; inset-inline: 0; }
+#stagePreview [role="option"] {
+  display: grid; grid-template-columns: 42px minmax(0,1fr); align-items: center; column-gap: 11px;
+  cursor: pointer; padding: 0 10px; height: 68px; border-radius: 10px;
+}
+#stagePreview [role="option"]:hover { background: #f0f2f5; }
+#stagePreviewList:focus-visible [aria-selected="true"] { background: #e4f8ea; outline: 2px solid #008069; outline-offset: -2px; }
+#stagePreview .conversation-avatar { width: 42px; height: 42px; font-size: 16px; }
+#stagePreview .stage-preview-content { min-width: 0; }
+#stagePreview .stage-preview-content > span { display: flex; align-items: center; gap: 8px; }
+#stagePreview .stage-preview-content > span + span { margin-top: 4px; }
+#stagePreview :is(strong, small) { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#stagePreview strong { color: #111b21; font-size: 15px; line-height: 20px; font-weight: 500; }
+#stagePreview time { font-size: 11px; color: #667781; }
+#stagePreview small { font-size: 13px; line-height: 19px; color: #54656f; }
+#stagePreview small b { font-weight: 500; color: #007363; }
+#stagePreviewStatus { font-size: 13px; text-align: center; margin: 0; color: #54656f; }
+#stagePreviewStatus:not(:empty) { padding: 20px 8px; }
+#stagePreview [data-preview-retry] {
+  display: block; margin: 0 auto 10px; border: none; border-radius: 20px; background: #e4f8ea;
+  color: #006453; padding: 9px 14px; font-size: 14px;
 }
 
 </style>
@@ -2892,6 +3032,21 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m6 0h8M3 17h10m6 0h2"/><circle cx="10" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg><span>Editar</span>
             </button>
           </div>
+          <section id="stagePreview" role="dialog" aria-labelledby="stagePreviewTitle" hidden>
+            <header>
+              <h3 id="stagePreviewTitle"></h3><span id="stagePreviewCount"></span>
+              <button class="chat-icon-button" data-preview-close type="button" aria-label="Cerrar vista previa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </header>
+            <label class="stage-preview-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+              <input id="stagePreviewSearch" type="search" aria-label="Buscar en este estatus" aria-controls="stagePreviewList" placeholder="Buscar en este estatus" autocomplete="off" />
+            </label>
+            <div id="stagePreviewList" tabindex="0" role="listbox" aria-label="Chats de este estatus">
+              <div id="stagePreviewPages" role="presentation"></div>
+            </div>
+            <p id="stagePreviewStatus" role="status"></p>
+            <button data-preview-retry type="button" hidden>Reintentar</button>
+          </section>
           <section class="crm-shell">
             <dialog id="stageDialog" aria-labelledby="stageTitle"></dialog>
             <div class="crm-list-panel">
@@ -3385,11 +3540,11 @@ const threadMedia = (() => {
       <img class="message-media" src="${src}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
     </a>`;
     if (type === "video") return `<div class="message-video-card">
-      <video class="message-media" src="${src}" controls playsinline preload="metadata" aria-label="${name}" data-media-preview></video>
+      <video class="message-media" controls playsinline preload="none" src="${src}" aria-label="${name}" data-media-preview></video>
       <div class="video-actions"><button type="button" data-expand-video aria-label="Ampliar video" title="Ampliar video">${enlarge}</button>${save}</div>
     </div>`;
     if (type === "audio") return `<div class="message-audio-card">
-      <audio class="message-audio" src="${src}" preload="metadata" hidden data-media-preview></audio>
+      <audio class="message-audio" preload="none" src="${src}" hidden aria-label="${name}" data-media-preview></audio>
       <button type="button" data-play-audio aria-label="Reproducir audio">${play}</button>
       <div class="voice-details">
         <input type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Posición del audio" />
@@ -3405,6 +3560,90 @@ const threadMedia = (() => {
       <div>${name}${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</div>${saveIcon}
     </a>`;
   }
+
+  // Keep the original URL on native players so Safari can request byte ranges.
+  // Hidden <audio> elements have no layout box, so observe their visible cards.
+  const observer = typeof IntersectionObserver === "function" && new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !thread.contains(target)) continue;
+      observer.unobserve(target);
+      const player = target.querySelector("audio,video");
+      if (player?.preload === "none" && player.paused && !player.readyState && !player.error) {
+        player.preload = "metadata";
+      }
+    }
+  }, { root: thread, rootMargin: "100px 0px" });
+
+  function observe() {
+    if (!observer) return; // Without an observer, native controls still load on play.
+    observer.disconnect();
+    for (const player of thread.querySelectorAll('[data-media-preview][preload="none"]')) {
+      observer.observe(player.parentElement);
+    }
+  }
+
+  async function refreshUrl(src, retry = false) {
+    const url = new URL(src, document.baseURI);
+    const base = new URL(API_BASE || "/", document.baseURI);
+    const prefix = base.pathname.replace(/\/$/, "");
+    const path = url.pathname.slice(prefix.length);
+    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/api/media/")) {
+      const token = url.searchParams.get("ticket");
+      if (token && Number(token.split(".")[0]) <= Date.now()/1000 + 60) {
+        const fresh = await api(path + "?renew=1");
+        url.searchParams.set("ticket", fresh.ticket);
+      }
+      if (retry) url.searchParams.set("retry", String(Date.now()));
+    }
+    return url.href;
+  }
+
+  function failed(media, card) {
+    if (card.hidden || !card.isConnected) return;
+    const type = { IMG: "la foto", VIDEO: "el video", AUDIO: "el audio" }[media.tagName];
+    const fallback = document.createElement("div");
+    fallback.className = "thread-media-recovery";
+    fallback.innerHTML = `<p role="alert"></p>
+      <button type="button" data-retry-media>Reintentar</button>
+      <a data-save-file rel="noreferrer noopener">Descargar</a>`;
+    fallback.querySelector("p").textContent = media.error?.code === 3
+      ? "El navegador no pudo reproducir " + type + "."
+      : "No se pudo cargar " + type + ".";
+    const save = fallback.querySelector("a");
+    save.href = media.src;
+    save.download = media.alt || media.getAttribute("aria-label") || "archivo";
+    fallback.querySelector("button").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      let src;
+      try { src = await refreshUrl(media.src, true); }
+      catch { button.disabled = false; return; }
+      if (!card.isConnected) return;
+      fallback.remove();
+      card.hidden = false;
+      if (card === media) {
+        zoom.hidden = media.tagName === "VIDEO";
+        download.href = src;
+        gallery.querySelector("[role=status]").textContent = "";
+      } else {
+        const link = card.matches("a") ? card : card.querySelector("[data-save-file]");
+        if (link) link.href = src;
+      }
+      if (media.tagName === "IMG") media.loading = "eager";
+      else media.preload = "metadata";
+      media.src = src;
+    });
+    if (card === media) {
+      zoom.hidden = true;
+      viewport.classList.remove("zoomed");
+    }
+    card.hidden = true;
+    card.after(fallback);
+  }
+
+  thread.addEventListener("error", ({ target }) => {
+    if (target.matches?.("[data-media-preview]")) failed(target, target.parentElement);
+  }, true);
 
   function timeLabel(seconds) {
     const n = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
@@ -3444,18 +3683,24 @@ const threadMedia = (() => {
     anchor.setAttribute("aria-busy", "true");
     const url = anchor.href, filename = anchor.download;
     try {
-      const response = await fetch(url, { referrerPolicy: "no-referrer" });
-      if (!response.ok) throw Error();
+      const response = await fetch(await refreshUrl(url), { referrerPolicy: "no-referrer", cache: "no-store" });
+      if (!response.ok) throw Object.assign(new Error(), { status: response.status });
       const blob = await response.blob();
+      if (!blob.size) throw new Error();
       const extension = blob.type.split(";")[0].split("/")[1];
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "") ? filename : filename + "." + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    } catch {
-      if (gallery.open) gallery.querySelector("[role=status]").textContent = "No se pudo descargar este archivo.";
-      else toast("No se pudo descargar el archivo. Comprueba la conexión y el acceso.");
+    } catch (error) {
+      const message = error.status === 410 ? "El archivo ya no está disponible. Pide que lo reenvíen."
+        : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
+        : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
+      const note = anchor.closest(".thread-media-recovery")?.querySelector("p");
+      if (note) note.textContent = message;
+      else if (gallery.open) gallery.querySelector("[role=status]").textContent = message;
+      else toast(message);
     } finally { anchor.removeAttribute("aria-busy"); }
   }
 
@@ -3477,15 +3722,18 @@ const threadMedia = (() => {
     viewport.classList.remove("zoomed");
     viewport.querySelector("video")?.pause();
     const media = source.cloneNode(false);
+    media.hidden = false;
     media.removeAttribute("loading");
     media.removeAttribute("class");
     media.removeAttribute("data-media-preview");
     media.addEventListener("error", () => {
-      if (media.parentElement === viewport) gallery.querySelector("[role=status]").textContent = "No se pudo abrir el archivo.";
+      if (media.parentElement === viewport) failed(media, media);
     });
     if (isVideo) {
       source.pause();
-      media.currentTime = source.currentTime;
+      media.preload = "metadata";
+      const resumeAt = source.currentTime;
+      if (resumeAt) media.addEventListener("loadedmetadata", () => { media.currentTime = resumeAt; }, { once: true });
     }
     viewport.replaceChildren(media);
     viewport.scrollTo(0, 0);
@@ -3499,7 +3747,9 @@ const threadMedia = (() => {
       const audio = card.querySelector("audio");
       if (event.target.closest("[data-play-audio]")) {
         if (!audio.paused) audio.pause();
-        else audio.play().catch(() => toast("No se pudo reproducir el audio. Puedes intentar descargarlo."));
+        else audio.play().catch(error => {
+          if (error.name !== "AbortError" && !audio.error && card.isConnected) toast("No se pudo reproducir el audio. Puedes intentar descargarlo.");
+        });
       }
       const rate = event.target.closest("[data-rate]");
       if (rate) {
@@ -3518,7 +3768,8 @@ const threadMedia = (() => {
   });
   gallery.addEventListener("click", event => {
     if (event.target.closest("[data-close-gallery]") || event.target === viewport) return gallery.close();
-    if (event.target.closest("[data-save-file]")) { event.preventDefault(); saveFile(download); return; }
+    const save = event.target.closest("[data-save-file]");
+    if (save) { event.preventDefault(); saveFile(save); return; }
     const shift = event.target.closest("[data-shift]");
     if (shift) return display(selected + Number(shift.dataset.shift));
     if (event.target.closest("[data-zoom],.gallery-viewport img")) {
@@ -3543,7 +3794,7 @@ const threadMedia = (() => {
     if (gallery.open) gallery.close();
     for (const item of thread.querySelectorAll("audio,video")) if (!item.paused) item.pause();
   }
-  return { preview, leave };
+  return { preview, leave, observe };
 })();
 
 </script>
@@ -4241,14 +4492,21 @@ window.crmStages = (() => {
   const filters = document.getElementById("stageFilters");
   const list = document.getElementById("conversationList");
   const dialog = document.getElementById("stageDialog");
-  const none = { id: "", name: "Sin asignar", color: "#82919A" };
-  const all = { id: "*", name: "Todos" };
+  const preview = document.getElementById("stagePreview");
+  const previewSearch = document.getElementById("stagePreviewSearch");
+  const previewList = document.getElementById("stagePreviewList");
+  const previewPages = document.getElementById("stagePreviewPages");
+  const previewStatus = document.getElementById("stagePreviewStatus");
+  const previewCount = document.getElementById("stagePreviewCount");
+  const previewRetry = preview.querySelector("[data-preview-retry]");
+  let peek = null;
+  let hoverTimer, leaveTimer, searchTimer;
   const channel = () => document.getElementById("crmChannelFilter").value || "all";
   const query = () => document.getElementById("crmSearch").value.trim();
   const format = new Intl.NumberFormat("es-MX");
   const colors = ["#CE496E", "#925438", "#475569", "#A154AF", "#CF3C37", "#779322"];
   let data = null;
-  let selected = all.id;
+  let selected = "";
   let page = null;
   let version = 0;
   let saving = false;
@@ -4260,28 +4518,22 @@ window.crmStages = (() => {
   let lastFilters = "";
 
   function current(id) {
-    return data?.stages.find(s => s.id === data.assignments[id]) || none;
+    const stageId = data.assignments[id] || data.defaultStageId;
+    return data.stages.find(s => s.id === stageId) || data.stages[0];
   }
 
   function matches(chat) {
-    return selected === all.id || current(chat.id).id === selected;
+    return !data || current(chat.id).id === selected;
   }
 
   function count(id, scope = channel()) {
     const counts = scope === "all" ? data.counts : data.countsByChannel?.[scope];
-    if (id === all.id) return [...data.stages, none].reduce((n, stage) => n + Number(counts?.[stage.id] || 0), 0);
     return Number(counts?.[id] || 0);
   }
 
   function dot(stage) {
-    const color = /^#[0-9a-f]{6}$/i.test(stage.color) ? stage.color : none.color;
+    const color = /^#[0-9a-f]{6}$/i.test(stage.color) ? stage.color : "#82919a";
     return `<i class="stage-dot" style="--stage-color:${color}" aria-hidden="true"></i>`;
-  }
-
-  function label(chat) {
-    const stage = current(chat.id);
-    if (!stage.id || selected === stage.id) return "";
-    return `<span class="stage-label">${dot(stage)}<span>${escapeHtml(stage.name)}</span></span>`;
   }
 
   function button(chat, header = false) {
@@ -4304,12 +4556,13 @@ window.crmStages = (() => {
     bar.hidden = !data && !unavailable;
     bar.querySelector("[data-stage-edit]").hidden = !data;
     const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
-    const html = retry + (data ? [all, ...data.stages, none].map(stage => {
+    const html = retry + (data ? data.stages.map(stage => {
       const total = format.format(count(stage.id));
       const label = escapeHtml(stage.name);
-      const title = stage.id === all.id ? "Todos los chats" : `Filtrar por ${label} o arrastrar un chat aquí`;
-      return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}" title="${title}">
-        ${stage.id === all.id ? "" : dot(stage)}<span>${label}</span><small>${total}</small>
+      return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
+          aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
+        ${dot(stage)}<span>${label}</span><small>${total}</small>
       </button>`;
     }).join("") : "");
     if (html === lastFilters) return;
@@ -4333,7 +4586,7 @@ window.crmStages = (() => {
     if (page?.key !== key) {
       clearTimeout(page?.timer);
       page = { key, offset: 0, hasMore: !complete, loading: false };
-      if (!complete && (q.length >= 2 || (!q && (selected !== all.id || scope !== "all")))) {
+      if (!complete && (q.length >= 2 || (!q && (selected !== data.defaultStageId || scope !== "all" || loaded < 100)))) {
         page.loading = true;
         const target = page;
         page.timer = setTimeout(() => loadPage(target), q ? 300 : 0);
@@ -4349,7 +4602,7 @@ window.crmStages = (() => {
     target.loading = true;
     target.error = false;
     const params = new URLSearchParams({ channel: channel(), limit: "200" });
-    if (selected !== all.id) params.set("stageId", selected);
+    params.set("stageId", selected);
     if (query().length >= 2) params.set("q", query());
     const before = state.conversations.length;
     try {
@@ -4375,10 +4628,12 @@ window.crmStages = (() => {
   }
 
   function apply(next) {
-    if (!Array.isArray(next?.stages) || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
-    if (selected !== all.id && selected && !next.stages.some(s => s.id === selected)) selected = all.id;
+    if (!Array.isArray(next?.stages) || !next.stages.length || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
+    if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
+    if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
     const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
-    if (changed || (selected !== all.id && JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments))) clearPage();
+    if (changed || JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments)) clearPage();
+    if (peek && data?.revision !== next.revision) closePreview();
     data = next;
     unavailable = false;
   }
@@ -4407,7 +4662,8 @@ window.crmStages = (() => {
     version++;
     data = editing = moving = dragging = null;
     reading = saving = unavailable = false;
-    selected = all.id;
+    selected = "";
+    closePreview();
     clearPage();
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
@@ -4450,7 +4706,7 @@ window.crmStages = (() => {
   }
 
   function move(change, stageId) {
-    const stage = stageId ? data.stages.find(s => s.id === stageId) : none;
+    const stage = data.stages.find(s => s.id === stageId);
     if (!stage || change.previousStageId === stageId) return;
     return save({ ...change, stageId }, `Chat en «${stage.name}»`);
   }
@@ -4472,13 +4728,14 @@ window.crmStages = (() => {
     moving = changeFor(id);
     const label = [getConversationDisplayName(chat), getChannelLabel(chat.channel)].join(" · ");
     openDialog("Mover a estatus", label, `<div class="stage-choices">
-      ${[...data.stages, none].map(stage => {
+      ${data.stages.map(stage => {
         const active = moving.previousStageId === stage.id;
         return `<button type="button" data-stage-target="${escapeHtml(stage.id)}" aria-pressed="${active}" ${active ? "disabled" : ""}>
           ${dot(stage)}<span>${escapeHtml(stage.name)}</span>${active ? crmIcon("check") : ""}
         </button>`;
       }).join("")}
       </div><footer><button type="button" data-stage-edit>Editar estatus</button></footer>`);
+    dialog.querySelector(".stage-subtitle").insertAdjacentHTML("afterbegin", renderConversationAvatar(chat));
   }
 
   function openEditor() {
@@ -4507,7 +4764,7 @@ window.crmStages = (() => {
       <input type="text" value="${escapeHtml(stage.name)}" required maxlength="40" aria-label="Nombre del estatus ${i+1}" placeholder="Nuevo estatus" />
       <button type="button" data-stage-action="up" aria-label="Subir estatus ${i+1}" title="Subir" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       <button type="button" data-stage-action="down" aria-label="Bajar estatus ${i+1}" title="Bajar" ${i === stages.length-1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <button type="button" data-stage-action="remove" aria-label="Quitar estatus ${i+1}" title="Quitar estatus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+      <button type="button" data-stage-action="remove" aria-label="Quitar estatus ${i+1}" title="Quitar estatus" ${stages.length === 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
     </div>`).join("");
     dialog.querySelector("[data-stage-add]").disabled = stages.length >= 30;
     dialog.querySelector("[data-stage-undo]").hidden = !removed.length;
@@ -4519,13 +4776,14 @@ window.crmStages = (() => {
 
   function updateNote() {
     const { stages, removed } = editing;
-    const first = stages.find(s => s.id === "new");
+    const first = stages.find(s => s.id === data.defaultStageId) || stages[0];
+    const name = first.name.trim() || "…";
     const note = dialog.querySelector(".stage-note");
     const hasRemoved = removed.some(({ stage }) => data.stages.some(s => s.id === stage.id));
     const affected = removed.reduce((n, { stage }) => n + count(stage.id, "all"), 0);
-    const message = hasRemoved ? `Al guardar, los chats de los estatus eliminados (${format.format(affected)}) pasarán a «Sin asignar». Se conserva todo su historial. ` : "";
+    const message = hasRemoved ? `Al guardar, los chats de los estatus eliminados (${format.format(affected)}) pasarán a «${name}» con su historial. ` : "";
     note.classList.toggle("is-warning", hasRemoved);
-    note.textContent = message + (first ? `Los chats nuevos entran en «${first.name.trim() || "…"}».` : "Los chats nuevos quedan sin asignar.");
+    note.textContent = message + `Los chats nuevos entran en «${name}» hasta que los muevas.`;
   }
 
   function editStages(event) {
@@ -4542,6 +4800,7 @@ window.crmStages = (() => {
     } else if (button.dataset.stageAction) {
       const i = Number(button.closest("[data-stage-index]").dataset.stageIndex);
       if (button.dataset.stageAction === "remove") {
+        if (stages.length === 1) return;
         removed.push({ i, stage: stages.splice(i, 1)[0] });
         renderEditor();
       } else {
@@ -4595,11 +4854,243 @@ window.crmStages = (() => {
     else if (editing) editStages(event);
   });
 
-  filters.addEventListener("scroll", updateArrows, { passive: true });
-  new ResizeObserver(updateArrows).observe(filters);
+  // The preview has its own search and paging. Moving the pointer must never
+  // mutate the conversation cache, change the recipient or move keyboard focus.
+  const pageSize = 40;
+  const rowHeight = 68;
+  const pageStart = index => Math.floor(index / pageSize) * pageSize;
+  const triggerFor = id => [...filters.children].find(b => b.dataset.stageFilter === id);
+
+  function stopPreviewRequests() {
+    clearTimeout(searchTimer);
+    peek?.pages.forEach(part => part.controller.abort());
+    peek?.pages.clear();
+    previewPages.replaceChildren();
+    previewPages.style.height = "0";
+    previewList.removeAttribute("aria-activedescendant");
+  }
+
+  function closePreview(returnFocus = false) {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    if (!peek) return;
+    const trigger = triggerFor(peek.id);
+    stopPreviewRequests();
+    peek = null;
+    preview.hidden = true;
+    previewSearch.value = "";
+    trigger?.setAttribute("aria-expanded", "false");
+    if (returnFocus) trigger?.focus({ preventScroll: true });
+  }
+
+  function previewRow(chat, index) {
+    const sent = ["out", "outbound"].includes(chat.lastDirection);
+    const text = chatPreviewText(chat.lastMessage) || "Sin mensajes";
+    const label = getConversationDisplayName(chat) || "Contacto";
+    const unread = Math.max(0, Number(chat.unread) || 0);
+    return `<div role="option" id="stageChat${index}" data-preview-index="${index}"
+        aria-posinset="${index + 1}" aria-setsize="${peek.total}" aria-selected="false">
+      ${renderConversationAvatar(chat)}
+      <span class="stage-preview-content">
+        <span><strong>${escapeHtml(label)}</strong><time>${escapeHtml(formatChatListTime(chat.lastAt))}</time></span>
+        <span>
+          <small title="${escapeHtml(text)}">${sent ? "<b>Tú: </b>" : ""}${escapeHtml(text)}</small>
+          ${unread ? `<span class="unread-badge">${unread > 99 ? "99+" : unread}</span>` : ""}
+        </span>
+      </span>
+    </div>`;
+  }
+
+  function markPreviewRow() {
+    const prior = previewPages.querySelector('[aria-selected="true"]');
+    prior?.setAttribute("aria-selected", "false");
+    const row = document.getElementById(`stageChat${peek.index}`);
+    if (row) {
+      row.setAttribute("aria-selected", "true");
+      previewList.setAttribute("aria-activedescendant", row.id);
+    } else previewList.removeAttribute("aria-activedescendant");
+  }
+
+  async function fetchPreviewPage(offset) {
+    const currentPeek = peek;
+    const part = { controller: new AbortController() };
+    peek.pages.set(offset, part);
+    const params = new URLSearchParams({ stageId: peek.id, channel: "all", offset, limit: pageSize });
+    if (previewSearch.value.trim()) params.set("q", previewSearch.value.trim());
+    try {
+      const result = await api(`/api/stages/chats?${params}`, { signal: part.controller.signal });
+      if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
+      peek.total = Number(result.total);
+      part.rows = result.conversations;
+      previewCount.textContent = format.format(peek.total);
+      previewPages.style.height = `${peek.total * rowHeight}px`;
+      part.element = document.createElement("div");
+      part.element.style.top = `${offset * rowHeight}px`;
+      part.element.setAttribute("role", "presentation");
+      part.element.innerHTML = part.rows.map((chat, i) => previewRow(chat, offset + i)).join("");
+      previewPages.append(part.element);
+    } catch {
+      if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
+      part.failed = true;
+    }
+    renderPreviewWindow();
+  }
+
+  function renderPreviewWindow() {
+    if (!peek || peek.waiting) return;
+    const first = pageStart(Math.max(0, Math.floor(previewList.scrollTop / rowHeight) - 4));
+    const bottom = Math.ceil((previewList.scrollTop + previewList.clientHeight) / rowHeight) + 4;
+    const last = pageStart(Math.min(bottom, Math.max(0, peek.total - 1)));
+    // Keep just the visible pages, even for a stage containing thousands of chats.
+    for (const [offset, part] of peek.pages) {
+      if (offset < first || offset > last) {
+        part.controller.abort();
+        part.element?.remove();
+        peek.pages.delete(offset);
+      }
+    }
+    for (let offset = first; offset <= last; offset += pageSize) {
+      if (!peek.pages.has(offset)) fetchPreviewPage(offset);
+    }
+    const failed = [...peek.pages.values()].some(part => part.failed);
+    const loading = [...peek.pages.values()].some(part => !part.rows && !part.failed);
+    previewRetry.hidden = !failed;
+    previewList.setAttribute("aria-busy", String(loading));
+    previewStatus.textContent = failed ? "No se pudieron cargar los chats." : loading ? "Buscando chats…"
+      : peek.total ? "" : previewSearch.value.trim() ? "Sin coincidencias." : "Todavía no hay chats en este estatus.";
+    markPreviewRow();
+  }
+
+  function restartPreview(delay = 0) {
+    stopPreviewRequests();
+    peek.index = 0;
+    previewList.scrollTop = 0;
+    peek.total = count(peek.id, "all");
+    previewStatus.textContent = "Buscando chats…";
+    previewCount.textContent = previewSearch.value.trim() ? "" : format.format(peek.total);
+    previewRetry.hidden = true;
+    peek.waiting = Boolean(delay);
+    if (!delay) return renderPreviewWindow();
+    searchTimer = setTimeout(() => {
+      peek.waiting = false;
+      renderPreviewWindow();
+    }, delay);
+  }
+
+  function openPreview(id, keyboard = false) {
+    const stage = data?.stages.find(s => s.id === id);
+    const button = triggerFor(id);
+    if (!stage || !button || dragging || dialog.open || getActiveView() !== "crm") return;
+    clearTimeout(leaveTimer);
+    if (peek?.id !== id) {
+      closePreview();
+      peek = { id, pages: new Map() };
+      document.getElementById("stagePreviewTitle").innerHTML = dot(stage) + escapeHtml(stage.name);
+      button.setAttribute("aria-expanded", "true");
+      preview.hidden = false;
+      const rect = button.getBoundingClientRect();
+      const bounds = document.getElementById("crmView").getBoundingClientRect();
+      preview.style.left = `${Math.max(8, Math.min(rect.left - bounds.left, bounds.width - preview.offsetWidth - 8))}px`;
+      preview.style.top = `${rect.bottom - bounds.top + 4}px`;
+      restartPreview();
+    }
+    if (keyboard) previewList.focus({ preventScroll: true });
+  }
+
+  function openPreviewChat(index) {
+    const chat = peek?.pages.get(pageStart(index))?.rows?.[index % pageSize];
+    if (!chat?.id) return;
+    selected = peek.id;
+    closePreview();
+    mergeRemoteState({ partial: true, conversations: [chat] });
+    crmContactInfoOpen = false;
+    list.scrollTop = 0;
+    openInboxConversation(chat.id);
+  }
+
+  function schedulePreviewClose() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      if (!preview.contains(document.activeElement)) closePreview();
+    }, 220);
+  }
+
+  filters.addEventListener("pointerover", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (!tab || tab.contains(event.relatedTarget) || event.pointerType === "touch" || dragging) return;
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    hoverTimer = setTimeout(() => openPreview(tab.dataset.stageFilter), 160);
+  });
+  filters.addEventListener("pointerout", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (tab && !tab.contains(event.relatedTarget)) schedulePreviewClose();
+  });
+  filters.addEventListener("keydown", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (!tab || event.key !== "ArrowDown") return;
+    event.preventDefault();
+    openPreview(tab.dataset.stageFilter, true);
+  });
+  preview.addEventListener("pointerenter", () => clearTimeout(leaveTimer));
+  preview.addEventListener("pointerleave", schedulePreviewClose);
+  document.addEventListener("pointerdown", event => {
+    if (!preview.contains(event.target)) closePreview();
+  }, true);
+  document.addEventListener("focusin", event => {
+    if (peek && !preview.contains(event.target) && event.target !== triggerFor(peek.id)) closePreview();
+  });
+  document.addEventListener("keydown", event => {
+    if (peek && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePreview(preview.contains(document.activeElement));
+    }
+  }, true);
+  preview.addEventListener("click", event => {
+    if (!peek) return;
+    const row = event.target.closest("[data-preview-index]");
+    if (row) openPreviewChat(Number(row.dataset.previewIndex));
+    else if (event.target.closest("[data-preview-close]")) closePreview(true);
+    else if (event.target.closest("[data-preview-retry]")) restartPreview();
+  });
+  previewSearch.addEventListener("input", () => restartPreview(250));
+  previewList.addEventListener("scroll", () => {
+    if (!peek) return;
+    const first = Math.floor(previewList.scrollTop / rowHeight);
+    const last = Math.ceil((previewList.scrollTop + previewList.clientHeight) / rowHeight);
+    if (peek.index < first || peek.index >= last) peek.index = Math.min(first, Math.max(0, peek.total - 1));
+    renderPreviewWindow();
+  }, { passive: true });
+  preview.addEventListener("keydown", event => {
+    if (!peek || ![previewList, previewSearch].includes(event.target)) return;
+    const search = event.target === previewSearch;
+    if (event.key === "Enter" || (!search && event.key === " ")) {
+      event.preventDefault();
+      return openPreviewChat(peek.index);
+    }
+    if (search && event.key !== "ArrowDown") return;
+    const step = Math.max(1, Math.floor(previewList.clientHeight / rowHeight));
+    const next = { ArrowDown: search ? 0 : peek.index + 1, ArrowUp: peek.index - 1,
+      PageDown: peek.index + step, PageUp: peek.index - step, Home: 0, End: peek.total - 1 }[event.key];
+    if (!Number.isFinite(next)) return;
+    event.preventDefault();
+    if (next < 0) return previewSearch.focus();
+    peek.index = Math.max(0, Math.min(next, peek.total - 1));
+    previewList.focus({ preventScroll: true });
+    const top = peek.index * rowHeight;
+    if (top < previewList.scrollTop) previewList.scrollTop = top;
+    if (top + rowHeight > previewList.scrollTop + previewList.clientHeight) previewList.scrollTop = top + rowHeight - previewList.clientHeight;
+    renderPreviewWindow();
+  });
+
+  filters.addEventListener("scroll", () => { updateArrows(); closePreview(); }, { passive: true });
+  new ResizeObserver(() => { updateArrows(); closePreview(); }).observe(filters);
   bar.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button) return;
+    closePreview();
     if (button.hasAttribute("data-stage-edit")) return openEditor();
     if (button.hasAttribute("data-stage-retry")) return refresh();
     if (button.dataset.stageScroll) {
@@ -4630,6 +5121,7 @@ window.crmStages = (() => {
   list.addEventListener("dragstart", event => {
     const item = event.target.closest(".conversation-item");
     if (!item || !data || saving) return;
+    closePreview();
     dragging = changeFor(item.dataset.conversationId);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-bormex-chat", "move");
@@ -4647,7 +5139,7 @@ window.crmStages = (() => {
     if (!dragging) return;
     event.preventDefault();
     const button = event.target.closest("[data-stage-filter]");
-    const target = button && button.dataset.stageFilter !== all.id && dragging.previousStageId !== button.dataset.stageFilter;
+    const target = button && dragging.previousStageId !== button.dataset.stageFilter;
     event.dataTransfer.dropEffect = target ? "move" : "none";
     bar.querySelector(".is-over")?.classList.remove("is-over");
     if (target) button.classList.add("is-over");
@@ -4667,9 +5159,10 @@ window.crmStages = (() => {
   });
 
   return {
-    matches, button, label, render, refresh, reset,
+    matches, button, render, refresh, reset, closePreview,
     get ready() { return Boolean(data); },
-    get filtered() { return selected !== all.id; },
+    get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
+    get filtered() { return Boolean(data && selected !== data.defaultStageId); },
   };
 })();
 
@@ -5434,7 +5927,6 @@ let crmContactInfoOpen = false;
 let crmMobileThreadOpen = false;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
-const mediaObjectUrlCache = new Map();
 const socialInboxCursors = new Map();
 let socialInboxSyncing = false;
 
@@ -5531,6 +6023,7 @@ function wait(ms) {
 function resetRemoteSessionState({ clearData = false } = {}) {
   paymentReviews.lock();
   window.crmStages?.reset();
+  resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
   saleAttributionVersion++; saleAttributionContext = null; saleAttributionPromise = null;
@@ -7287,7 +7780,7 @@ function fillRules() {
 function setView(view) {
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -7391,36 +7884,328 @@ function getConversationDisplayName(conversation) {
   return conversation?.customName || conversation?.whatsappContactName || conversation?.name || conversation?.phone || conversation?.contactId || "";
 }
 
-function getConversationAvatarUrl(conversation) {
-  return [
-    conversation?.avatarUrl,
-    conversation?.avatar_url,
-    conversation?.profilePic,
-    conversation?.profile_pic,
-    conversation?.picture,
-  ]
-    .map((value) => String(value || "").trim())
-    .find((value) => /^https?:\/\//i.test(value)) || "";
-}
+const avatarPath = /^\/api\/media\/avatar\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const profilePath = /^\/api\/media\/profile\/[^/]+$/;
+const avatarColors = [
+  ["#cdeee5", "#016452"], ["#d9e9ff", "#27579c"], ["#f9e2cd", "#924816"],
+  ["#e9dffc", "#694198"], ["#f8dfe8", "#9c395b"], ["#dfeac9", "#4c641c"],
+];
 
-function getConversationInitial(conversation) {
-  const label = getConversationDisplayName(conversation).replace(/^\+?52/, "").trim();
-  const namedInitial = label.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/)?.[0];
-  if (namedInitial) return namedInitial.toUpperCase();
-  return { whatsapp: "WA", messenger: "M", instagram: "IG" }[conversation?.channel] || "?";
-}
-
-function renderConversationAvatar(conversation) {
-  const avatarUrl = getConversationAvatarUrl(conversation);
-  const channel = escapeHtml(conversation?.channel || "");
-  if (avatarUrl) {
-    return `
-      <span class="conversation-avatar ${channel}">
-        <img src="${escapeHtml(avatarUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
-      </span>
-    `;
+// Use only this contact's profile. Never infer a portrait from messages or ads.
+function conversationAvatarSources(chat) {
+  if (avatarPath.test(chat.crmAvatarUrl)) return [chat.crmAvatarUrl];
+  const sources = new Set();
+  const profiles = [chat, chat.profile];
+  for (const contact of [chat.contact, chat.whatsappContact]) {
+    if (!contact) continue;
+    const id = contact.wa_id || contact.id || contact.phone;
+    if (id) {
+      const phone = chat.channel === "whatsapp" ? normalizePhone(id) : "";
+      const belongs = [chat.contactId, chat.phone].some(value =>
+        value && (String(value) === String(id) || (phone && normalizePhone(value) === phone)));
+      if (!belongs) continue;
+    }
+    profiles.push(contact, contact.profile);
   }
-  return `<span class="conversation-avatar ${channel}" aria-hidden="true">${crmIcon("user")}</span>`;
+  for (const profile of profiles) {
+    if (!profile || typeof profile !== "object") continue;
+    const fields = [
+      profile.avatarUrl, profile.avatar_url, profile.avatar, profile.profilePic, profile.profile_pic,
+      profile.profilePicUrl, profile.profile_pic_url, profile.profilePictureUrl, profile.profile_picture_url,
+      profile.profilePicture, profile.profile_picture, profile.picture,
+    ];
+    if (profile !== chat) fields.push(profile.photo, profile.image);
+    for (const entry of fields) {
+      if (entry?.data?.is_silhouette || entry?.is_silhouette) continue;
+      const raw = entry?.data?.url || entry?.url || entry;
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      if (avatarPath.test(raw)) { sources.add(raw); continue; }
+      try {
+        const url = new URL(raw);
+        if (url.protocol !== "https:" || url.username || url.password ||
+            url.searchParams.has("access_token") || url.searchParams.has("media_token")) continue;
+        sources.add(url.href);
+      } catch { /* Missing or malformed profile field. */ }
+    }
+  }
+  if (chat.id && ["instagram", "messenger"].includes(chat.channel)) {
+    sources.add(`/api/media/profile/${encodeURIComponent(chat.id)}`);
+  }
+  return [...sources];
+}
+
+function getConversationInitial(chat) {
+  const name = String(getConversationDisplayName(chat));
+  const words = name.match(/\p{L}[\p{L}\p{M}]*/gu) || [];
+  if (words.length) {
+    const first = Array.from(words[0])[0];
+    const last = words.length > 1 ? Array.from(words.at(-1))[0] : "";
+    return (first + last).toLocaleUpperCase("es-MX");
+  }
+  return name.replace(/\D/g, "").slice(-2) || ({ whatsapp: "WA", messenger: "M", instagram: "IG" }[chat.channel] || "?");
+}
+
+function renderConversationAvatar(chat) {
+  let seed = 0;
+  for (const char of String(chat.id || chat.contactId || chat.phone || "")) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  const [bg, fg] = avatarColors[seed % avatarColors.length];
+  const sources = conversationAvatarSources(chat);
+  return `<crm-avatar class="conversation-avatar ${escapeHtml(chat.channel)}" aria-hidden="true"
+    style="background:${bg};color:${fg}"${sources.length ? ` data-photos="${escapeHtml(JSON.stringify(sources))}"` : ""}>${escapeHtml(getConversationInitial(chat))}</crm-avatar>`;
+}
+
+function avatarAction(chat) {
+  const label = conversationAvatarSources(chat).some(path => !(failedAvatars.get(path) > Date.now()))
+    ? "Ver o cambiar foto del contacto" : "Agregar foto del contacto";
+  return `<button type="button" data-open-avatar aria-label="${label}" title="${label}" aria-haspopup="dialog">
+    ${renderConversationAvatar(chat)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+  </button>`;
+}
+
+// A list row, header, profile and stage dialog share one authenticated fetch.
+// Neither the authorization header nor a public storage URL goes into the DOM.
+const privateAvatars = new Map();
+const failedAvatars = new Map();
+
+function releaseAvatar(path) {
+  const entry = privateAvatars.get(path);
+  if (!entry) return;
+  privateAvatars.delete(path);
+  entry.controller.abort();
+  if (entry.url) URL.revokeObjectURL(entry.url);
+}
+
+function resetConversationAvatars() {
+  document.getElementById("contactPhotoDialog")?.close();
+  for (const path of privateAvatars.keys()) releaseAvatar(path);
+  failedAvatars.clear();
+}
+
+function privateAvatarUrl(path) {
+  const cached = privateAvatars.get(path);
+  if (cached) {
+    privateAvatars.delete(path);
+    privateAvatars.set(path, cached);
+    return cached.request;
+  }
+  const entry = { controller: new AbortController() };
+  const headers = panelCode ? { Authorization: `Basic ${btoa(`panel:${panelCode}`)}` } : {};
+  entry.request = fetch(API_BASE + path, {
+    headers, cache: "no-store", redirect: "error", signal: entry.controller.signal,
+  }).then(async response => {
+    if (response.status === 204 && !entry.controller.signal.aborted) {
+      // Don't ask the provider again on every inbox refresh when no photo is available.
+      failedAvatars.set(path, Date.now() + 60 * 60 * 1000);
+    }
+    if (!response.ok || response.status === 204) throw new Error("No se pudo cargar la foto.");
+    const blob = await response.blob();
+    const social = profilePath.test(path);
+    const types = social ? ["image/jpeg", "image/png", "image/webp"] : ["image/jpeg"];
+    if (entry.controller.signal.aborted || !types.includes(blob.type.split(";")[0]) || blob.size > (social ? 5 * 1024 * 1024 : 65536)) throw new Error("Foto no disponible.");
+    entry.url = URL.createObjectURL(blob);
+    return entry.url;
+  }).catch(error => {
+    if (privateAvatars.get(path) === entry) privateAvatars.delete(path);
+    throw error;
+  });
+  privateAvatars.set(path, entry);
+  if (privateAvatars.size > 200) releaseAvatar(privateAvatars.keys().next().value);
+  return entry.request;
+}
+
+const visibleAvatars = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    visibleAvatars.unobserve(target);
+    if (target.isConnected) target.loadPhoto();
+  }
+}, { rootMargin: "100px" });
+
+customElements.define("crm-avatar", class extends HTMLElement {
+  connectedCallback() {
+    if (this.dataset.photos && !this.querySelector("img")) visibleAvatars.observe(this);
+  }
+  disconnectedCallback() { visibleAvatars.unobserve(this); }
+
+  async loadPhoto() {
+    for (const path of JSON.parse(this.dataset.photos)) {
+      if (!this.isConnected) return;
+      if (failedAvatars.get(path) > Date.now()) continue;
+      try {
+        const image = new Image();
+        image.alt = "";
+        image.referrerPolicy = "no-referrer";
+        image.draggable = false;
+        image.src = avatarPath.test(path) || profilePath.test(path) ? await privateAvatarUrl(path) : path;
+        await image.decode();
+        if (this.isConnected) this.replaceChildren(image);
+        return;
+      } catch {
+        if (this.isConnected && !(failedAvatars.get(path) > Date.now())) failedAvatars.set(path, Date.now() + 60000);
+      }
+    }
+    const editor = this.closest("#contactPhotoDialog");
+    if (editor && !editor.querySelector("[data-photo-preview]").hidden && editor.querySelector("[data-save-photo]").hidden) {
+      editor.querySelector("[data-photo-note]").textContent = "No hay una foto disponible para este contacto.";
+      editor.querySelector("[data-pick-photo]").textContent = "Agregar foto";
+    }
+  }
+});
+
+async function readContactPhoto(file) {
+  if (!file.size || !/^(image\/(jpeg|png|webp|gif|heic|heif|avif)|application\/octet-stream|)$/i.test(file.type)) {
+    throw new Error("Selecciona una foto en JPG, PNG, WebP o HEIC.");
+  }
+  try {
+    return await createImageBitmap(file);
+  } catch {
+    if (/\.hei[cf]$/i.test(file.name) || /^image\/hei[cf]/i.test(file.type)) {
+      const { heicTo } = await import("./vendor/heic-to/heic-to.min.js");
+      return heicTo({ blob: file, type: "bitmap" });
+    }
+    throw new Error("No se pudo abrir la foto. Prueba otro archivo.");
+  }
+}
+
+function openContactPhoto(chat) {
+  if (!chat || document.getElementById("contactPhotoDialog")) return;
+  const previous = chat.crmAvatarUrl || "";
+  const hasPhoto = conversationAvatarSources(chat).length > 0;
+  const dialog = document.createElement("dialog");
+  dialog.id = "contactPhotoDialog";
+  dialog.setAttribute("aria-labelledby", "contactPhotoTitle");
+  dialog.innerHTML = `<header><h2 id="contactPhotoTitle">Foto del contacto</h2>
+    <button type="button" data-close-photo aria-label="Cerrar">${crmIcon("close")}</button></header>
+    <div data-photo-preview>${renderConversationAvatar(chat)}</div>
+    <canvas width="256" height="256" tabindex="0" aria-label="Mueve la foto arrastrando o con las flechas" hidden></canvas>
+    <div data-photo-crop hidden><label>Zoom <input type="range" min="1" max="4" value="1" step="0.05"></label>Arrastra la foto para encuadrarla.</div>
+    <strong>${escapeHtml(getConversationDisplayName(chat))}</strong>
+    <p data-photo-note>${hasPhoto ? "" : escapeHtml(getChannelLabel(chat.channel)) + " no proporcionó una foto."}</p>
+    <p>Los cambios solo se verán en el CRM del equipo. El contacto no recibirá ningún mensaje.</p>
+    <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/avif,.heic,.heif" hidden>
+    <p role="alert"></p>
+    <footer><button type="button" data-pick-photo>${hasPhoto ? "Cambiar foto" : "Agregar foto"}</button>
+      <button type="button" data-remove-photo ${previous ? "" : "hidden"}>Quitar foto</button>
+      <button type="button" data-save-photo hidden>Guardar foto</button>
+    </footer>`;
+  document.getElementById("crmView").append(dialog);
+  const find = selector => dialog.querySelector(selector);
+  const picker = find("input[type=file]"), canvas = find("canvas"), zoom = find("input[type=range]");
+  const preview = find("[data-photo-preview]"), note = find("[data-photo-note]"), error = find("[role=alert]");
+  const save = find("[data-save-photo]"), choose = find("[data-pick-photo]"), remove = find("[data-remove-photo]");
+  let photo, removing = false, saving = false, dx = 0, dy = 0, drag = null;
+  function draw() {
+    if (!photo || saving) return;
+    const scale = canvas.width * Number(zoom.value) / Math.min(photo.width, photo.height);
+    const w = photo.width * scale, h = photo.height * scale;
+    const bound = (offset, size) => Math.min((size - canvas.width) / 2, Math.max((canvas.width - size) / 2, offset));
+    dx = bound(dx, w);
+    dy = bound(dy, h);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(photo, (canvas.width - w) / 2 + dx, (canvas.height - h) / 2 + dy, w, h);
+  }
+  zoom.oninput = draw;
+  canvas.onpointerdown = event => {
+    canvas.setPointerCapture(event.pointerId);
+    drag = { x: event.clientX - dx * canvas.clientWidth / canvas.width, y: event.clientY - dy * canvas.clientWidth / canvas.width };
+  };
+  canvas.onlostpointercapture = () => { drag = null; };
+  canvas.onpointermove = event => {
+    if (!drag) return;
+    dx = (event.clientX - drag.x) * canvas.width / canvas.clientWidth;
+    dy = (event.clientY - drag.y) * canvas.width / canvas.clientWidth;
+    draw();
+  };
+  canvas.onkeydown = event => {
+    const delta = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -6], ArrowDown: [0, 6] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    dx += delta[0];
+    dy += delta[1];
+    draw();
+  };
+  const controls = [choose, remove, save, zoom];
+  choose.onclick = () => picker.click();
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    picker.value = "";
+    if (!file) return;
+    controls.forEach(control => { control.disabled = true; });
+    error.textContent = "";
+    try {
+      const bitmap = await readContactPhoto(file);
+      if (!dialog.open) { bitmap.close(); return; }
+      photo?.close();
+      photo = bitmap;
+      removing = false;
+      dx = dy = 0;
+      zoom.value = 1;
+      draw();
+      canvas.hidden = find("[data-photo-crop]").hidden = save.hidden = false;
+      preview.hidden = remove.hidden = true;
+      save.textContent = "Guardar foto";
+      choose.textContent = "Elegir otra";
+      note.textContent = "";
+    } catch {
+      error.textContent = "No se pudo abrir la foto. Prueba con un archivo JPG, PNG o HEIC.";
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
+  };
+  remove.onclick = () => {
+    removing = true;
+    remove.hidden = true;
+    preview.innerHTML = renderConversationAvatar({ ...chat, crmAvatarUrl: "" });
+    note.textContent = "Al guardar, se quitará la foto que añadió el equipo.";
+    save.textContent = "Confirmar eliminación";
+    save.hidden = false;
+  };
+  save.onclick = async () => {
+    if (saving || (!photo && !removing)) return;
+    let dataUrl = "";
+    if (!removing) {
+      dataUrl = canvas.toDataURL("image/jpeg", .86);
+      if (dataUrl.length > 87000) dataUrl = canvas.toDataURL("image/jpeg", .68);
+      if (!dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length > 87000) {
+        error.textContent = "No se pudo preparar esta foto. Prueba otra.";
+        return;
+      }
+    }
+    saving = true;
+    error.textContent = "";
+    controls.forEach(control => { control.disabled = true; });
+    find("[data-close-photo]").disabled = true;
+    save.textContent = "Guardando…";
+    try {
+      const { conversation } = await api(`/api/conversations/${encodeURIComponent(chat.id)}/avatar`, {
+        method: "PUT", body: JSON.stringify({ dataUrl, previous }),
+      });
+      if (!dialog.open) return;
+      if (conversation?.id !== chat.id || (removing ? conversation.crmAvatarUrl !== "" : !avatarPath.test(conversation.crmAvatarUrl))) {
+        throw new Error("El servidor no confirmó la foto.");
+      }
+      releaseAvatar(previous);
+      applyRemoteState({ partial: true, conversations: [conversation] });
+      renderCrm();
+      dialog.close();
+      toast(removing ? "Foto del CRM eliminada" : "Foto guardada en el CRM");
+    } catch (err) {
+      error.textContent = err.status === 409 ? "Otro equipo cambió la foto. Cierra y abre de nuevo el contacto." : "No se guardó el cambio. Vuelve a intentarlo.";
+      if (err.status === 409) scheduleFreshSync(0);
+      save.textContent = removing ? "Confirmar eliminación" : "Guardar foto";
+      controls.forEach(control => { control.disabled = false; });
+      find("[data-close-photo]").disabled = false;
+      saving = false;
+    }
+  };
+  dialog.addEventListener("keydown", event => event.stopPropagation());
+  dialog.oncancel = event => { if (saving) event.preventDefault(); };
+  dialog.onclose = () => { photo?.close(); dialog.remove(); };
+  find("[data-close-photo]").onclick = () => dialog.close();
+  dialog.showModal();
 }
 
 function normalizeInboxSearch(value) {
@@ -7580,6 +8365,13 @@ function scheduleConversationSearch() {
   }, 350);
 }
 
+function openInboxConversation(id) {
+  activeConversationId = id;
+  crmMobileThreadOpen = true;
+  renderCrm();
+  focusReplyComposer();
+}
+
 function renderCrm() {
   document.querySelectorAll("[data-read-filter]").forEach(button => {
     const selected = button.dataset.readFilter === document.getElementById("crmUnreadFilter").value;
@@ -7597,7 +8389,7 @@ function renderCrm() {
 
   const conversations = getConversationRows();
   // Filtering changes the list, never the recipient of an open chat or its draft.
-  if (!activeConversationId && conversations.length && !window.crmStages?.filtered) activeConversationId = conversations[0].id;
+  if (!activeConversationId && conversations.length && (!window.crmStages || window.crmStages.autoSelect)) activeConversationId = conversations[0].id;
   const footer = window.crmStages?.render() || "";
   if (!conversations.length) {
     const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
@@ -7616,7 +8408,6 @@ function renderCrm() {
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(conversation.lastMessage))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
-              ${window.crmStages?.label(conversation) || ""}
               ${due || tags.length ? `<span class="tag-mini-row">${due ? `<span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span>` : ""}${tags.slice(0, 2).map(tag => `<span class="tag-mini" style="--tag-color:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`).join("")}</span>` : ""}
             </span>
           </button>
@@ -7652,8 +8443,8 @@ function renderCrm() {
   if (!header.contains(document.activeElement) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
+      ${avatarAction(active)}
       <button class="thread-contact-button" data-toggle-contact-info type="button" title="Información del contacto">
-        ${renderConversationAvatar(active)}
         <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
       </button>
       <div class="stage-current"></div>
@@ -7668,7 +8459,7 @@ function renderCrm() {
   const contactContent = document.getElementById("crmContactContent");
   if (!contactContent.contains(document.activeElement) || contactContent.dataset.conversationId !== activeConversationId) {
     contactContent.innerHTML = `
-      <div class="contact-profile">${renderConversationAvatar(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p></div>
+      <div class="contact-profile">${avatarAction(active)}<h3>${escapeHtml(getConversationDisplayName(active))}</h3><p>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</p></div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3><button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
       <p class="contact-history-count">${messageLoad.loaded ? `${messages.length} mensajes cargados` : "Cargando historial"}</p>
@@ -7740,7 +8531,7 @@ function renderCrm() {
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
-      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments, message.direction, message.deliveryError]));
+      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
         ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
@@ -7756,6 +8547,7 @@ function renderCrm() {
   }
   thread.dataset.followBottom = String(previousThreadConversationId !== activeConversationId || threadWasNearBottom);
   hydrateMediaAttachments(thread);
+  threadMedia.observe();
   if (thread.dataset.followBottom === "true") requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
   highlightThreadSearch(false);
 }
@@ -7807,7 +8599,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           const label = getAttachmentLabel(attachment);
           const type = getAttachmentType(attachment);
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
-            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type), type, label, attachment);
+            return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type, attachment.ticket), type, label, attachment);
           }
           if (attachment.url) {
             return renderMediaPreview(attachment.url, type, label, attachment);
@@ -7815,7 +8607,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           if (attachment.id) {
             return `
               <div class="message-media-frame is-loading"
-                data-whatsapp-media-id="${escapeHtml(attachment.id)}"
+                data-whatsapp-media-id="${escapeHtml(attachment.id)}" data-ticket="${escapeHtml(attachment.ticket || "")}"
                 data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
@@ -7921,16 +8713,17 @@ function mediaUrlFilename(label = "", type = "") {
   return `${base}.${extension}`;
 }
 
-function authenticatedMediaUrl(mediaId, label = "archivo", type = "document") {
-  const token = panelCode ? btoa(`panel:${panelCode}`) : "";
-  const query = token ? `?media_token=${encodeURIComponent(token)}` : "";
-  const filename = mediaUrlFilename(label, type);
-  return `${API_BASE}/api/media/whatsapp/${encodeURIComponent(mediaId)}/${encodeURIComponent(filename)}${query}`;
+function mediaTicketQuery(ticket) {
+  return ticket ? `?ticket=${encodeURIComponent(ticket)}` : "";
 }
 
-function authenticatedMessageMediaUrl(messageId, index, label, type) {
-  const token = panelCode ? btoa(`panel:${panelCode}`) : "";
-  return `${API_BASE}/api/media/message/${encodeURIComponent(messageId)}/${index}/${encodeURIComponent(mediaUrlFilename(label, type))}?media_token=${encodeURIComponent(token)}`;
+function authenticatedMediaUrl(mediaId, label = "archivo", type = "document", ticket = "") {
+  const filename = mediaUrlFilename(label, type);
+  return `${API_BASE}/api/media/whatsapp/${encodeURIComponent(mediaId)}/${encodeURIComponent(filename)}${mediaTicketQuery(ticket)}`;
+}
+
+function authenticatedMessageMediaUrl(messageId, index, label, type, ticket) {
+  return `${API_BASE}/api/media/message/${encodeURIComponent(messageId)}/${index}/${encodeURIComponent(mediaUrlFilename(label, type))}${mediaTicketQuery(ticket)}`;
 }
 
 function renderSocialInboxStatus() {
@@ -7988,15 +8781,10 @@ async function hydrateMediaAttachments(root) {
       const fallbackType = frame.dataset.mediaType || "document";
       if (!mediaId || frame.classList.contains("is-ready")) return;
       try {
-        const cacheKey = `${mediaId}:${label}:${fallbackType}`;
-        const cached = mediaObjectUrlCache.get(cacheKey) || {
-          url: authenticatedMediaUrl(mediaId, label, fallbackType),
-          type: fallbackType,
-        };
-        mediaObjectUrlCache.set(cacheKey, cached);
+        const url = authenticatedMediaUrl(mediaId, label, fallbackType, frame.dataset.ticket);
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
-        frame.innerHTML = renderMediaPreview(cached.url, cached.type, label, { voice: frame.dataset.voice === "true" });
+        frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true" });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
@@ -8209,9 +8997,10 @@ async function saveConversationPatch(patch, message) {
   const updated = { ...conversation, ...patch };
   try {
     if (serverAvailable) {
+      const { crmAvatarUrl: _avatar, ...details } = updated;
       const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
         method: "POST",
-        body: JSON.stringify(updated),
+        body: JSON.stringify(details),
       });
       applyRemoteState(remoteState);
     } else {
@@ -8754,10 +9543,7 @@ document.addEventListener("click", (event) => {
 
   const conversationButton = event.target.closest(".conversation-item[data-conversation-id]");
   if (conversationButton) {
-    activeConversationId = conversationButton.dataset.conversationId;
-    crmMobileThreadOpen = true;
-    renderCrm();
-    focusReplyComposer();
+    openInboxConversation(conversationButton.dataset.conversationId);
     return;
   }
 
@@ -8879,6 +9665,10 @@ document.addEventListener("click", event => {
     document.getElementById("crmUnreadFilter").value = readFilter.dataset.readFilter;
     document.getElementById("crmUnreadFilter").dispatchEvent(new Event("change"));
   }
+  if (event.target.closest("[data-open-avatar]")) {
+    openContactPhoto(getActiveConversation());
+    return;
+  }
   if (event.target.closest("[data-toggle-contact-info]")) {
     crmContactInfoOpen = !crmContactInfoOpen; updateCrmPanels();
   }
@@ -8927,16 +9717,6 @@ crmMessageThread.addEventListener("scroll", () => {
 }, { passive: true });
 
 document.getElementById("syncSocialInbox")?.addEventListener("click", syncSocialInboxFromPanel);
-document.getElementById("messageThread").addEventListener("error", (event) => {
-  const element = event.target;
-  if (!element.matches?.("[data-media-preview]")) return;
-  const container = element.closest(".message-video-card, .message-media-link, .message-audio-card");
-  if (!container || container.querySelector(".media-error")) return;
-  const note = document.createElement("span");
-  note.className = "media-error";
-  note.textContent = "No se pudo cargar este archivo. Intenta descargarlo.";
-  container.append(note);
-}, true);
 document.getElementById("crmChannelFilter").addEventListener("change", async () => {
   renderCrm();
   if (window.crmStages?.ready) return;

@@ -21,11 +21,11 @@ const threadMedia = (() => {
       <img class="message-media" src="${src}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" data-media-preview />
     </a>`;
     if (type === "video") return `<div class="message-video-card">
-      <video class="message-media" src="${src}" controls playsinline preload="metadata" aria-label="${name}" data-media-preview></video>
+      <video class="message-media" controls playsinline preload="none" src="${src}" aria-label="${name}" data-media-preview></video>
       <div class="video-actions"><button type="button" data-expand-video aria-label="Ampliar video" title="Ampliar video">${enlarge}</button>${save}</div>
     </div>`;
     if (type === "audio") return `<div class="message-audio-card">
-      <audio class="message-audio" src="${src}" preload="metadata" hidden data-media-preview></audio>
+      <audio class="message-audio" preload="none" src="${src}" hidden aria-label="${name}" data-media-preview></audio>
       <button type="button" data-play-audio aria-label="Reproducir audio">${play}</button>
       <div class="voice-details">
         <input type="range" min="0" max="1000" step="1" value="0" disabled aria-label="Posición del audio" />
@@ -41,6 +41,90 @@ const threadMedia = (() => {
       <div>${name}${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</div>${saveIcon}
     </a>`;
   }
+
+  // Keep the original URL on native players so Safari can request byte ranges.
+  // Hidden <audio> elements have no layout box, so observe their visible cards.
+  const observer = typeof IntersectionObserver === "function" && new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !thread.contains(target)) continue;
+      observer.unobserve(target);
+      const player = target.querySelector("audio,video");
+      if (player?.preload === "none" && player.paused && !player.readyState && !player.error) {
+        player.preload = "metadata";
+      }
+    }
+  }, { root: thread, rootMargin: "100px 0px" });
+
+  function observe() {
+    if (!observer) return; // Without an observer, native controls still load on play.
+    observer.disconnect();
+    for (const player of thread.querySelectorAll('[data-media-preview][preload="none"]')) {
+      observer.observe(player.parentElement);
+    }
+  }
+
+  async function refreshUrl(src, retry = false) {
+    const url = new URL(src, document.baseURI);
+    const base = new URL(API_BASE || "/", document.baseURI);
+    const prefix = base.pathname.replace(/\/$/, "");
+    const path = url.pathname.slice(prefix.length);
+    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/api/media/")) {
+      const token = url.searchParams.get("ticket");
+      if (token && Number(token.split(".")[0]) <= Date.now()/1000 + 60) {
+        const fresh = await api(path + "?renew=1");
+        url.searchParams.set("ticket", fresh.ticket);
+      }
+      if (retry) url.searchParams.set("retry", String(Date.now()));
+    }
+    return url.href;
+  }
+
+  function failed(media, card) {
+    if (card.hidden || !card.isConnected) return;
+    const type = { IMG: "la foto", VIDEO: "el video", AUDIO: "el audio" }[media.tagName];
+    const fallback = document.createElement("div");
+    fallback.className = "thread-media-recovery";
+    fallback.innerHTML = `<p role="alert"></p>
+      <button type="button" data-retry-media>Reintentar</button>
+      <a data-save-file rel="noreferrer noopener">Descargar</a>`;
+    fallback.querySelector("p").textContent = media.error?.code === 3
+      ? "El navegador no pudo reproducir " + type + "."
+      : "No se pudo cargar " + type + ".";
+    const save = fallback.querySelector("a");
+    save.href = media.src;
+    save.download = media.alt || media.getAttribute("aria-label") || "archivo";
+    fallback.querySelector("button").addEventListener("click", async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      let src;
+      try { src = await refreshUrl(media.src, true); }
+      catch { button.disabled = false; return; }
+      if (!card.isConnected) return;
+      fallback.remove();
+      card.hidden = false;
+      if (card === media) {
+        zoom.hidden = media.tagName === "VIDEO";
+        download.href = src;
+        gallery.querySelector("[role=status]").textContent = "";
+      } else {
+        const link = card.matches("a") ? card : card.querySelector("[data-save-file]");
+        if (link) link.href = src;
+      }
+      if (media.tagName === "IMG") media.loading = "eager";
+      else media.preload = "metadata";
+      media.src = src;
+    });
+    if (card === media) {
+      zoom.hidden = true;
+      viewport.classList.remove("zoomed");
+    }
+    card.hidden = true;
+    card.after(fallback);
+  }
+
+  thread.addEventListener("error", ({ target }) => {
+    if (target.matches?.("[data-media-preview]")) failed(target, target.parentElement);
+  }, true);
 
   function timeLabel(seconds) {
     const n = Number.isFinite(seconds) ? Math.floor(seconds) : 0;
@@ -80,18 +164,24 @@ const threadMedia = (() => {
     anchor.setAttribute("aria-busy", "true");
     const url = anchor.href, filename = anchor.download;
     try {
-      const response = await fetch(url, { referrerPolicy: "no-referrer" });
-      if (!response.ok) throw Error();
+      const response = await fetch(await refreshUrl(url), { referrerPolicy: "no-referrer", cache: "no-store" });
+      if (!response.ok) throw Object.assign(new Error(), { status: response.status });
       const blob = await response.blob();
+      if (!blob.size) throw new Error();
       const extension = blob.type.split(";")[0].split("/")[1];
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "") ? filename : filename + "." + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    } catch {
-      if (gallery.open) gallery.querySelector("[role=status]").textContent = "No se pudo descargar este archivo.";
-      else toast("No se pudo descargar el archivo. Comprueba la conexión y el acceso.");
+    } catch (error) {
+      const message = error.status === 410 ? "El archivo ya no está disponible. Pide que lo reenvíen."
+        : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
+        : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
+      const note = anchor.closest(".thread-media-recovery")?.querySelector("p");
+      if (note) note.textContent = message;
+      else if (gallery.open) gallery.querySelector("[role=status]").textContent = message;
+      else toast(message);
     } finally { anchor.removeAttribute("aria-busy"); }
   }
 
@@ -113,15 +203,18 @@ const threadMedia = (() => {
     viewport.classList.remove("zoomed");
     viewport.querySelector("video")?.pause();
     const media = source.cloneNode(false);
+    media.hidden = false;
     media.removeAttribute("loading");
     media.removeAttribute("class");
     media.removeAttribute("data-media-preview");
     media.addEventListener("error", () => {
-      if (media.parentElement === viewport) gallery.querySelector("[role=status]").textContent = "No se pudo abrir el archivo.";
+      if (media.parentElement === viewport) failed(media, media);
     });
     if (isVideo) {
       source.pause();
-      media.currentTime = source.currentTime;
+      media.preload = "metadata";
+      const resumeAt = source.currentTime;
+      if (resumeAt) media.addEventListener("loadedmetadata", () => { media.currentTime = resumeAt; }, { once: true });
     }
     viewport.replaceChildren(media);
     viewport.scrollTo(0, 0);
@@ -135,7 +228,9 @@ const threadMedia = (() => {
       const audio = card.querySelector("audio");
       if (event.target.closest("[data-play-audio]")) {
         if (!audio.paused) audio.pause();
-        else audio.play().catch(() => toast("No se pudo reproducir el audio. Puedes intentar descargarlo."));
+        else audio.play().catch(error => {
+          if (error.name !== "AbortError" && !audio.error && card.isConnected) toast("No se pudo reproducir el audio. Puedes intentar descargarlo.");
+        });
       }
       const rate = event.target.closest("[data-rate]");
       if (rate) {
@@ -154,7 +249,8 @@ const threadMedia = (() => {
   });
   gallery.addEventListener("click", event => {
     if (event.target.closest("[data-close-gallery]") || event.target === viewport) return gallery.close();
-    if (event.target.closest("[data-save-file]")) { event.preventDefault(); saveFile(download); return; }
+    const save = event.target.closest("[data-save-file]");
+    if (save) { event.preventDefault(); saveFile(save); return; }
     const shift = event.target.closest("[data-shift]");
     if (shift) return display(selected + Number(shift.dataset.shift));
     if (event.target.closest("[data-zoom],.gallery-viewport img")) {
@@ -179,5 +275,5 @@ const threadMedia = (() => {
     if (gallery.open) gallery.close();
     for (const item of thread.querySelectorAll("audio,video")) if (!item.paused) item.pause();
   }
-  return { preview, leave };
+  return { preview, leave, observe };
 })();

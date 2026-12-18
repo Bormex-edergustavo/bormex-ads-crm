@@ -1,0 +1,50 @@
+/* One compact recovery control per failed attachment, independent of its caption. */
+#crmView .attachment-list .thread-media-recovery,
+#mediaGallery .thread-media-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  width: min(290px, 64vw);
+  max-width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  color: #374a51;
+  background: #0b141a09;
+}
+#mediaGallery .thread-media-recovery { margin: auto; background: #fff; }
+#crmView .attachment-list .thread-media-recovery p,
+#mediaGallery .thread-media-recovery p {
+  flex: 0 0 100%;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: inherit;
+  margin: 0;
+}
+#crmView .attachment-list .thread-media-recovery :is(button, a),
+#mediaGallery .thread-media-recovery :is(button, a) {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 18px;
+  color: #006b55;
+  background: transparent;
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+#crmView .attachment-list .thread-media-recovery button,
+#mediaGallery .thread-media-recovery button { background: #00755e; color: #fff; }
+#crmView .attachment-list .thread-media-recovery button:hover,
+#mediaGallery .thread-media-recovery button:hover { background: #00624e; }
+#crmView .attachment-list .thread-media-recovery a:hover,
+#mediaGallery .thread-media-recovery a:hover { text-decoration: underline; }
+@media (max-width: 370px) {
+  #crmView .attachment-list .thread-media-recovery { padding: 8px; gap: 4px; }
+  #crmView .attachment-list .thread-media-recovery :is(button, a) { padding-inline: 6px; }
+}

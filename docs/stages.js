@@ -4,14 +4,21 @@ window.crmStages = (() => {
   const filters = document.getElementById("stageFilters");
   const list = document.getElementById("conversationList");
   const dialog = document.getElementById("stageDialog");
-  const none = { id: "", name: "Sin asignar", color: "#82919A" };
-  const all = { id: "*", name: "Todos" };
+  const preview = document.getElementById("stagePreview");
+  const previewSearch = document.getElementById("stagePreviewSearch");
+  const previewList = document.getElementById("stagePreviewList");
+  const previewPages = document.getElementById("stagePreviewPages");
+  const previewStatus = document.getElementById("stagePreviewStatus");
+  const previewCount = document.getElementById("stagePreviewCount");
+  const previewRetry = preview.querySelector("[data-preview-retry]");
+  let peek = null;
+  let hoverTimer, leaveTimer, searchTimer;
   const channel = () => document.getElementById("crmChannelFilter").value || "all";
   const query = () => document.getElementById("crmSearch").value.trim();
   const format = new Intl.NumberFormat("es-MX");
   const colors = ["#CE496E", "#925438", "#475569", "#A154AF", "#CF3C37", "#779322"];
   let data = null;
-  let selected = all.id;
+  let selected = "";
   let page = null;
   let version = 0;
   let saving = false;
@@ -23,28 +30,22 @@ window.crmStages = (() => {
   let lastFilters = "";
 
   function current(id) {
-    return data?.stages.find(s => s.id === data.assignments[id]) || none;
+    const stageId = data.assignments[id] || data.defaultStageId;
+    return data.stages.find(s => s.id === stageId) || data.stages[0];
   }
 
   function matches(chat) {
-    return selected === all.id || current(chat.id).id === selected;
+    return !data || current(chat.id).id === selected;
   }
 
   function count(id, scope = channel()) {
     const counts = scope === "all" ? data.counts : data.countsByChannel?.[scope];
-    if (id === all.id) return [...data.stages, none].reduce((n, stage) => n + Number(counts?.[stage.id] || 0), 0);
     return Number(counts?.[id] || 0);
   }
 
   function dot(stage) {
-    const color = /^#[0-9a-f]{6}$/i.test(stage.color) ? stage.color : none.color;
+    const color = /^#[0-9a-f]{6}$/i.test(stage.color) ? stage.color : "#82919a";
     return `<i class="stage-dot" style="--stage-color:${color}" aria-hidden="true"></i>`;
-  }
-
-  function label(chat) {
-    const stage = current(chat.id);
-    if (!stage.id || selected === stage.id) return "";
-    return `<span class="stage-label">${dot(stage)}<span>${escapeHtml(stage.name)}</span></span>`;
   }
 
   function button(chat, header = false) {
@@ -67,12 +68,13 @@ window.crmStages = (() => {
     bar.hidden = !data && !unavailable;
     bar.querySelector("[data-stage-edit]").hidden = !data;
     const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
-    const html = retry + (data ? [all, ...data.stages, none].map(stage => {
+    const html = retry + (data ? data.stages.map(stage => {
       const total = format.format(count(stage.id));
       const label = escapeHtml(stage.name);
-      const title = stage.id === all.id ? "Todos los chats" : `Filtrar por ${label} o arrastrar un chat aquí`;
-      return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}" title="${title}">
-        ${stage.id === all.id ? "" : dot(stage)}<span>${label}</span><small>${total}</small>
+      return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
+          aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
+        ${dot(stage)}<span>${label}</span><small>${total}</small>
       </button>`;
     }).join("") : "");
     if (html === lastFilters) return;
@@ -96,7 +98,7 @@ window.crmStages = (() => {
     if (page?.key !== key) {
       clearTimeout(page?.timer);
       page = { key, offset: 0, hasMore: !complete, loading: false };
-      if (!complete && (q.length >= 2 || (!q && (selected !== all.id || scope !== "all")))) {
+      if (!complete && (q.length >= 2 || (!q && (selected !== data.defaultStageId || scope !== "all" || loaded < 100)))) {
         page.loading = true;
         const target = page;
         page.timer = setTimeout(() => loadPage(target), q ? 300 : 0);
@@ -112,7 +114,7 @@ window.crmStages = (() => {
     target.loading = true;
     target.error = false;
     const params = new URLSearchParams({ channel: channel(), limit: "200" });
-    if (selected !== all.id) params.set("stageId", selected);
+    params.set("stageId", selected);
     if (query().length >= 2) params.set("q", query());
     const before = state.conversations.length;
     try {
@@ -138,10 +140,12 @@ window.crmStages = (() => {
   }
 
   function apply(next) {
-    if (!Array.isArray(next?.stages) || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
-    if (selected !== all.id && selected && !next.stages.some(s => s.id === selected)) selected = all.id;
+    if (!Array.isArray(next?.stages) || !next.stages.length || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
+    if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
+    if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
     const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
-    if (changed || (selected !== all.id && JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments))) clearPage();
+    if (changed || JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments)) clearPage();
+    if (peek && data?.revision !== next.revision) closePreview();
     data = next;
     unavailable = false;
   }
@@ -170,7 +174,8 @@ window.crmStages = (() => {
     version++;
     data = editing = moving = dragging = null;
     reading = saving = unavailable = false;
-    selected = all.id;
+    selected = "";
+    closePreview();
     clearPage();
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
@@ -213,7 +218,7 @@ window.crmStages = (() => {
   }
 
   function move(change, stageId) {
-    const stage = stageId ? data.stages.find(s => s.id === stageId) : none;
+    const stage = data.stages.find(s => s.id === stageId);
     if (!stage || change.previousStageId === stageId) return;
     return save({ ...change, stageId }, `Chat en «${stage.name}»`);
   }
@@ -235,13 +240,14 @@ window.crmStages = (() => {
     moving = changeFor(id);
     const label = [getConversationDisplayName(chat), getChannelLabel(chat.channel)].join(" · ");
     openDialog("Mover a estatus", label, `<div class="stage-choices">
-      ${[...data.stages, none].map(stage => {
+      ${data.stages.map(stage => {
         const active = moving.previousStageId === stage.id;
         return `<button type="button" data-stage-target="${escapeHtml(stage.id)}" aria-pressed="${active}" ${active ? "disabled" : ""}>
           ${dot(stage)}<span>${escapeHtml(stage.name)}</span>${active ? crmIcon("check") : ""}
         </button>`;
       }).join("")}
       </div><footer><button type="button" data-stage-edit>Editar estatus</button></footer>`);
+    dialog.querySelector(".stage-subtitle").insertAdjacentHTML("afterbegin", renderConversationAvatar(chat));
   }
 
   function openEditor() {
@@ -270,7 +276,7 @@ window.crmStages = (() => {
       <input type="text" value="${escapeHtml(stage.name)}" required maxlength="40" aria-label="Nombre del estatus ${i+1}" placeholder="Nuevo estatus" />
       <button type="button" data-stage-action="up" aria-label="Subir estatus ${i+1}" title="Subir" ${i === 0 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
       <button type="button" data-stage-action="down" aria-label="Bajar estatus ${i+1}" title="Bajar" ${i === stages.length-1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <button type="button" data-stage-action="remove" aria-label="Quitar estatus ${i+1}" title="Quitar estatus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+      <button type="button" data-stage-action="remove" aria-label="Quitar estatus ${i+1}" title="Quitar estatus" ${stages.length === 1 ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
     </div>`).join("");
     dialog.querySelector("[data-stage-add]").disabled = stages.length >= 30;
     dialog.querySelector("[data-stage-undo]").hidden = !removed.length;
@@ -282,13 +288,14 @@ window.crmStages = (() => {
 
   function updateNote() {
     const { stages, removed } = editing;
-    const first = stages.find(s => s.id === "new");
+    const first = stages.find(s => s.id === data.defaultStageId) || stages[0];
+    const name = first.name.trim() || "…";
     const note = dialog.querySelector(".stage-note");
     const hasRemoved = removed.some(({ stage }) => data.stages.some(s => s.id === stage.id));
     const affected = removed.reduce((n, { stage }) => n + count(stage.id, "all"), 0);
-    const message = hasRemoved ? `Al guardar, los chats de los estatus eliminados (${format.format(affected)}) pasarán a «Sin asignar». Se conserva todo su historial. ` : "";
+    const message = hasRemoved ? `Al guardar, los chats de los estatus eliminados (${format.format(affected)}) pasarán a «${name}» con su historial. ` : "";
     note.classList.toggle("is-warning", hasRemoved);
-    note.textContent = message + (first ? `Los chats nuevos entran en «${first.name.trim() || "…"}».` : "Los chats nuevos quedan sin asignar.");
+    note.textContent = message + `Los chats nuevos entran en «${name}» hasta que los muevas.`;
   }
 
   function editStages(event) {
@@ -305,6 +312,7 @@ window.crmStages = (() => {
     } else if (button.dataset.stageAction) {
       const i = Number(button.closest("[data-stage-index]").dataset.stageIndex);
       if (button.dataset.stageAction === "remove") {
+        if (stages.length === 1) return;
         removed.push({ i, stage: stages.splice(i, 1)[0] });
         renderEditor();
       } else {
@@ -358,11 +366,243 @@ window.crmStages = (() => {
     else if (editing) editStages(event);
   });
 
-  filters.addEventListener("scroll", updateArrows, { passive: true });
-  new ResizeObserver(updateArrows).observe(filters);
+  // The preview has its own search and paging. Moving the pointer must never
+  // mutate the conversation cache, change the recipient or move keyboard focus.
+  const pageSize = 40;
+  const rowHeight = 68;
+  const pageStart = index => Math.floor(index / pageSize) * pageSize;
+  const triggerFor = id => [...filters.children].find(b => b.dataset.stageFilter === id);
+
+  function stopPreviewRequests() {
+    clearTimeout(searchTimer);
+    peek?.pages.forEach(part => part.controller.abort());
+    peek?.pages.clear();
+    previewPages.replaceChildren();
+    previewPages.style.height = "0";
+    previewList.removeAttribute("aria-activedescendant");
+  }
+
+  function closePreview(returnFocus = false) {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    if (!peek) return;
+    const trigger = triggerFor(peek.id);
+    stopPreviewRequests();
+    peek = null;
+    preview.hidden = true;
+    previewSearch.value = "";
+    trigger?.setAttribute("aria-expanded", "false");
+    if (returnFocus) trigger?.focus({ preventScroll: true });
+  }
+
+  function previewRow(chat, index) {
+    const sent = ["out", "outbound"].includes(chat.lastDirection);
+    const text = chatPreviewText(chat.lastMessage) || "Sin mensajes";
+    const label = getConversationDisplayName(chat) || "Contacto";
+    const unread = Math.max(0, Number(chat.unread) || 0);
+    return `<div role="option" id="stageChat${index}" data-preview-index="${index}"
+        aria-posinset="${index + 1}" aria-setsize="${peek.total}" aria-selected="false">
+      ${renderConversationAvatar(chat)}
+      <span class="stage-preview-content">
+        <span><strong>${escapeHtml(label)}</strong><time>${escapeHtml(formatChatListTime(chat.lastAt))}</time></span>
+        <span>
+          <small title="${escapeHtml(text)}">${sent ? "<b>Tú: </b>" : ""}${escapeHtml(text)}</small>
+          ${unread ? `<span class="unread-badge">${unread > 99 ? "99+" : unread}</span>` : ""}
+        </span>
+      </span>
+    </div>`;
+  }
+
+  function markPreviewRow() {
+    const prior = previewPages.querySelector('[aria-selected="true"]');
+    prior?.setAttribute("aria-selected", "false");
+    const row = document.getElementById(`stageChat${peek.index}`);
+    if (row) {
+      row.setAttribute("aria-selected", "true");
+      previewList.setAttribute("aria-activedescendant", row.id);
+    } else previewList.removeAttribute("aria-activedescendant");
+  }
+
+  async function fetchPreviewPage(offset) {
+    const currentPeek = peek;
+    const part = { controller: new AbortController() };
+    peek.pages.set(offset, part);
+    const params = new URLSearchParams({ stageId: peek.id, channel: "all", offset, limit: pageSize });
+    if (previewSearch.value.trim()) params.set("q", previewSearch.value.trim());
+    try {
+      const result = await api(`/api/stages/chats?${params}`, { signal: part.controller.signal });
+      if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
+      peek.total = Number(result.total);
+      part.rows = result.conversations;
+      previewCount.textContent = format.format(peek.total);
+      previewPages.style.height = `${peek.total * rowHeight}px`;
+      part.element = document.createElement("div");
+      part.element.style.top = `${offset * rowHeight}px`;
+      part.element.setAttribute("role", "presentation");
+      part.element.innerHTML = part.rows.map((chat, i) => previewRow(chat, offset + i)).join("");
+      previewPages.append(part.element);
+    } catch {
+      if (peek !== currentPeek || peek.pages.get(offset) !== part) return;
+      part.failed = true;
+    }
+    renderPreviewWindow();
+  }
+
+  function renderPreviewWindow() {
+    if (!peek || peek.waiting) return;
+    const first = pageStart(Math.max(0, Math.floor(previewList.scrollTop / rowHeight) - 4));
+    const bottom = Math.ceil((previewList.scrollTop + previewList.clientHeight) / rowHeight) + 4;
+    const last = pageStart(Math.min(bottom, Math.max(0, peek.total - 1)));
+    // Keep just the visible pages, even for a stage containing thousands of chats.
+    for (const [offset, part] of peek.pages) {
+      if (offset < first || offset > last) {
+        part.controller.abort();
+        part.element?.remove();
+        peek.pages.delete(offset);
+      }
+    }
+    for (let offset = first; offset <= last; offset += pageSize) {
+      if (!peek.pages.has(offset)) fetchPreviewPage(offset);
+    }
+    const failed = [...peek.pages.values()].some(part => part.failed);
+    const loading = [...peek.pages.values()].some(part => !part.rows && !part.failed);
+    previewRetry.hidden = !failed;
+    previewList.setAttribute("aria-busy", String(loading));
+    previewStatus.textContent = failed ? "No se pudieron cargar los chats." : loading ? "Buscando chats…"
+      : peek.total ? "" : previewSearch.value.trim() ? "Sin coincidencias." : "Todavía no hay chats en este estatus.";
+    markPreviewRow();
+  }
+
+  function restartPreview(delay = 0) {
+    stopPreviewRequests();
+    peek.index = 0;
+    previewList.scrollTop = 0;
+    peek.total = count(peek.id, "all");
+    previewStatus.textContent = "Buscando chats…";
+    previewCount.textContent = previewSearch.value.trim() ? "" : format.format(peek.total);
+    previewRetry.hidden = true;
+    peek.waiting = Boolean(delay);
+    if (!delay) return renderPreviewWindow();
+    searchTimer = setTimeout(() => {
+      peek.waiting = false;
+      renderPreviewWindow();
+    }, delay);
+  }
+
+  function openPreview(id, keyboard = false) {
+    const stage = data?.stages.find(s => s.id === id);
+    const button = triggerFor(id);
+    if (!stage || !button || dragging || dialog.open || getActiveView() !== "crm") return;
+    clearTimeout(leaveTimer);
+    if (peek?.id !== id) {
+      closePreview();
+      peek = { id, pages: new Map() };
+      document.getElementById("stagePreviewTitle").innerHTML = dot(stage) + escapeHtml(stage.name);
+      button.setAttribute("aria-expanded", "true");
+      preview.hidden = false;
+      const rect = button.getBoundingClientRect();
+      const bounds = document.getElementById("crmView").getBoundingClientRect();
+      preview.style.left = `${Math.max(8, Math.min(rect.left - bounds.left, bounds.width - preview.offsetWidth - 8))}px`;
+      preview.style.top = `${rect.bottom - bounds.top + 4}px`;
+      restartPreview();
+    }
+    if (keyboard) previewList.focus({ preventScroll: true });
+  }
+
+  function openPreviewChat(index) {
+    const chat = peek?.pages.get(pageStart(index))?.rows?.[index % pageSize];
+    if (!chat?.id) return;
+    selected = peek.id;
+    closePreview();
+    mergeRemoteState({ partial: true, conversations: [chat] });
+    crmContactInfoOpen = false;
+    list.scrollTop = 0;
+    openInboxConversation(chat.id);
+  }
+
+  function schedulePreviewClose() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      if (!preview.contains(document.activeElement)) closePreview();
+    }, 220);
+  }
+
+  filters.addEventListener("pointerover", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (!tab || tab.contains(event.relatedTarget) || event.pointerType === "touch" || dragging) return;
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    hoverTimer = setTimeout(() => openPreview(tab.dataset.stageFilter), 160);
+  });
+  filters.addEventListener("pointerout", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (tab && !tab.contains(event.relatedTarget)) schedulePreviewClose();
+  });
+  filters.addEventListener("keydown", event => {
+    const tab = event.target.closest("[data-stage-filter]");
+    if (!tab || event.key !== "ArrowDown") return;
+    event.preventDefault();
+    openPreview(tab.dataset.stageFilter, true);
+  });
+  preview.addEventListener("pointerenter", () => clearTimeout(leaveTimer));
+  preview.addEventListener("pointerleave", schedulePreviewClose);
+  document.addEventListener("pointerdown", event => {
+    if (!preview.contains(event.target)) closePreview();
+  }, true);
+  document.addEventListener("focusin", event => {
+    if (peek && !preview.contains(event.target) && event.target !== triggerFor(peek.id)) closePreview();
+  });
+  document.addEventListener("keydown", event => {
+    if (peek && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePreview(preview.contains(document.activeElement));
+    }
+  }, true);
+  preview.addEventListener("click", event => {
+    if (!peek) return;
+    const row = event.target.closest("[data-preview-index]");
+    if (row) openPreviewChat(Number(row.dataset.previewIndex));
+    else if (event.target.closest("[data-preview-close]")) closePreview(true);
+    else if (event.target.closest("[data-preview-retry]")) restartPreview();
+  });
+  previewSearch.addEventListener("input", () => restartPreview(250));
+  previewList.addEventListener("scroll", () => {
+    if (!peek) return;
+    const first = Math.floor(previewList.scrollTop / rowHeight);
+    const last = Math.ceil((previewList.scrollTop + previewList.clientHeight) / rowHeight);
+    if (peek.index < first || peek.index >= last) peek.index = Math.min(first, Math.max(0, peek.total - 1));
+    renderPreviewWindow();
+  }, { passive: true });
+  preview.addEventListener("keydown", event => {
+    if (!peek || ![previewList, previewSearch].includes(event.target)) return;
+    const search = event.target === previewSearch;
+    if (event.key === "Enter" || (!search && event.key === " ")) {
+      event.preventDefault();
+      return openPreviewChat(peek.index);
+    }
+    if (search && event.key !== "ArrowDown") return;
+    const step = Math.max(1, Math.floor(previewList.clientHeight / rowHeight));
+    const next = { ArrowDown: search ? 0 : peek.index + 1, ArrowUp: peek.index - 1,
+      PageDown: peek.index + step, PageUp: peek.index - step, Home: 0, End: peek.total - 1 }[event.key];
+    if (!Number.isFinite(next)) return;
+    event.preventDefault();
+    if (next < 0) return previewSearch.focus();
+    peek.index = Math.max(0, Math.min(next, peek.total - 1));
+    previewList.focus({ preventScroll: true });
+    const top = peek.index * rowHeight;
+    if (top < previewList.scrollTop) previewList.scrollTop = top;
+    if (top + rowHeight > previewList.scrollTop + previewList.clientHeight) previewList.scrollTop = top + rowHeight - previewList.clientHeight;
+    renderPreviewWindow();
+  });
+
+  filters.addEventListener("scroll", () => { updateArrows(); closePreview(); }, { passive: true });
+  new ResizeObserver(() => { updateArrows(); closePreview(); }).observe(filters);
   bar.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button) return;
+    closePreview();
     if (button.hasAttribute("data-stage-edit")) return openEditor();
     if (button.hasAttribute("data-stage-retry")) return refresh();
     if (button.dataset.stageScroll) {
@@ -393,6 +633,7 @@ window.crmStages = (() => {
   list.addEventListener("dragstart", event => {
     const item = event.target.closest(".conversation-item");
     if (!item || !data || saving) return;
+    closePreview();
     dragging = changeFor(item.dataset.conversationId);
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-bormex-chat", "move");
@@ -410,7 +651,7 @@ window.crmStages = (() => {
     if (!dragging) return;
     event.preventDefault();
     const button = event.target.closest("[data-stage-filter]");
-    const target = button && button.dataset.stageFilter !== all.id && dragging.previousStageId !== button.dataset.stageFilter;
+    const target = button && dragging.previousStageId !== button.dataset.stageFilter;
     event.dataTransfer.dropEffect = target ? "move" : "none";
     bar.querySelector(".is-over")?.classList.remove("is-over");
     if (target) button.classList.add("is-over");
@@ -430,8 +671,9 @@ window.crmStages = (() => {
   });
 
   return {
-    matches, button, label, render, refresh, reset,
+    matches, button, render, refresh, reset, closePreview,
     get ready() { return Boolean(data); },
-    get filtered() { return selected !== all.id; },
+    get autoSelect() { return unavailable || Boolean(data && selected === data.defaultStageId); },
+    get filtered() { return Boolean(data && selected !== data.defaultStageId); },
   };
 })();
