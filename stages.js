@@ -122,6 +122,7 @@ window.crmStages = (() => {
       const label = escapeHtml(stage.name);
       const summary = `${label} · ${totals.map(describeTotal).join(" · ")} · todos los canales`;
       return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          style="--stage-length:${stage.name.length}"
           title="${summary}" aria-label="${summary}"
           aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
           aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
@@ -610,6 +611,8 @@ window.crmStages = (() => {
       const bounds = document.getElementById("crmView").getBoundingClientRect();
       preview.style.left = `${Math.max(8, Math.min(rect.left - bounds.left, bounds.width - preview.offsetWidth - 8))}px`;
       preview.style.top = `${rect.bottom - bounds.top + 4}px`;
+      // A wrapped row can start much lower. Shrink the contact list to fit below it.
+      preview.style.maxHeight = `calc(100dvh - ${rect.bottom + 12}px)`;
       restartPreview();
     }
     if (keyboard) previewList.focus({ preventScroll: true });
@@ -764,6 +767,10 @@ window.crmStages = (() => {
     const bounds = filters.getBoundingClientRect();
     if (event.clientX > bounds.right - 32) filters.scrollLeft += 24;
     if (event.clientX < bounds.left + 32) filters.scrollLeft -= 24;
+    if (filters.scrollHeight > filters.clientHeight && event.clientX >= bounds.left && event.clientX <= bounds.right) {
+      if (event.clientY > bounds.bottom - 16) filters.scrollTop += 16;
+      if (event.clientY < bounds.top + 16) filters.scrollTop -= 16;
+    }
   });
   bar.addEventListener("dragleave", event => {
     if (!bar.contains(event.relatedTarget)) bar.querySelector(".is-over")?.classList.remove("is-over");
@@ -778,6 +785,8 @@ window.crmStages = (() => {
 
   return {
     matches, button, render, refresh, requestTotals, reset, closePreview,
+    options() { return data?.stages.map(({ id, name, color }) => ({ id, name, color })) ?? []; },
+    stageIdFor(chatId) { return data ? current(chatId).id : ""; },
     reveal(id) {
       closePreview();
       if (data) selected = current(id).id;

@@ -99,3 +99,76 @@
   #messageToolDialog[open] > small { display: none; }
   #messageToolDialog .photo-grid { grid-template-columns: repeat(5,minmax(0,1fr)); }
 }
+
+/* Select in the thread without replacing live players or the user's draft. */
+#crmView #messageThread.is-forwarding ~ #replyForm { display:none !important; }
+#crmView #forwardBar:not([hidden]) {
+  grid-area:thread-reply; display:flex; align-items:center; gap:14px; min-height:68px;
+  padding:9px 18px; padding-bottom:max(9px,env(safe-area-inset-bottom));
+  background:white; box-shadow:0 -2px 8px #1635340d; color:#17332f; z-index:5;
+}
+#forwardBar > div { display:grid; gap:2px; margin-right:auto; font-size:15px; }
+#forwardBar small { color:#53676f; font-size:13px; }
+#crmView #forwardBar button {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  border:0; border-radius:24px; background:#007960; color:white; min-height:44px;
+  padding:0 18px; gap:9px; font-size:15px; font-weight:600; cursor:pointer;
+}
+#crmView #forwardBar [data-forward-cancel] { width:44px; padding:0; background:#eff3f4; color:#374e57; font-size:25px; }
+#crmView #forwardBar button:hover { filter:brightness(.94); }
+#crmView #forwardBar button:disabled { background:#e1e8e9; color:#647277; cursor:default; }
+#crmView #messageThread.is-forwarding {
+  padding-left:clamp(48px,5.5vw,88px); -webkit-user-select:none; user-select:none;
+}
+#crmView #messageThread.is-forwarding .message-tools { display:none; }
+#crmView #messageThread .can-pick {
+  cursor:pointer; max-width:min(660px,94%); -webkit-tap-highlight-color:transparent;
+}
+#crmView #messageThread .can-pick :is(a,button) { cursor:pointer; }
+#crmView #messageThread .can-pick :is(audio,video,input,.video-actions) { pointer-events:none; }
+#crmView #messageThread .can-pick.is-picked {
+  outline:2px solid #00876b; outline-offset:-1px; box-shadow:0 0 0 3px #00a88421;
+}
+#crmView #messageThread .can-pick:not(.is-picked):hover { outline:2px solid #00876b66; }
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]) {
+  position:absolute; display:grid; place-items:center; width:26px; height:26px; z-index:3;
+  padding:0; min-height:0; border:2px solid #768988; border-radius:50%; background:white;
+  top:min(50%,42px); transform:translateY(-50%); left:-37px; box-shadow:0 1px 4px #10353328;
+  font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; line-height:1; color:white;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part])::after {
+  content:""; position:absolute; inset:-9px; border-radius:50%;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]):is([aria-checked=true],[aria-checked=mixed]) {
+  background:#007960; border-color:white;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]):focus-visible {
+  outline:3px solid #394fc7; outline-offset:2px;
+}
+#crmView .album-item { min-width:0; position:relative; }
+#crmView #messageThread [data-forward-part] { top:6px; transform:none; right:6px; left:auto; }
+#crmView #messageThread .album-item:has([data-forward-part][aria-checked=true]) {
+  outline:3px solid #00876b; outline-offset:-1px; border-radius:8px;
+}
+#messageToolDialog:has([data-forward-results]) { width:min(490px,calc(100vw - 20px)); gap:10px; }
+#messageToolDialog .forward-filters {
+  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:8px; flex:none;
+}
+#messageToolDialog .forward-filters :is(input,select) {
+  min-width:0; width:100%; border:1px solid #cbdad7; border-radius:14px; font-size:16px;
+  background-color:white; color:#13282e; padding:10px 12px;
+}
+#messageToolDialog .forward-filters select { padding-right:25px; text-overflow:ellipsis; }
+#messageToolDialog [data-forward-heading] { color:#006550; font-weight:700; margin-left:5px; }
+#messageToolDialog [data-forward-results] { max-height:52dvh; }
+@media(max-width:530px) {
+  #crmView #forwardBar:not([hidden]) { min-height:60px; gap:8px; padding-inline:10px; }
+  #crmView #forwardBar [data-forward-next] { padding-inline:12px; font-size:14px; gap:6px; }
+  #forwardBar > div { font-size:14px; }
+  #forwardBar small { display:none; }
+  #messageToolDialog .forward-filters { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-height:480px) {
+  #messageToolDialog:has([data-forward-results]) { gap:6px; }
+  #messageToolDialog .tool-excerpt { padding-block:4px; }
+}

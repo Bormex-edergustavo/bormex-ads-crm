@@ -1,3 +1,7 @@
+function replyItemReady(item) {
+  return !item.error && (item.type === "text" ? !!item.text.trim() : !!item.prepared);
+}
+
 // Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
 async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
@@ -8,7 +12,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   };
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
-      draft.items.some(item => !item.prepared || item.error)) return;
+      !draft.items.every(replyItemReady)) return;
   const reply = draft.reply;
   if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
     throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
@@ -57,6 +61,11 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
       const item = draft.items[0];
       draft.index = draft.items.indexOf(item);
       const label = total > 1 ? `${total - draft.items.length + 1} de ${total} · ` : "";
+      if (item.type === "text") {
+        progress(label + "Enviando texto…");
+        await post(item.text.trim(), item, () => { draft.items.shift(); });
+        continue;
+      }
       if (!item.uploaded) {
         progress(label + "Subiendo archivo…");
         const uploaded = await upload(item, text => progress(label + text), recipient);
@@ -183,7 +192,7 @@ function createChatComposer({
     quote.classList.toggle("is-own", reply.own);
     quote.querySelector("button").disabled = Boolean(locked(active));
     const first = active.items[0];
-    const separateText = first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
+    const separateText = first?.type !== "text" && first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
     quote.querySelector("small").hidden = active.items.length < 2 && !separateText;
     input.setAttribute("aria-describedby", "composerQuoteText");
   }
@@ -242,7 +251,7 @@ function createChatComposer({
 
   function dispose(item) {
     item.controller?.abort();
-    URL.revokeObjectURL(item.url);
+    if (item.url) URL.revokeObjectURL(item.url);
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   }
 
@@ -261,7 +270,7 @@ function createChatComposer({
       const skip = document.createElement("button");
       skip.type = "button";
       skip.dataset.skipUncertain = "";
-      skip.textContent = active.uncertain.item ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      skip.textContent = active.uncertain.item?.file ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
       if (active.reply) skip.textContent = "Retirar mensaje y cita sin reenviarlos";
       feedback.append(" ", skip);
     }
@@ -275,7 +284,8 @@ function createChatComposer({
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
-    const pending = draft?.items.some(item => !item.prepared || item.error);
+    const pending = draft && !draft.items.every(replyItemReady);
+    const mixed = draft?.items.some(item => item.type === "text");
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
     renderQuote();
     form.classList.toggle("is-sending", Boolean(draft?.sending));
@@ -293,7 +303,7 @@ function createChatComposer({
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
       messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       wa && replyWindow.closed ? "Continuar en WhatsApp" :
-      pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
+      pending ? "Revisa los mensajes pendientes" : count > 1 ? `Enviar ${count} ${mixed ? "mensajes" : "archivos"}` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
     submit.dataset.count = count > 1 ? count : "";
@@ -306,12 +316,20 @@ function createChatComposer({
 
   function renderItem(draft, item) {
     const file = item.prepared || item.file;
-    byId("replyFilename").textContent = item.voice ? "Nota de voz" : file.name;
-    const size = item.prepared && item.file.size !== file.size
-      ? `${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : formatBytes(file.size);
+    const textOnly = item.type === "text";
+    const hasText = draft.items.some(it => it.type === "text");
+    const preview = byId("replyFilePreview");
+    preview.setAttribute("aria-label", hasText ? "Vista previa de mensajes" : "Vista previa de archivos");
+    thumbs.setAttribute("aria-label", hasText ? "Mensajes a enviar" : "Archivos a enviar");
+    const remove = preview.querySelector("[data-remove-reply-file]");
+    remove.title = textOnly ? "Quitar mensaje" : "Quitar archivo";
+    remove.setAttribute("aria-label", remove.title);
+    byId("replyFilename").textContent = textOnly ? "Mensaje de texto" : item.voice ? "Nota de voz" : file.name;
+    const detail = textOnly ? "" : item.prepared && item.file.size !== file.size
+      ? ` · ${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : ` · ${formatBytes(file.size)}`;
     const video = item.type === "video";
     const silent = video && (item.mute || item.sourceHasAudio === false);
-    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}${silent && item.prepared ? " · Sin audio" : ""}`;
+    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length}${detail}${silent && item.prepared ? " · Sin audio" : ""}`;
     const audio = byId("replyVideoAudio");
     audio.hidden = !video || item.sourceHasAudio === false;
     if (!audio.hidden) {
@@ -325,18 +343,27 @@ function createChatComposer({
     const download = byId("replyDownload");
     // Never offer the original with sound while a silent copy is pending or failed.
     const pendingMute = item.mute && !item.prepared;
-    if (pendingMute) download.removeAttribute("href");
+    if (textOnly || pendingMute) download.removeAttribute("href");
     else download.href = item.url;
-    download.download = file.name;
-    download.hidden = pendingMute || (!item.prepared && item.type === "document");
-    form.querySelector('[data-step="-1"]').hidden = draft.index === 0;
-    form.querySelector('[data-step="1"]').hidden = draft.index + 1 === draft.items.length;
-    const source = pendingMute ? "" : item.previewUrl || item.url;
+    download.download = file?.name || "";
+    download.hidden = textOnly || pendingMute || (!item.prepared && item.type === "document");
+    const prev = form.querySelector('[data-step="-1"]'), next = form.querySelector('[data-step="1"]');
+    prev.hidden = draft.index === 0;
+    next.hidden = draft.index + 1 === draft.items.length;
+    prev.setAttribute("aria-label", hasText ? "Mensaje anterior" : "Archivo anterior");
+    next.setAttribute("aria-label", hasText ? "Mensaje siguiente" : "Archivo siguiente");
+    const source = textOnly ? item : pendingMute ? "" : item.previewUrl || item.url;
     if (previewed !== source) {
       body.querySelector("audio,video")?.pause();
       body.replaceChildren();
       previewed = source;
-      if (pendingMute) {
+      if (textOnly) {
+        const card = document.createElement("div");
+        card.className = "reply-text-preview";
+        card.dir = "auto";
+        card.textContent = item.text;
+        body.append(card);
+      } else if (pendingMute) {
         body.textContent = "Video sin audio";
       } else if (item.type === "document") {
         const card = document.createElement("div");
@@ -360,14 +387,15 @@ function createChatComposer({
         body.append(media);
       }
     }
-    const key = draft.items.map(it => it.url + (it.error ? "!" : it.prepared ? "+" : "-")).join();
+    const states = draft.items.map(it => replyItemReady(it) ? "" : it.error || it.type === "text" ? "invalid" : "pending");
+    const key = draft.items.map((it, i) => (it.url || "text") + states[i]).join();
     if (key !== thumbnailKey) {
       thumbnailKey = key;
       thumbs.innerHTML = draft.items.map((it, i) => {
-        const label = escapeHtml(it.file.name);
-        const ext = it.file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "DOC";
-        const badge = { video: "▶", audio: "♫", document: it.shareLink ? "Enlace" : ext }[it.type];
-        return `<button type="button" data-thumb="${i}" aria-label="${i + 1}. ${label}" title="${label}" class="${it.error ? "invalid" : it.prepared ? "" : "pending"}">${badge || `<img alt="" src="${it.url}">`}</button>`;
+        const label = escapeHtml(it.file?.name || "Mensaje de texto");
+        const ext = it.file?.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "DOC";
+        const badge = { text: "Texto", video: "▶", audio: "♫", document: it.shareLink ? "Enlace" : ext }[it.type];
+        return `<button type="button" data-thumb="${i}" aria-label="${i + 1}. ${label}" title="${label}" class="${states[i]}">${badge || `<img alt="" src="${it.url}">`}</button>`;
       }).join("");
     }
     [...thumbs.children].forEach((btn, i) => {
@@ -378,12 +406,14 @@ function createChatComposer({
       }
     });
     const info = byId("replyPreparation");
-    const problem = draft.items.findIndex(it => it.error);
-    const preparing = draft.items.findIndex(it => !it.prepared && !it.error);
+    const problem = states.indexOf("invalid"), preparing = states.indexOf("pending");
     info.hidden = draft.sending || (problem < 0 && preparing < 0 && item.prepared === item.file && !item.shareLink);
     info.classList.toggle("is-error", problem >= 0);
     if (!info.hidden) {
-      if (item.error) {
+      if (problem >= 0 && draft.items[problem].type === "text") {
+        if (problem === draft.index) info.textContent = "Escribe un mensaje o quítalo de la selección.";
+        else info.innerHTML = `<button type="button" data-thumb="${problem}">Completar el mensaje ${problem + 1}</button>`;
+      } else if (item.error) {
         const action = item.canShareLink ? '<button type="button" data-share-link>Usar enlace de 7 días</button>'
           : `<button type="button" data-retry-prepare>${item.convertible ? "Convertir copia a MP4" : "Reintentar preparación"}</button>`;
         info.innerHTML = `${escapeHtml(item.error)} ${action}`;
@@ -416,7 +446,7 @@ function createChatComposer({
     }
     const text = (item || draft)?.text || "";
     if (input.value !== text) input.value = text;
-    input.placeholder = !item ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
+    input.placeholder = !item || item.type === "text" ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
       ? "Texto aparte (opcional)" : "Añade un comentario";
     input.setAttribute("aria-label", input.placeholder);
     showFeedback();
@@ -496,14 +526,24 @@ function createChatComposer({
 
   function addFiles(draft, files, voice = false, videoOptions = {}) {
     if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
+    addEntries(draft, [...files].map((file, index) => ({ file, text: index === 0 ? draft.text : "" })), voice, videoOptions);
+  }
+
+  // A selected message remains its own editable entry even when it sits
+  // between two photos. The order belongs to the user, not to media loading.
+  function addEntries(draft, entries, voice = false, videoOptions = {}) {
     if (draft === active) form.querySelectorAll("details").forEach(menu => { menu.open = false; });
     draft.index = draft.items.length;
-    for (const file of files) {
+    draft.text = "";
+    for (const { file, text = "" } of entries) {
+      if (!file) {
+        draft.items.push({ type: "text", text });
+        continue;
+      }
       const item = {
         file, voice, type: voice ? "audio" : getMediaFileType(file), url: URL.createObjectURL(file),
-        text: draft.text, prepared: null, uploaded: null, ...videoOptions,
+        text, prepared: null, uploaded: null, ...videoOptions,
       };
-      draft.text = "";
       draft.items.push(item);
       prepare(draft, item);
     }
@@ -524,17 +564,26 @@ function createChatComposer({
 
   function prepareForward(id, content) {
     if (!canEdit() || active.conversation.id !== id || !canForwardTo(id)) return false;
-    const { text = "", files = [] } = content || {};
-    if (typeof text !== "string" || !Array.isArray(files) || (!files.length && !text.trim())) return false;
-    for (const file of files) {
-      if (!(file instanceof File) || !file.size) return false;
+    const { text = "", files = [], entries } = content || {};
+    const validFile = file => file instanceof File && file.size > 0;
+    if (typeof text !== "string" || !Array.isArray(files)) return false;
+    if (entries !== undefined) {
+      if (!Array.isArray(entries) || !entries.length || text || files.length) return false;
+      for (const entry of entries) {
+        if (!entry || (entry.text !== undefined && typeof entry.text !== "string")) return false;
+        if (entry.file === undefined ? !entry.text?.trim() : !validFile(entry.file)) return false;
+      }
+    } else {
+      if (!files.length && !text.trim()) return false;
+      for (const file of files) if (!validFile(file)) return false;
     }
     // Copy only the editable content. Uploads and replies
     // from the original conversation must never follow it to another chat.
     const draft = active;
     draft.text = text;
     try {
-      if (files.length) addFiles(draft, files);
+      if (entries) addEntries(draft, entries);
+      else if (files.length) addFiles(draft, files);
       else {
         setFeedback(draft);
         refresh(draft);
@@ -570,7 +619,7 @@ function createChatComposer({
     const removed = draft.items.splice(all ? 0 : draft.index, all ? draft.items.length : 1);
     removed.forEach(dispose);
     draft.index = Math.max(0, Math.min(draft.index, draft.items.length - 1));
-    if (!draft.items.length) draft.text = removed[0]?.text || "";
+    if (!draft.items.length) draft.text = removed[0]?.type === "text" ? "" : removed[0]?.text || "";
     draft.notice = "";
     draft.error = false;
     refresh(draft);
@@ -655,7 +704,13 @@ function createChatComposer({
 
   input.addEventListener("input", () => {
     if (!canEdit()) return;
-    (selected(active) || active).text = input.value;
+    const item = selected(active) || active;
+    const wasEmpty = !item.text.trim();
+    item.text = input.value;
+    if (item.type === "text") {
+      body.querySelector(".reply-text-preview").textContent = item.text;
+      if (wasEmpty !== !item.text.trim()) renderItem(active, item);
+    }
     if (active.notice && !active.error) setFeedback(active);
     sizeInput();
     updateButtons();
@@ -1116,14 +1171,14 @@ function createChatComposer({
     const pendingCheck = replyWindow.pending || messenger.pending;
     if (pendingCheck) {
       if (draft.checking) return;
-      const value = input.value, items = draft.items.slice(), reply = draft.reply;
+      const value = input.value, items = draft.items.map(item => ({ item, text: item.text })), reply = draft.reply;
       draft.checking = true;
       const confirmed = messenger.confirmed;
       try { await pendingCheck; } finally { draft.checking = false; }
       if (messenger.pending || confirmed !== messenger.confirmed) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
-          items.some((item, i) => item !== draft.items[i])) return;
+          items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
     }
     if (replyWindow.closed) {
       if (draft.conversation.channel === "whatsapp") {
@@ -1191,7 +1246,7 @@ function createChatComposer({
         ? "Venció el envío normal. Si respondes a una consulta pendiente, marca la casilla y pulsa Enviar."
         : error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
-      const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
+      const subject = draft.uncertain?.item?.file?.name || draft.uncertain?.text.slice(0, 60);
       const uncertain = `No se pudo confirmar el envío de «${subject}». Revisa el chat antes de continuar. El mensaje no se reenviará.`;
       setFeedback(draft, [historyError, draft.uncertain ? uncertain : rejected].filter(Boolean).join(" "), true);
     } finally {
@@ -1207,7 +1262,7 @@ function createChatComposer({
     }
   }
 
-  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.length,
+  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.some(it => it.file),
     observeWindow(messages) {
       replyWindow.observe(messages);
       messenger.observe(messages);
@@ -1442,7 +1497,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session, items = draft?.items || [];
     const item = items[draft?.index || 0];
     const ready = active(s) && s.closed && draft?.conversation?.id === s.id &&
-      (text || item) && items.every(i => i.prepared && !i.error);
+      (text || item) && items.every(replyItemReady);
     notice.hidden = !ready;
     share.onclick = null;
     share.hidden = save.hidden = true;
@@ -1455,18 +1510,22 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     native.hidden = !/^\d{7,15}$/.test(phone);
     if (native.hidden) native.removeAttribute("href");
     else native.href = "https://wa.me/" + phone + (text ? "?text=" + encodeURIComponent(text) : "");
-    const files = items.map(i => i.prepared);
+    // A native share cannot preserve interleaved texts and files. Hand off
+    // the focused entry only so the user can keep the order without repeats.
+    const mixed = items.some(i => i.type === "text");
+    const files = mixed ? (item?.prepared ? [item.prepared] : []) : items.map(i => i.prepared);
     const payload = { files };
     if (text && files.length === 1) payload.text = text;
-    if (item) {
+    if (item?.prepared) {
       save.hidden = false;
       save.href = item.url;
       save.download = item.prepared.name;
       save.textContent = files.length > 1 ? "Guardar selección" : "Guardar";
       try { share.hidden = !(navigator.share && navigator.canShare?.(payload)); } catch {}
     }
-    hint.textContent = draft.reply ? "La cita queda en el CRM." :
-      !item ? "Completa el envío en WhatsApp." : share.hidden ? "Guarda y adjunta el archivo en el chat." :
+    hint.textContent = mixed && items.length > 1 ? "Solo se abre este mensaje. Los demás quedan en tu borrador." :
+      draft.reply ? "La cita queda en el CRM." :
+      !item?.prepared ? "Completa el envío en WhatsApp." : share.hidden ? "Guarda y adjunta el archivo en el chat." :
       files.length > 1 ? "Elige el contacto. Los comentarios quedan aquí." : "Elige WhatsApp y el contacto.";
     if (!share.hidden) {
       share.textContent = files.length > 1 ? "Compartir " + files.length : "Compartir";

@@ -41,6 +41,22 @@
 }
 #crmView .composer-quote button:focus-visible { outline: 2px solid #008069; }
 #crmView .composer-quote button:disabled { opacity: .45; cursor: default; }
+#crmView #replyPreviewBody .reply-text-preview {
+  box-sizing: border-box;
+  max-width: min(520px, calc(100% - 88px));
+  max-height: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #d9fdd3;
+  color: #111b21;
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 1px 2px #0b141a21;
+}
+#crmView #replyPreviewBody .reply-text-preview:empty { display: none; }
 @media (max-width: 380px) {
   #crmView #composerQuoteText > div { flex-direction: column; gap: 0; }
   #crmView #composerQuoteText strong { max-width: 100%; }

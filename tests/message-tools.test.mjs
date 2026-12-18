@@ -10,13 +10,14 @@ const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function mount() {
   const store = new Map(), paths = [], cleared = [];
-  const node = {children:[], addEventListener(){}, setAttribute(){}, replaceChildren(){},
+  const node = {children:[], addEventListener(){}, setAttribute(){}, replaceChildren(){}, querySelectorAll:()=>[],
     classList:{remove(){}}, querySelector:()=>node };
   const ctx = {
     document:{ addEventListener(){}, createElement:()=>node, getElementById:()=>node, body:{append(){}} },
     window: node, localStorage:{ getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v) },
     accessRole:"sales", escapeHtml: String, state:{messages:[],conversations:[]},
     activeConversationId:"c", getActiveView:()=>"crm", AbortController, URL,
+    normalizeInboxSearch:s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim(),
     Image:class { naturalWidth=12; async decode(){} },
     getConversationDisplayName: c => c.name, clearTimeout,
     chatComposer:{clearRemovedReply(id){cleared.push(id);}}, renderCrm(){},
@@ -24,7 +25,7 @@ function mount() {
     getAttachmentType:a=>a.type, mediaUrlFilename:()=> "foto.jpg", File,
   };
   const actions = runInNewContext(source.replace("return { isRemoved,",
-    "return { save, bodyText, chatPhotos, photoAsset, prepare, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
+    "return { save, bodyText, chatPhotos, photoAsset, prepare, toggleParts, current, orderContacts, contactMatches, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
   const ui = runInNewContext(controls.replace("return { sync,","return { quote, sync,") + "\nmessageActions", ctx);
   return { actions,ui,ctx,store,paths,cleared };
 }
@@ -210,4 +211,66 @@ test("Internal photos are read privately and stripped of request metadata before
   assert.equal(drafts[0].content.text,"");
   assert.equal(drafts[0].content.files[0].name,"foto-1.png");
   assert.equal(drafts[0].content.files.length,2);
+});
+
+test("Thread selection allows individual album photos, whole albums and edits in click order", async () => {
+  const {actions,ctx,s,target,paths,drafts} = gallery();
+  const [album] = ctx.state.messages;
+  const other = {...message, id:"text",direction:"outbound",text:"Segundo mensaje",replyToId:"not-shared"};
+  ctx.state.messages = [album,other];
+  s.inline = new Map();
+  actions.toggleParts(s,album);
+  assert.equal(s.inline.size,3);
+  actions.toggleParts(s,album);
+  assert.equal(s.inline.size,0);
+  actions.toggleParts(s,album,2);
+  actions.toggleParts(s,other);
+  actions.toggleParts(s,album,0);
+  s.photos = [...s.inline.values()];
+  s.picked = null;
+  // A fresh page of history and read receipts must not alter the selection.
+  ctx.state.messages = [{...message,id:"older"},other,{...album,status:"read"}];
+  assert.equal(actions.current(s),s);
+  assert.equal(paths.length,0);
+  await actions.prepare(s,target);
+  assert.deepEqual(paths,["/api/media/message/msg/2/foto.jpg","/api/media/whatsapp/123/foto.jpg?photo=1"]);
+  const {entries} = drafts[0].content;
+  assert.deepEqual(Array.from(entries,e=>e.file?.name || e.text),["foto-1.png",other.text,"foto-3.png"]);
+  assert.deepEqual(entries.map(e=>Object.keys(e)).flat().join(","),"file,text,file");
+});
+
+test("Only selected content invalidates the selection when a message changes or disappears", () => {
+  const {actions,ctx,s} = gallery();
+  const [album] = ctx.state.messages;
+  const text = {...message,id:"second"};
+  ctx.state.messages = [album,text];
+  s.inline = new Map();
+  actions.toggleParts(s,album,0);
+  actions.toggleParts(s,text);
+  actions.toggleParts(s,album,0);
+  ctx.state.messages = [text];
+  assert.equal(actions.current(s),s);
+  for (const change of [{text:"otro"}, {deleted:true}, {channel:"messenger"}, {conversationId:"unrelated"}]) {
+    ctx.state.messages = [{...text,...change}];
+    assert.equal(actions.current(s),undefined);
+  }
+  ctx.state.messages = [text];
+  ctx.activeConversationId = "different";
+  assert.equal(actions.current(s),undefined);
+});
+
+test("The first ten recipients are recent conversations across channels, without a pinned source or address book entries", () => {
+  const {actions} = mount();
+  const contacts = new Map();
+  for (let i=0;i<14;i++) {
+    const id = i ? String(i) : "c";
+    contacts.set(id,{id,channel:i%2?"whatsapp":"messenger", lastAt:new Date(1700000000000+i*1000).toISOString(),lastMessage:"Hola"});
+  }
+  const saved = {id:"saved",channel:"whatsapp",name:"José Luis",phone:"+52 22-33",lastAt:"2026-01-01",lastMessage:""};
+  contacts.set(saved.id,saved);
+  assert.deepEqual(Array.from(actions.orderContacts(contacts,true),c=>c.id),["13","12","11","10","9","8","7","6","5","4"]);
+  assert.equal(actions.orderContacts(contacts,false).length,15);
+  assert.equal(actions.contactMatches(saved,"jose"),true);
+  assert.equal(actions.contactMatches(saved,"522233"),true);
+  assert.equal(actions.contactMatches(saved,"nadie"),false);
 });

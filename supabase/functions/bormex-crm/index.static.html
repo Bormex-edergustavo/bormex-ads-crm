@@ -2669,6 +2669,79 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #messageToolDialog .photo-grid { grid-template-columns: repeat(5,minmax(0,1fr)); }
 }
 
+/* Select in the thread without replacing live players or the user's draft. */
+#crmView #messageThread.is-forwarding ~ #replyForm { display:none !important; }
+#crmView #forwardBar:not([hidden]) {
+  grid-area:thread-reply; display:flex; align-items:center; gap:14px; min-height:68px;
+  padding:9px 18px; padding-bottom:max(9px,env(safe-area-inset-bottom));
+  background:white; box-shadow:0 -2px 8px #1635340d; color:#17332f; z-index:5;
+}
+#forwardBar > div { display:grid; gap:2px; margin-right:auto; font-size:15px; }
+#forwardBar small { color:#53676f; font-size:13px; }
+#crmView #forwardBar button {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  border:0; border-radius:24px; background:#007960; color:white; min-height:44px;
+  padding:0 18px; gap:9px; font-size:15px; font-weight:600; cursor:pointer;
+}
+#crmView #forwardBar [data-forward-cancel] { width:44px; padding:0; background:#eff3f4; color:#374e57; font-size:25px; }
+#crmView #forwardBar button:hover { filter:brightness(.94); }
+#crmView #forwardBar button:disabled { background:#e1e8e9; color:#647277; cursor:default; }
+#crmView #messageThread.is-forwarding {
+  padding-left:clamp(48px,5.5vw,88px); -webkit-user-select:none; user-select:none;
+}
+#crmView #messageThread.is-forwarding .message-tools { display:none; }
+#crmView #messageThread .can-pick {
+  cursor:pointer; max-width:min(660px,94%); -webkit-tap-highlight-color:transparent;
+}
+#crmView #messageThread .can-pick :is(a,button) { cursor:pointer; }
+#crmView #messageThread .can-pick :is(audio,video,input,.video-actions) { pointer-events:none; }
+#crmView #messageThread .can-pick.is-picked {
+  outline:2px solid #00876b; outline-offset:-1px; box-shadow:0 0 0 3px #00a88421;
+}
+#crmView #messageThread .can-pick:not(.is-picked):hover { outline:2px solid #00876b66; }
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]) {
+  position:absolute; display:grid; place-items:center; width:26px; height:26px; z-index:3;
+  padding:0; min-height:0; border:2px solid #768988; border-radius:50%; background:white;
+  top:min(50%,42px); transform:translateY(-50%); left:-37px; box-shadow:0 1px 4px #10353328;
+  font-weight:700; font-size:13px; font-variant-numeric:tabular-nums; line-height:1; color:white;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part])::after {
+  content:""; position:absolute; inset:-9px; border-radius:50%;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]):is([aria-checked=true],[aria-checked=mixed]) {
+  background:#007960; border-color:white;
+}
+#crmView #messageThread :is([data-forward-pick],[data-forward-part]):focus-visible {
+  outline:3px solid #394fc7; outline-offset:2px;
+}
+#crmView .album-item { min-width:0; position:relative; }
+#crmView #messageThread [data-forward-part] { top:6px; transform:none; right:6px; left:auto; }
+#crmView #messageThread .album-item:has([data-forward-part][aria-checked=true]) {
+  outline:3px solid #00876b; outline-offset:-1px; border-radius:8px;
+}
+#messageToolDialog:has([data-forward-results]) { width:min(490px,calc(100vw - 20px)); gap:10px; }
+#messageToolDialog .forward-filters {
+  display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:8px; flex:none;
+}
+#messageToolDialog .forward-filters :is(input,select) {
+  min-width:0; width:100%; border:1px solid #cbdad7; border-radius:14px; font-size:16px;
+  background-color:white; color:#13282e; padding:10px 12px;
+}
+#messageToolDialog .forward-filters select { padding-right:25px; text-overflow:ellipsis; }
+#messageToolDialog [data-forward-heading] { color:#006550; font-weight:700; margin-left:5px; }
+#messageToolDialog [data-forward-results] { max-height:52dvh; }
+@media(max-width:530px) {
+  #crmView #forwardBar:not([hidden]) { min-height:60px; gap:8px; padding-inline:10px; }
+  #crmView #forwardBar [data-forward-next] { padding-inline:12px; font-size:14px; gap:6px; }
+  #forwardBar > div { font-size:14px; }
+  #forwardBar small { display:none; }
+  #messageToolDialog .forward-filters { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-height:480px) {
+  #messageToolDialog:has([data-forward-results]) { gap:6px; }
+  #messageToolDialog .tool-excerpt { padding-block:4px; }
+}
+
 </style>
     <style>
 /* Uses the same green/blue theme and motion preferences as Confirmaciones. */
@@ -3025,6 +3098,22 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 }
 #crmView .composer-quote button:focus-visible { outline: 2px solid #008069; }
 #crmView .composer-quote button:disabled { opacity: .45; cursor: default; }
+#crmView #replyPreviewBody .reply-text-preview {
+  box-sizing: border-box;
+  max-width: min(520px, calc(100% - 88px));
+  max-height: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #d9fdd3;
+  color: #111b21;
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 1px 2px #0b141a21;
+}
+#crmView #replyPreviewBody .reply-text-preview:empty { display: none; }
 @media (max-width: 380px) {
   #crmView #composerQuoteText > div { flex-direction: column; gap: 0; }
   #crmView #composerQuoteText strong { max-width: 100%; }
@@ -3309,7 +3398,36 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #stageFilters button { font-size: 12px; }
   #stageFilters [data-stage-filter] { padding-inline: 9px; }
 }
-@media (max-width: 1220px) {
+@media (min-width: 1024px) {
+  /* Keep the counters together. Let longer names use two lines before
+     wrapping complete buttons onto another row on larger boards. */
+  #stageFilters {
+    flex-wrap: wrap; align-items: stretch; gap: 2px;
+    overflow-x: hidden; overflow-y: auto; max-height: max(140px, 34dvh);
+    scrollbar-width: thin; scroll-padding-inline: 0;
+  }
+  #stageFilters::-webkit-scrollbar { display: block; width: 6px; }
+  #stageFilters [data-stage-filter] {
+    flex: clamp(10, var(--stage-length), 24) 1 0; max-width: 224px; padding: 4px;
+  }
+  #stageFilters .stage-label {
+    flex: 1; display: block; align-content: center; max-width: 100%; white-space: normal;
+    text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  }
+  #stageFilters .stage-label .stage-dot { margin-inline-end: 4px; }
+  #stageFilters .stage-label > span { max-width: none; white-space: normal; overflow: visible; }
+  #stageFilters .stage-totals { min-width: 68px; justify-content: center; gap: 3px; }
+  #stageFilters [data-stage-count] { min-width: 30px; padding-inline: 4px; gap: 3px; }
+  #stageFilters [data-stage-count] svg { width: 13px; height: 13px; }
+}
+@media (min-width: 1024px) and (max-width: 1440px) {
+  #stageBar { gap: 2px; padding-inline: 6px; }
+  #stageBar button[data-stage-edit], #stageBar .team-shortcuts button[data-team-open] {
+    gap: 4px; padding-inline: 6px; font-size: 12px;
+  }
+  #stageBar button[data-stage-edit] svg, #stageBar .team-shortcuts button svg { width: 16px; height: 16px; }
+}
+@media (max-width: 1023px) {
   #stageBar [data-stage-edit] span { display: none; }
 }
 @media (max-width: 1020px) {
@@ -3340,6 +3458,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
    usable above either pane and does not resize the open conversation. */
 #stageFilters button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #7fbeac; color: #006453; }
 #stagePreview {
+  display: flex; flex-direction: column;
   position: absolute; z-index: 19; width: min(398px, calc(100% - 16px)); max-height: calc(100dvh - 64px);
   border: 1px solid #e5ece9; border-radius: 16px; background: #fff; overflow: auto;
   box-shadow: 0 6px 28px #0b252626, 0 2px 6px #0b141a0c; padding: 8px;
@@ -3455,14 +3574,16 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before {
     content: "";
     position: absolute;
-    inset: 0 auto 0 0;
+    inset: 0 auto auto 0;
     pointer-events: none;
     z-index: -1;
     border-radius: 24px;
     width: var(--crm-stage-width);
-    transform: translateX(var(--crm-stage-x));
+    height: var(--crm-stage-height);
+    transform: translate(var(--crm-stage-x), var(--crm-stage-y));
     background: #dcf8e7;
-    transition: transform var(--crm-stage-duration) var(--crm-ease), width var(--crm-stage-duration) var(--crm-ease);
+    transition: transform var(--crm-stage-duration) var(--crm-ease), width var(--crm-stage-duration) var(--crm-ease),
+      height var(--crm-stage-duration) var(--crm-ease);
   }
   #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"] {
     background: transparent;
@@ -4295,6 +4416,13 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                 <button class="chat-icon-button" data-close-thread-search type="button" title="Cerrar búsqueda" aria-label="Cerrar búsqueda"><i data-lucide="x"></i></button>
               </div>
               <div class="message-thread" id="messageThread" aria-label="Mensajes"></div>
+              <div id="forwardBar" role="group" aria-label="Selección para reenviar" hidden>
+                <button type="button" data-forward-cancel aria-label="Cancelar selección" title="Cancelar selección (Esc)">×</button>
+                <div><strong data-forward-count role="status"></strong><small>Marca los mensajes en el chat</small></div>
+                <button type="button" data-forward-next>Reenviar
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 7 7-7 7v-4.4c-5.6 0-9.1 1-12.7 6C4 12.4 7 8.4 15 8.4z"/></svg>
+                </button>
+              </div>
               <form class="reply-box" id="replyForm">
                 <section id="replyFilePreview" class="reply-file-preview" hidden aria-label="Vista previa de archivos">
                   <header class="reply-preview-top">
@@ -5101,6 +5229,7 @@ const messageTools = (() => {
   dialog.setAttribute("aria-labelledby", "messageToolTitle");
   document.body.append(dialog);
   const thread = document.getElementById("messageThread");
+  const bar = document.getElementById("forwardBar");
   let session, cachedKey, removed, latest;
 
   // No message contents, contact names or credentials in this preference.
@@ -5221,6 +5350,13 @@ const messageTools = (() => {
     if (s !== session || s.role !== accessRole || getActiveView() !== "crm" || !accessRole || accessRole === "guest") return;
     if (s.team) return s.team.valid() && s.team;
     if (s.chat !== activeConversationId) return;
+    if (s.inline) {
+      for (const item of s.inline.values()) {
+        const row = sourceRow(s, item);
+        if (!row || bodyText(row) !== item.body) return;
+      }
+      return s;
+    }
     if (s.picked && [...s.picked].some(i => !photoSource(s,s.photos[i]))) return;
     // A deletion can arrive while the picker is still open. Discard only
     // the withdrawn thumbnail if the selection itself is unaffected.
@@ -5233,6 +5369,7 @@ const messageTools = (() => {
     return state.messages.find(m => m.id === s.id && m.conversationId === s.chat && canRemove(m));
   }
   function close() {
+    if (session?.inline) endSelection();
     if (session?.assets) stopGrid(session);
     dialog.classList.remove("photo-picker");
     session?.request?.abort();
@@ -5324,16 +5461,20 @@ const messageTools = (() => {
       ? [{ id:m.id, at:m.at, index, key:signature(m), channel:m.channel }] : []));
   }
 
-  function photoSource(s, photo) {
-    if (s.team) return s.team.valid() && photo.file;
+  function sourceRow(s, item) {
     const rows = history(s.chat);
     if (s.rows !== rows) {
       s.rows = rows;
       s.byId = new Map(rows.map(m => [m.id, m]));
     }
-    const m = s.byId.get(photo.id);
-    if (m && canForward(m) && m.channel === photo.channel && signature(m) === photo.key &&
-        isPhoto(attachments(m)[photo.index])) return m;
+    const m = s.byId.get(item.id);
+    if (m && canForward(m) && m.channel === item.channel && signature(m) === item.key) return m;
+  }
+
+  function photoSource(s, photo) {
+    if (s.team) return s.team.valid() && photo.file;
+    const m = sourceRow(s, photo);
+    if (m && isPhoto(attachments(m)[photo.index])) return m;
   }
 
   function releasePhoto(s, i) {
@@ -5567,46 +5708,200 @@ const messageTools = (() => {
     };
   }
 
+  // Save identifiers and the revision seen at click time. Never rely on the
+  // visual row number; older history and incoming messages can both move it.
+  const partKey = (id, index) => index + ":" + id;
+  function toggleParts(s, m, only) {
+    const files = attachments(m);
+    const indices = only != null ? [only] : files.length ? files.map((_, i) => i) : [-1];
+    const remove = indices.every(i => s.inline.has(partKey(m.id, i)));
+    for (const index of indices) {
+      const key = partKey(m.id, index);
+      if (remove) s.inline.delete(key);
+      else if (!s.inline.has(key)) s.inline.set(key, {
+        id:m.id, channel:m.channel, index, key:signature(m), body:bodyText(m),
+        photo:!!isPhoto(files[index]) && m.type !== "sticker",
+      });
+    }
+  }
+
+  function selectionLabel(s) {
+    const n = s.inline?.size ?? s.picked.size;
+    if (!n) return "Sin selección";
+    if (!s.inline || [...s.inline.values()].every(p => p.photo)) return n === 1 ? "1 foto" : n + " fotos";
+    return n === 1 ? "1 elemento" : n + " elementos";
+  }
+
+  function mark(parent, attribute, label, checked, order) {
+    let button = parent.querySelector("[" + attribute + "]");
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute(attribute, "");
+      button.setAttribute("role", "checkbox");
+      button.setAttribute("aria-label", label);
+      parent.append(button);
+    }
+    button.setAttribute("aria-checked", String(checked));
+    button.textContent = order || (checked === "mixed" ? "−" : checked ? "✓" : "");
+  }
+
+  function syncForward() {
+    const s = session;
+    if (!s?.inline) return;
+    if (!current(s)) return close();
+    const order = new Map([...s.inline.keys()].map((key,i) => [key,i+1]));
+    const rows = new Map(history(s.chat).map(m => [m.id, m]));
+    for (const bubble of thread.querySelectorAll(".message-bubble")) {
+      const id = bubble.dataset.threadKey.slice(4);
+      const m = rows.get(id);
+      if (!canForward(m)) {
+        clearMarks(bubble);
+        continue;
+      }
+      const count = attachments(m).length;
+      const position = order.get(partKey(id, count ? 0 : -1));
+      let checked = !!position;
+      if (count > 1) {
+        let selected = 0;
+        for (const part of bubble.querySelectorAll("[data-album-index]")) {
+          const index = Number(part.dataset.albumIndex);
+          const value = order.get(partKey(id, index));
+          if (value) selected++;
+          mark(part, "data-forward-part", "Seleccionar archivo " + (index+1) + " de " + count, !!value, value);
+        }
+        checked = selected === count ? true : selected ? "mixed" : false;
+      }
+      const label = count > 1 ? "Seleccionar los " + count + " archivos" : "Seleccionar " + messageActions.preview(m).slice(0,90);
+      mark(bubble, "data-forward-pick", label, checked, count > 1 ? "" : position);
+      bubble.classList.add("can-pick");
+      bubble.classList.toggle("is-picked", !!checked);
+    }
+    bar.querySelector("[data-forward-count]").textContent = selectionLabel(s);
+    bar.querySelector("[data-forward-next]").disabled = !s.inline.size;
+  }
+
+  function clearMarks(bubble) {
+    bubble.querySelectorAll("[data-forward-pick],[data-forward-part]").forEach(el => el.remove());
+    bubble.classList.remove("can-pick", "is-picked");
+  }
+
+  function endSelection() {
+    bar.hidden = true;
+    thread.classList.remove("is-forwarding");
+    thread.querySelectorAll(".can-pick").forEach(clearMarks);
+  }
+
+  function forward(m) {
+    if (!canForward(m) || thread.dataset.conversationId !== m.conversationId) return;
+    close();
+    const s = session = {chat:m.conversationId, role:accessRole, inline:new Map()};
+    toggleParts(s, m);
+    if (!current(s)) return close();
+    const anchor = [...thread.children].find(el => el.dataset.threadKey === "msg:" + m.id);
+    const top = anchor?.getBoundingClientRect().top;
+    thread.classList.add("is-forwarding");
+    bar.hidden = false;
+    syncForward();
+    if (anchor) {
+      thread.scrollTop += anchor.getBoundingClientRect().top - top;
+      anchor.querySelector("[data-forward-pick]")?.focus({preventScroll:true});
+    }
+  }
+
+  thread.addEventListener("pointerdown", event => {
+    if (session?.inline && event.target.closest(".message-bubble")) event.stopImmediatePropagation();
+  }, true);
+  thread.addEventListener("click", event => {
+    const s = session;
+    if (!s?.inline || dialog.open) return;
+    const bubble = event.target.closest(".message-bubble");
+    if (!bubble) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!current(s)) return close();
+    const m = history(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
+    if (!canForward(m)) return;
+    const part = event.target.closest("[data-album-index]");
+    toggleParts(s, m, part ? Number(part.dataset.albumIndex) : null);
+    syncForward();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !session?.inline || dialog.open || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    close();
+  });
+  bar.addEventListener("click", event => {
+    const s = session;
+    if (!s?.inline || dialog.open) return;
+    if (event.target.closest("[data-forward-cancel]")) return close();
+    if (!event.target.closest("[data-forward-next]") || !s.inline.size) return;
+    s.photos = [...s.inline.values()];
+    s.picked = s.photos.every(p => p.photo) ? new Set(s.photos.keys()) : null;
+    // A previous set of previews may still be unwinding after going back.
+    s.assets ??= new Map();
+    s.queue ??= [];
+    s.fetching ??= 0;
+    showDestinations(s);
+  });
+
+  function changeSelection(s) {
+    if (s.request || s.sharing) return;
+    clearTimeout(s.timer);
+    s.search?.abort();
+    if (!s.inline) return drawGrid(s);
+    stopGrid(s);
+    dialog.close();
+    dialog.replaceChildren();
+    syncForward();
+  }
+
+  async function selectionDraft(s, signal) {
+    const entries = [];
+    const indices = s.picked || s.photos.keys();
+    for (const i of indices) {
+      const item = s.photos[i];
+      if (s.picked || item.photo) {
+        try {
+          entries.push({file:await selectedPhoto(s, i, entries.length)});
+        } catch (error) {
+          releasePhoto(s, i);
+          throw error;
+        }
+      } else if (item.index === -1) {
+        entries.push({text:item.body});
+      } else {
+        const m = sourceRow(s, item);
+        if (!m) throw new Error("Archivo no disponible");
+        const file = await copyFile(m, item.index, signal);
+        entries.push({file, text:attachments(m).length === 1 ? item.body : ""});
+      }
+      if (signal.aborted) return;
+    }
+    if (entries.length === 1) return {text:entries[0].text || "", files:entries[0].file ? [entries[0].file] : []};
+    if (entries.every(entry => entry.file && !entry.text)) return {text:"", files:entries.map(entry => entry.file)};
+    return {entries};
+  }
+
   async function prepare(s, target) {
-    const m = current(s);
-    if (!m || (!s.picked && !canForward(m))) return close();
+    if (!current(s) || !(s.picked?.size || s.inline?.size)) return close();
     if (s.request || s.sharing) return;
     const status = find("[data-tool-status]");
     const busy = "Ese chat ya tiene un borrador o un envío pendiente. Termínalo antes de reenviar.";
     if (!chatComposer.canForwardTo(target.id)) { status.textContent = busy; return; }
     const request = s.request = new AbortController();
     const summary = identity(target);
-    const picks = s.picked && [...s.picked];
-    const fileSet = picks ? null : signature(m), text = picks ? "" : bodyText(m);
     s.search?.abort();
     clearTimeout(s.timer);
     find("[data-forward-results]").inert = true;
     find("input").readOnly = true;
+    find("[data-forward-stage]").disabled = true;
     status.textContent = "Preparando para " + getConversationDisplayName(target) + "…";
     try {
-      const files = [];
-      if (picks) {
-        for (const i of picks) {
-          try {
-            files.push(await selectedPhoto(s, i, files.length));
-          } catch (error) {
-            releasePhoto(s, i);
-            throw error;
-          }
-          if (request.signal.aborted) return;
-        }
-      } else {
-        for (let i = 0; i < attachments(m).length; i++) {
-          files.push(await copyFile(m, i, request.signal));
-          if (request.signal.aborted) return;
-        }
-      }
-      if (s !== session) return;
-      const original = current(s);
+      const content = await selectionDraft(s, request.signal);
+      if (s !== session || request.signal.aborted) return;
       const recipient = state.conversations.find(row => row.id === target.id) || target;
-      const valid = original && (picks ? picks.length && picks.every(i => photoSource(s, s.photos[i])) :
-        canForward(original) && bodyText(original) === text && signature(original) === fileSet);
-      if (!valid || identity(recipient) !== summary) {
+      if (!current(s) || identity(recipient) !== summary) {
         close();
         return toast("El mensaje o el destinatario cambió. Vuelve a elegirlo.");
       }
@@ -5614,74 +5909,86 @@ const messageTools = (() => {
       close();
       if (s.team && !s.team.finish()) return;
       openTeamConversation(recipient);
-      if (identity(getActiveConversation() || {}) !== summary || !chatComposer.prepareForward(target.id, {text,files})) {
+      if (identity(getActiveConversation() || {}) !== summary || !chatComposer.prepareForward(target.id, content)) {
         toast("No se pudo preparar el reenvío. Revisa el borrador.");
       }
     } catch {
-      if (s === session) status.textContent = picks ? "No se pudieron recuperar todas las fotos. Revisa la selección o inténtalo de nuevo." :
-        "No se pudo recuperar el archivo. Revisa el original y vuelve a intentarlo.";
+      if (s === session) status.textContent = "No se pudieron recuperar todos los archivos. Revisa la selección o inténtalo de nuevo.";
     } finally {
       if (s === session) {
         s.request = null;
         find("[data-forward-results]").inert = false;
         find("input").readOnly = false;
+        find("[data-forward-stage]").disabled = false;
         const more = find("[data-forward-more]");
         if (more) more.disabled = false;
       }
     }
   }
 
-  function forward(m) {
-    if (!canForward(m)) return;
-    const s = begin(m, "Reenviar a", "");
-    if (s) showDestinations(s);
+  function contactMatches(c, term) {
+    if (!c.id || !["whatsapp","messenger","instagram"].includes(c.channel)) return false;
+    if (!term) return true;
+    const names = [getConversationDisplayName(c), c.name, c.phone, c.contactId, c.customName, c.whatsappProfileName, c.whatsappContactName];
+    return normalizeInboxSearch(names.join(" ")).includes(term) ||
+      (/^\d+$/.test(term) && String(c.phone || "").replace(/\D/g,"").includes(term));
+  }
+
+  function orderContacts(contacts, recent) {
+    const stamp = c => Date.parse(c.lastAt) || 0;
+    const rows = [...contacts.values()].filter(c => !recent ||
+      (stamp(c) && (c.lastMessage || c.lastMessageId || c.lastDirection)));
+    rows.sort((a,b) => stamp(b) - stamp(a));
+    return recent ? rows.slice(0,10) : rows;
   }
 
   function showDestinations(s) {
-    const m = current(s);
-    if (!m) return close();
+    if (!current(s)) return close();
     dialog.classList.remove("photo-picker");
-    const count = s.picked?.size;
-    const label = count === 1 ? "1 foto" : count + " fotos";
+    const stages = window.crmStages?.options() || [];
     dialog.innerHTML = `<header><h2 id="messageToolTitle">Reenviar a</h2>
       <button type="button" data-message-cancel aria-label="Cerrar">×</button></header>
-      <div class="tool-excerpt">${count
-        ? `<strong>${label}</strong><button type="button" data-photos-back>Cambiar selección</button>`
-        : `<span dir="auto">${escapeHtml(messageActions.preview(m))}</span>${hasPhotos(m) ? '<button type="button" data-select-photos>Elegir más fotos</button>' : ''}`}</div>
-      <input type="search" data-forward-search placeholder="Buscar por nombre o teléfono" aria-label="Buscar por nombre o teléfono" autocomplete="off" maxlength="100">
-      <small>${count ? "Elige un contacto para revisar las fotos antes de enviarlas." : "Elige un chat para revisar el mensaje antes de enviarlo."}</small>
+      <div class="tool-excerpt"><strong>${selectionLabel(s)}</strong><button type="button" data-photos-back>Cambiar selección</button></div>
+      <div class="forward-filters">
+        <input type="search" data-forward-search placeholder="Nombre o número" aria-label="Buscar por nombre o número" autocomplete="off" maxlength="100">
+        <select data-forward-stage aria-label="Filtrar por estatus">
+          <option value="">Todos los estatus</option>
+          ${stages.map(stage => `<option value="${escapeHtml(stage.id)}">${escapeHtml(stage.name)}</option>`).join("")}
+        </select>
+      </div>
+      <small data-forward-heading></small>
       <div data-forward-results></div>
-      ${count ? '<button type="button" data-share-photos hidden>Compartir desde otra app</button>' : ""}
+      ${s.picked ? '<button type="button" data-share-photos hidden>Compartir desde otra app</button>' : ""}
       <div role="status" data-tool-status></div>`;
-    if (count) {
-      find("[data-photos-back]").onclick = () => { if (!s.request && !s.sharing) drawGrid(s); };
-      offerShare(s);
-    } else if (hasPhotos(m)) find("[data-select-photos]").onclick = () => { if (!s.request) selectPhotos(m); };
-    const input = find("input"), results = find("[data-forward-results]"), status = find("[data-tool-status]");
-    let contacts, term, offset;
-    const collect = (rows, limit = Infinity) => {
+    if (!dialog.open) dialog.showModal();
+    find("[data-photos-back]").onclick = () => changeSelection(s);
+    if (s.picked) offerShare(s);
+    const input = find("input"), stage = find("[data-forward-stage]");
+    const results = find("[data-forward-results]"), status = find("[data-tool-status]");
+    let contacts, term, offset, recent;
+    const collect = (rows, local) => {
       for (const c of rows) {
-        if (!c.id || !["whatsapp","messenger","instagram"].includes(c.channel) || contacts.has(c.id)) continue;
-        const searchable = normalizeInboxSearch([getConversationDisplayName(c), c.name, c.phone, c.contactId, c.customName, c.whatsappProfileName, c.whatsappContactName].join(" "));
-        if (term && !searchable.includes(term) && !(/^\d+$/.test(term) &&
-          String(c.phone || "").replace(/\D/g,"").includes(term))) continue;
-        contacts.set(c.id, c);
-        if (contacts.size >= limit) break;
+        if (local && stage.value && window.crmStages.stageIdFor(c.id) !== stage.value) continue;
+        if (!contactMatches(c, term)) continue;
+        const known = contacts.get(c.id);
+        if (!known || (Date.parse(c.lastAt) || 0) >= (Date.parse(known.lastAt) || 0)) contacts.set(c.id,c);
+        if (local && !recent && contacts.size >= 100) break;
       }
     };
-    function draw(more) {
+    function draw(more, append = false) {
       const previousTop = results.scrollTop;
-      const ordered = [...contacts.values()].sort((a,b) => Number(b.id === s.chat) - Number(a.id === s.chat) ||
-        Date.parse(b.lastAt || 0) - Date.parse(a.lastAt || 0));
+      const ordered = orderContacts(contacts, recent);
+      find("[data-forward-heading]").textContent = recent ? "Chats recientes" : term ? "Resultados" : "Contactos";
       results.innerHTML = ordered.map(c => `<button type="button" data-forward-chat="${escapeHtml(c.id)}">
         ${renderConversationAvatar(c)}<span><strong dir="auto">${escapeHtml(getConversationDisplayName(c))}</strong>
         <small>${escapeHtml([getChannelLabel(c.channel),c.phone || c.contactId].filter(Boolean).join(" · "))}</small>
         ${c.id === s.chat ? '<small class="current-chat">Chat actual</small>' : ""}</span></button>`).join("") +
         (more ? '<button type="button" data-forward-more>Ver más contactos</button>' : "");
-      results.scrollTop = offset > 100 ? previousTop : 0;
+      results.scrollTop = append ? previousTop : 0;
       status.textContent = !ordered.length ? "Sin coincidencias." : "";
     }
-    // No stage or read filter: include synced contacts without previous messages.
+    // The first screen always spans all stages and channels. A subsequent
+    // page can also include synced contacts with no messages of their own.
     async function loadPage() {
       s.search?.abort();
       const search = s.search = new AbortController();
@@ -5689,12 +5996,16 @@ const messageTools = (() => {
       if (more) more.disabled = true;
       if (!contacts.size || more) status.textContent = "Buscando…";
       try {
-        const query = new URLSearchParams({channel:"all",q:term,offset,limit:100});
+        const query = new URLSearchParams({channel:"all",q:term,offset,limit:recent && !more ? 10 : 100});
+        if (stage.value) query.set("stageId", stage.value);
         const data = await api("/api/stages/chats?" + query, {signal:search.signal});
         if (s !== session || search.signal.aborted || !input.isConnected) return;
         offset += data.conversations.length;
-        collect(data.conversations);
-        draw(data.hasMore && data.conversations.length);
+        if (more) recent = false;
+        if (!more && !recent) contacts.clear();
+        collect(data.conversations, false);
+        const hasMore = data.hasMore && data.conversations.length > 0;
+        draw(hasMore || (recent && contacts.size > orderContacts(contacts,true).length), !!more);
       } catch {
         if (s !== session || search.signal.aborted) return;
         if (more) more.disabled = false;
@@ -5707,20 +6018,24 @@ const messageTools = (() => {
       const target = contacts.get(event.target.closest("[data-forward-chat]")?.dataset.forwardChat);
       if (target) prepare(s, target);
     };
-    input.oninput = () => {
+    input.oninput = stage.onchange = () => {
       s.search?.abort();
       clearTimeout(s.timer);
       const q = normalizeInboxSearch(input.value);
       term = /^[+\d ().-]+$/.test(q) ? q.replace(/\D/g,"") : q;
       contacts = new Map();
       offset = 0;
-      collect(state.conversations, 100);
+      recent = !term && !stage.value;
+      collect(state.conversations, true);
+      // The local inbox can contain thousands of chats. Do not render all of
+      // them when the user expands the first ten into the next page.
+      if (recent) contacts = new Map(orderContacts(contacts,true).map(c => [c.id,c]));
       draw(false);
       if (!contacts.size) status.textContent = "Buscando…";
       s.timer = setTimeout(loadPage, term ? 230 : 0);
     };
     input.oninput();
-    input.focus({preventScroll:true});
+    if (window.matchMedia("(pointer:fine)").matches) input.focus({preventScroll:true});
   }
   dialog.addEventListener("click", event => { if (event.target.closest("[data-message-cancel]")) close(); });
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
@@ -5728,7 +6043,7 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, remove, close };
+  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, close };
 })();
 
 </script>
@@ -6140,6 +6455,10 @@ const messageActions = (() => {
 
 </script>
     <script>
+function replyItemReady(item) {
+  return !item.error && (item.type === "text" ? !!item.text.trim() : !!item.prepared);
+}
+
 // Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
 async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
@@ -6150,7 +6469,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   };
   const total = draft.items.length;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
-      draft.items.some(item => !item.prepared || item.error)) return;
+      !draft.items.every(replyItemReady)) return;
   const reply = draft.reply;
   if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
     throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
@@ -6199,6 +6518,11 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
       const item = draft.items[0];
       draft.index = draft.items.indexOf(item);
       const label = total > 1 ? `${total - draft.items.length + 1} de ${total} · ` : "";
+      if (item.type === "text") {
+        progress(label + "Enviando texto…");
+        await post(item.text.trim(), item, () => { draft.items.shift(); });
+        continue;
+      }
       if (!item.uploaded) {
         progress(label + "Subiendo archivo…");
         const uploaded = await upload(item, text => progress(label + text), recipient);
@@ -6325,7 +6649,7 @@ function createChatComposer({
     quote.classList.toggle("is-own", reply.own);
     quote.querySelector("button").disabled = Boolean(locked(active));
     const first = active.items[0];
-    const separateText = first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
+    const separateText = first?.type !== "text" && first?.text.trim() && (first.type === "audio" || active.conversation.channel !== "whatsapp");
     quote.querySelector("small").hidden = active.items.length < 2 && !separateText;
     input.setAttribute("aria-describedby", "composerQuoteText");
   }
@@ -6384,7 +6708,7 @@ function createChatComposer({
 
   function dispose(item) {
     item.controller?.abort();
-    URL.revokeObjectURL(item.url);
+    if (item.url) URL.revokeObjectURL(item.url);
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   }
 
@@ -6403,7 +6727,7 @@ function createChatComposer({
       const skip = document.createElement("button");
       skip.type = "button";
       skip.dataset.skipUncertain = "";
-      skip.textContent = active.uncertain.item ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      skip.textContent = active.uncertain.item?.file ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
       if (active.reply) skip.textContent = "Retirar mensaje y cita sin reenviarlos";
       feedback.append(" ", skip);
     }
@@ -6417,7 +6741,8 @@ function createChatComposer({
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
-    const pending = draft?.items.some(item => !item.prepared || item.error);
+    const pending = draft && !draft.items.every(replyItemReady);
+    const mixed = draft?.items.some(item => item.type === "text");
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
     renderQuote();
     form.classList.toggle("is-sending", Boolean(draft?.sending));
@@ -6435,7 +6760,7 @@ function createChatComposer({
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
       messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       wa && replyWindow.closed ? "Continuar en WhatsApp" :
-      pending ? "Espera a que estén listos los archivos" : count > 1 ? `Enviar ${count} archivos` : "Enviar mensaje";
+      pending ? "Revisa los mensajes pendientes" : count > 1 ? `Enviar ${count} ${mixed ? "mensajes" : "archivos"}` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
     submit.dataset.count = count > 1 ? count : "";
@@ -6448,12 +6773,20 @@ function createChatComposer({
 
   function renderItem(draft, item) {
     const file = item.prepared || item.file;
-    byId("replyFilename").textContent = item.voice ? "Nota de voz" : file.name;
-    const size = item.prepared && item.file.size !== file.size
-      ? `${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : formatBytes(file.size);
+    const textOnly = item.type === "text";
+    const hasText = draft.items.some(it => it.type === "text");
+    const preview = byId("replyFilePreview");
+    preview.setAttribute("aria-label", hasText ? "Vista previa de mensajes" : "Vista previa de archivos");
+    thumbs.setAttribute("aria-label", hasText ? "Mensajes a enviar" : "Archivos a enviar");
+    const remove = preview.querySelector("[data-remove-reply-file]");
+    remove.title = textOnly ? "Quitar mensaje" : "Quitar archivo";
+    remove.setAttribute("aria-label", remove.title);
+    byId("replyFilename").textContent = textOnly ? "Mensaje de texto" : item.voice ? "Nota de voz" : file.name;
+    const detail = textOnly ? "" : item.prepared && item.file.size !== file.size
+      ? ` · ${formatBytes(item.file.size)} → ${formatBytes(file.size)}` : ` · ${formatBytes(file.size)}`;
     const video = item.type === "video";
     const silent = video && (item.mute || item.sourceHasAudio === false);
-    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length} · ${size}${silent && item.prepared ? " · Sin audio" : ""}`;
+    byId("replyFileInfo").textContent = `${draft.index + 1} de ${draft.items.length}${detail}${silent && item.prepared ? " · Sin audio" : ""}`;
     const audio = byId("replyVideoAudio");
     audio.hidden = !video || item.sourceHasAudio === false;
     if (!audio.hidden) {
@@ -6467,18 +6800,27 @@ function createChatComposer({
     const download = byId("replyDownload");
     // Never offer the original with sound while a silent copy is pending or failed.
     const pendingMute = item.mute && !item.prepared;
-    if (pendingMute) download.removeAttribute("href");
+    if (textOnly || pendingMute) download.removeAttribute("href");
     else download.href = item.url;
-    download.download = file.name;
-    download.hidden = pendingMute || (!item.prepared && item.type === "document");
-    form.querySelector('[data-step="-1"]').hidden = draft.index === 0;
-    form.querySelector('[data-step="1"]').hidden = draft.index + 1 === draft.items.length;
-    const source = pendingMute ? "" : item.previewUrl || item.url;
+    download.download = file?.name || "";
+    download.hidden = textOnly || pendingMute || (!item.prepared && item.type === "document");
+    const prev = form.querySelector('[data-step="-1"]'), next = form.querySelector('[data-step="1"]');
+    prev.hidden = draft.index === 0;
+    next.hidden = draft.index + 1 === draft.items.length;
+    prev.setAttribute("aria-label", hasText ? "Mensaje anterior" : "Archivo anterior");
+    next.setAttribute("aria-label", hasText ? "Mensaje siguiente" : "Archivo siguiente");
+    const source = textOnly ? item : pendingMute ? "" : item.previewUrl || item.url;
     if (previewed !== source) {
       body.querySelector("audio,video")?.pause();
       body.replaceChildren();
       previewed = source;
-      if (pendingMute) {
+      if (textOnly) {
+        const card = document.createElement("div");
+        card.className = "reply-text-preview";
+        card.dir = "auto";
+        card.textContent = item.text;
+        body.append(card);
+      } else if (pendingMute) {
         body.textContent = "Video sin audio";
       } else if (item.type === "document") {
         const card = document.createElement("div");
@@ -6502,14 +6844,15 @@ function createChatComposer({
         body.append(media);
       }
     }
-    const key = draft.items.map(it => it.url + (it.error ? "!" : it.prepared ? "+" : "-")).join();
+    const states = draft.items.map(it => replyItemReady(it) ? "" : it.error || it.type === "text" ? "invalid" : "pending");
+    const key = draft.items.map((it, i) => (it.url || "text") + states[i]).join();
     if (key !== thumbnailKey) {
       thumbnailKey = key;
       thumbs.innerHTML = draft.items.map((it, i) => {
-        const label = escapeHtml(it.file.name);
-        const ext = it.file.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "DOC";
-        const badge = { video: "▶", audio: "♫", document: it.shareLink ? "Enlace" : ext }[it.type];
-        return `<button type="button" data-thumb="${i}" aria-label="${i + 1}. ${label}" title="${label}" class="${it.error ? "invalid" : it.prepared ? "" : "pending"}">${badge || `<img alt="" src="${it.url}">`}</button>`;
+        const label = escapeHtml(it.file?.name || "Mensaje de texto");
+        const ext = it.file?.name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase() || "DOC";
+        const badge = { text: "Texto", video: "▶", audio: "♫", document: it.shareLink ? "Enlace" : ext }[it.type];
+        return `<button type="button" data-thumb="${i}" aria-label="${i + 1}. ${label}" title="${label}" class="${states[i]}">${badge || `<img alt="" src="${it.url}">`}</button>`;
       }).join("");
     }
     [...thumbs.children].forEach((btn, i) => {
@@ -6520,12 +6863,14 @@ function createChatComposer({
       }
     });
     const info = byId("replyPreparation");
-    const problem = draft.items.findIndex(it => it.error);
-    const preparing = draft.items.findIndex(it => !it.prepared && !it.error);
+    const problem = states.indexOf("invalid"), preparing = states.indexOf("pending");
     info.hidden = draft.sending || (problem < 0 && preparing < 0 && item.prepared === item.file && !item.shareLink);
     info.classList.toggle("is-error", problem >= 0);
     if (!info.hidden) {
-      if (item.error) {
+      if (problem >= 0 && draft.items[problem].type === "text") {
+        if (problem === draft.index) info.textContent = "Escribe un mensaje o quítalo de la selección.";
+        else info.innerHTML = `<button type="button" data-thumb="${problem}">Completar el mensaje ${problem + 1}</button>`;
+      } else if (item.error) {
         const action = item.canShareLink ? '<button type="button" data-share-link>Usar enlace de 7 días</button>'
           : `<button type="button" data-retry-prepare>${item.convertible ? "Convertir copia a MP4" : "Reintentar preparación"}</button>`;
         info.innerHTML = `${escapeHtml(item.error)} ${action}`;
@@ -6558,7 +6903,7 @@ function createChatComposer({
     }
     const text = (item || draft)?.text || "";
     if (input.value !== text) input.value = text;
-    input.placeholder = !item ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
+    input.placeholder = !item || item.type === "text" ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
       ? "Texto aparte (opcional)" : "Añade un comentario";
     input.setAttribute("aria-label", input.placeholder);
     showFeedback();
@@ -6638,14 +6983,24 @@ function createChatComposer({
 
   function addFiles(draft, files, voice = false, videoOptions = {}) {
     if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
+    addEntries(draft, [...files].map((file, index) => ({ file, text: index === 0 ? draft.text : "" })), voice, videoOptions);
+  }
+
+  // A selected message remains its own editable entry even when it sits
+  // between two photos. The order belongs to the user, not to media loading.
+  function addEntries(draft, entries, voice = false, videoOptions = {}) {
     if (draft === active) form.querySelectorAll("details").forEach(menu => { menu.open = false; });
     draft.index = draft.items.length;
-    for (const file of files) {
+    draft.text = "";
+    for (const { file, text = "" } of entries) {
+      if (!file) {
+        draft.items.push({ type: "text", text });
+        continue;
+      }
       const item = {
         file, voice, type: voice ? "audio" : getMediaFileType(file), url: URL.createObjectURL(file),
-        text: draft.text, prepared: null, uploaded: null, ...videoOptions,
+        text, prepared: null, uploaded: null, ...videoOptions,
       };
-      draft.text = "";
       draft.items.push(item);
       prepare(draft, item);
     }
@@ -6666,17 +7021,26 @@ function createChatComposer({
 
   function prepareForward(id, content) {
     if (!canEdit() || active.conversation.id !== id || !canForwardTo(id)) return false;
-    const { text = "", files = [] } = content || {};
-    if (typeof text !== "string" || !Array.isArray(files) || (!files.length && !text.trim())) return false;
-    for (const file of files) {
-      if (!(file instanceof File) || !file.size) return false;
+    const { text = "", files = [], entries } = content || {};
+    const validFile = file => file instanceof File && file.size > 0;
+    if (typeof text !== "string" || !Array.isArray(files)) return false;
+    if (entries !== undefined) {
+      if (!Array.isArray(entries) || !entries.length || text || files.length) return false;
+      for (const entry of entries) {
+        if (!entry || (entry.text !== undefined && typeof entry.text !== "string")) return false;
+        if (entry.file === undefined ? !entry.text?.trim() : !validFile(entry.file)) return false;
+      }
+    } else {
+      if (!files.length && !text.trim()) return false;
+      for (const file of files) if (!validFile(file)) return false;
     }
     // Copy only the editable content. Uploads and replies
     // from the original conversation must never follow it to another chat.
     const draft = active;
     draft.text = text;
     try {
-      if (files.length) addFiles(draft, files);
+      if (entries) addEntries(draft, entries);
+      else if (files.length) addFiles(draft, files);
       else {
         setFeedback(draft);
         refresh(draft);
@@ -6712,7 +7076,7 @@ function createChatComposer({
     const removed = draft.items.splice(all ? 0 : draft.index, all ? draft.items.length : 1);
     removed.forEach(dispose);
     draft.index = Math.max(0, Math.min(draft.index, draft.items.length - 1));
-    if (!draft.items.length) draft.text = removed[0]?.text || "";
+    if (!draft.items.length) draft.text = removed[0]?.type === "text" ? "" : removed[0]?.text || "";
     draft.notice = "";
     draft.error = false;
     refresh(draft);
@@ -6797,7 +7161,13 @@ function createChatComposer({
 
   input.addEventListener("input", () => {
     if (!canEdit()) return;
-    (selected(active) || active).text = input.value;
+    const item = selected(active) || active;
+    const wasEmpty = !item.text.trim();
+    item.text = input.value;
+    if (item.type === "text") {
+      body.querySelector(".reply-text-preview").textContent = item.text;
+      if (wasEmpty !== !item.text.trim()) renderItem(active, item);
+    }
     if (active.notice && !active.error) setFeedback(active);
     sizeInput();
     updateButtons();
@@ -7258,14 +7628,14 @@ function createChatComposer({
     const pendingCheck = replyWindow.pending || messenger.pending;
     if (pendingCheck) {
       if (draft.checking) return;
-      const value = input.value, items = draft.items.slice(), reply = draft.reply;
+      const value = input.value, items = draft.items.map(item => ({ item, text: item.text })), reply = draft.reply;
       draft.checking = true;
       const confirmed = messenger.confirmed;
       try { await pendingCheck; } finally { draft.checking = false; }
       if (messenger.pending || confirmed !== messenger.confirmed) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
-          items.some((item, i) => item !== draft.items[i])) return;
+          items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
     }
     if (replyWindow.closed) {
       if (draft.conversation.channel === "whatsapp") {
@@ -7333,7 +7703,7 @@ function createChatComposer({
         ? "Venció el envío normal. Si respondes a una consulta pendiente, marca la casilla y pulsa Enviar."
         : error.message || "No se pudo completar el envío";
       const rejected = reason + (/[.!?]$/.test(reason) ? "" : ".") + pending;
-      const subject = draft.uncertain?.item?.file.name || draft.uncertain?.text.slice(0, 60);
+      const subject = draft.uncertain?.item?.file?.name || draft.uncertain?.text.slice(0, 60);
       const uncertain = `No se pudo confirmar el envío de «${subject}». Revisa el chat antes de continuar. El mensaje no se reenviará.`;
       setFeedback(draft, [historyError, draft.uncertain ? uncertain : rejected].filter(Boolean).join(" "), true);
     } finally {
@@ -7349,7 +7719,7 @@ function createChatComposer({
     }
   }
 
-  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.length,
+  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.some(it => it.file),
     observeWindow(messages) {
       replyWindow.observe(messages);
       messenger.observe(messages);
@@ -7584,7 +7954,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session, items = draft?.items || [];
     const item = items[draft?.index || 0];
     const ready = active(s) && s.closed && draft?.conversation?.id === s.id &&
-      (text || item) && items.every(i => i.prepared && !i.error);
+      (text || item) && items.every(replyItemReady);
     notice.hidden = !ready;
     share.onclick = null;
     share.hidden = save.hidden = true;
@@ -7597,18 +7967,22 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     native.hidden = !/^\d{7,15}$/.test(phone);
     if (native.hidden) native.removeAttribute("href");
     else native.href = "https://wa.me/" + phone + (text ? "?text=" + encodeURIComponent(text) : "");
-    const files = items.map(i => i.prepared);
+    // A native share cannot preserve interleaved texts and files. Hand off
+    // the focused entry only so the user can keep the order without repeats.
+    const mixed = items.some(i => i.type === "text");
+    const files = mixed ? (item?.prepared ? [item.prepared] : []) : items.map(i => i.prepared);
     const payload = { files };
     if (text && files.length === 1) payload.text = text;
-    if (item) {
+    if (item?.prepared) {
       save.hidden = false;
       save.href = item.url;
       save.download = item.prepared.name;
       save.textContent = files.length > 1 ? "Guardar selección" : "Guardar";
       try { share.hidden = !(navigator.share && navigator.canShare?.(payload)); } catch {}
     }
-    hint.textContent = draft.reply ? "La cita queda en el CRM." :
-      !item ? "Completa el envío en WhatsApp." : share.hidden ? "Guarda y adjunta el archivo en el chat." :
+    hint.textContent = mixed && items.length > 1 ? "Solo se abre este mensaje. Los demás quedan en tu borrador." :
+      draft.reply ? "La cita queda en el CRM." :
+      !item?.prepared ? "Completa el envío en WhatsApp." : share.hidden ? "Guarda y adjunta el archivo en el chat." :
       files.length > 1 ? "Elige el contacto. Los comentarios quedan aquí." : "Elige WhatsApp y el contacto.";
     if (!share.hidden) {
       share.textContent = files.length > 1 ? "Compartir " + files.length : "Compartir";
@@ -7901,6 +8275,7 @@ window.crmStages = (() => {
       const label = escapeHtml(stage.name);
       const summary = `${label} · ${totals.map(describeTotal).join(" · ")} · todos los canales`;
       return `<button type="button" data-stage-filter="${escapeHtml(stage.id)}" aria-pressed="${stage.id === selected}"
+          style="--stage-length:${stage.name.length}"
           title="${summary}" aria-label="${summary}"
           aria-haspopup="dialog" aria-controls="stagePreview" aria-expanded="${peek?.id === stage.id}"
           aria-description="Pulsa para filtrar o usa la flecha hacia abajo para ver los chats. También puedes arrastrar un chat aquí.">
@@ -8389,6 +8764,8 @@ window.crmStages = (() => {
       const bounds = document.getElementById("crmView").getBoundingClientRect();
       preview.style.left = `${Math.max(8, Math.min(rect.left - bounds.left, bounds.width - preview.offsetWidth - 8))}px`;
       preview.style.top = `${rect.bottom - bounds.top + 4}px`;
+      // A wrapped row can start much lower. Shrink the contact list to fit below it.
+      preview.style.maxHeight = `calc(100dvh - ${rect.bottom + 12}px)`;
       restartPreview();
     }
     if (keyboard) previewList.focus({ preventScroll: true });
@@ -8543,6 +8920,10 @@ window.crmStages = (() => {
     const bounds = filters.getBoundingClientRect();
     if (event.clientX > bounds.right - 32) filters.scrollLeft += 24;
     if (event.clientX < bounds.left + 32) filters.scrollLeft -= 24;
+    if (filters.scrollHeight > filters.clientHeight && event.clientX >= bounds.left && event.clientX <= bounds.right) {
+      if (event.clientY > bounds.bottom - 16) filters.scrollTop += 16;
+      if (event.clientY < bounds.top + 16) filters.scrollTop -= 16;
+    }
   });
   bar.addEventListener("dragleave", event => {
     if (!bar.contains(event.relatedTarget)) bar.querySelector(".is-over")?.classList.remove("is-over");
@@ -8557,6 +8938,8 @@ window.crmStages = (() => {
 
   return {
     matches, button, render, refresh, requestTotals, reset, closePreview,
+    options() { return data?.stages.map(({ id, name, color }) => ({ id, name, color })) ?? []; },
+    stageIdFor(chatId) { return data ? current(chatId).id : ""; },
     reveal(id) {
       closePreview();
       if (data) selected = current(id).id;
@@ -9991,7 +10374,9 @@ window.crmMotion = (() => {
     // Realign immediately on resize or count updates; move only on selection.
     filters.style.setProperty("--crm-stage-duration", changed ? "230ms" : "0ms");
     filters.style.setProperty("--crm-stage-x", button.offsetLeft + "px");
+    filters.style.setProperty("--crm-stage-y", button.offsetTop + "px");
     filters.style.setProperty("--crm-stage-width", button.offsetWidth + "px");
+    filters.style.setProperty("--crm-stage-height", button.offsetHeight + "px");
     filters.classList.add("has-stage-highlight");
     if (changed) enter(list, { transform: "translateY(5px)", opacity: .68 }, 200);
   }
@@ -13729,6 +14114,7 @@ function renderCrm({ listOnly = false } = {}) {
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
+    if (thread.classList.contains("is-forwarding")) messageTools.close();
     messageActions.leave();
     crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
@@ -13833,6 +14219,7 @@ function renderCrm({ listOnly = false } = {}) {
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, history);
+  messageTools.syncForward();
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -13919,6 +14306,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           }
           return `<small>${escapeHtml(label)}</small>`;
         })
+        .map((html, index) => attachments.length > 1 ? `<div class="album-item" data-album-index="${index}">${html}</div>` : html)
         .join("")}
     </div>
   `;
@@ -14981,6 +15369,7 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    messageTools.close();
     chatComposer.leave();
     threadMedia.leave();
     messageActions.leave();

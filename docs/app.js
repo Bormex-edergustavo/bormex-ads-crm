@@ -2762,6 +2762,7 @@ function renderCrm({ listOnly = false } = {}) {
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
+    if (thread.classList.contains("is-forwarding")) messageTools.close();
     messageActions.leave();
     crmMobileThreadOpen = false;
     header.innerHTML = `<div class="thread-empty-heading">Bormex CRM</div>`;
@@ -2866,6 +2867,7 @@ function renderCrm({ listOnly = false } = {}) {
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, history);
+  messageTools.syncForward();
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -2952,6 +2954,7 @@ function renderMessageAttachments(attachments = [], message = {}) {
           }
           return `<small>${escapeHtml(label)}</small>`;
         })
+        .map((html, index) => attachments.length > 1 ? `<div class="album-item" data-album-index="${index}">${html}</div>` : html)
         .join("")}
     </div>
   `;
@@ -4014,6 +4017,7 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    messageTools.close();
     chatComposer.leave();
     threadMedia.leave();
     messageActions.leave();

@@ -42,7 +42,9 @@ window.crmMotion = (() => {
     // Realign immediately on resize or count updates; move only on selection.
     filters.style.setProperty("--crm-stage-duration", changed ? "230ms" : "0ms");
     filters.style.setProperty("--crm-stage-x", button.offsetLeft + "px");
+    filters.style.setProperty("--crm-stage-y", button.offsetTop + "px");
     filters.style.setProperty("--crm-stage-width", button.offsetWidth + "px");
+    filters.style.setProperty("--crm-stage-height", button.offsetHeight + "px");
     filters.classList.add("has-stage-highlight");
     if (changed) enter(list, { transform: "translateY(5px)", opacity: .68 }, 200);
   }

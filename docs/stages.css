@@ -124,7 +124,36 @@
   #stageFilters button { font-size: 12px; }
   #stageFilters [data-stage-filter] { padding-inline: 9px; }
 }
-@media (max-width: 1220px) {
+@media (min-width: 1024px) {
+  /* Keep the counters together. Let longer names use two lines before
+     wrapping complete buttons onto another row on larger boards. */
+  #stageFilters {
+    flex-wrap: wrap; align-items: stretch; gap: 2px;
+    overflow-x: hidden; overflow-y: auto; max-height: max(140px, 34dvh);
+    scrollbar-width: thin; scroll-padding-inline: 0;
+  }
+  #stageFilters::-webkit-scrollbar { display: block; width: 6px; }
+  #stageFilters [data-stage-filter] {
+    flex: clamp(10, var(--stage-length), 24) 1 0; max-width: 224px; padding: 4px;
+  }
+  #stageFilters .stage-label {
+    flex: 1; display: block; align-content: center; max-width: 100%; white-space: normal;
+    text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  }
+  #stageFilters .stage-label .stage-dot { margin-inline-end: 4px; }
+  #stageFilters .stage-label > span { max-width: none; white-space: normal; overflow: visible; }
+  #stageFilters .stage-totals { min-width: 68px; justify-content: center; gap: 3px; }
+  #stageFilters [data-stage-count] { min-width: 30px; padding-inline: 4px; gap: 3px; }
+  #stageFilters [data-stage-count] svg { width: 13px; height: 13px; }
+}
+@media (min-width: 1024px) and (max-width: 1440px) {
+  #stageBar { gap: 2px; padding-inline: 6px; }
+  #stageBar button[data-stage-edit], #stageBar .team-shortcuts button[data-team-open] {
+    gap: 4px; padding-inline: 6px; font-size: 12px;
+  }
+  #stageBar button[data-stage-edit] svg, #stageBar .team-shortcuts button svg { width: 16px; height: 16px; }
+}
+@media (max-width: 1023px) {
   #stageBar [data-stage-edit] span { display: none; }
 }
 @media (max-width: 1020px) {
@@ -155,6 +184,7 @@
    usable above either pane and does not resize the open conversation. */
 #stageFilters button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #7fbeac; color: #006453; }
 #stagePreview {
+  display: flex; flex-direction: column;
   position: absolute; z-index: 19; width: min(398px, calc(100% - 16px)); max-height: calc(100dvh - 64px);
   border: 1px solid #e5ece9; border-radius: 16px; background: #fff; overflow: auto;
   box-shadow: 0 6px 28px #0b252626, 0 2px 6px #0b141a0c; padding: 8px;

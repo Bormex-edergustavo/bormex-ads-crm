@@ -6,6 +6,7 @@ const messageTools = (() => {
   dialog.setAttribute("aria-labelledby", "messageToolTitle");
   document.body.append(dialog);
   const thread = document.getElementById("messageThread");
+  const bar = document.getElementById("forwardBar");
   let session, cachedKey, removed, latest;
 
   // No message contents, contact names or credentials in this preference.
@@ -126,6 +127,13 @@ const messageTools = (() => {
     if (s !== session || s.role !== accessRole || getActiveView() !== "crm" || !accessRole || accessRole === "guest") return;
     if (s.team) return s.team.valid() && s.team;
     if (s.chat !== activeConversationId) return;
+    if (s.inline) {
+      for (const item of s.inline.values()) {
+        const row = sourceRow(s, item);
+        if (!row || bodyText(row) !== item.body) return;
+      }
+      return s;
+    }
     if (s.picked && [...s.picked].some(i => !photoSource(s,s.photos[i]))) return;
     // A deletion can arrive while the picker is still open. Discard only
     // the withdrawn thumbnail if the selection itself is unaffected.
@@ -138,6 +146,7 @@ const messageTools = (() => {
     return state.messages.find(m => m.id === s.id && m.conversationId === s.chat && canRemove(m));
   }
   function close() {
+    if (session?.inline) endSelection();
     if (session?.assets) stopGrid(session);
     dialog.classList.remove("photo-picker");
     session?.request?.abort();
@@ -229,16 +238,20 @@ const messageTools = (() => {
       ? [{ id:m.id, at:m.at, index, key:signature(m), channel:m.channel }] : []));
   }
 
-  function photoSource(s, photo) {
-    if (s.team) return s.team.valid() && photo.file;
+  function sourceRow(s, item) {
     const rows = history(s.chat);
     if (s.rows !== rows) {
       s.rows = rows;
       s.byId = new Map(rows.map(m => [m.id, m]));
     }
-    const m = s.byId.get(photo.id);
-    if (m && canForward(m) && m.channel === photo.channel && signature(m) === photo.key &&
-        isPhoto(attachments(m)[photo.index])) return m;
+    const m = s.byId.get(item.id);
+    if (m && canForward(m) && m.channel === item.channel && signature(m) === item.key) return m;
+  }
+
+  function photoSource(s, photo) {
+    if (s.team) return s.team.valid() && photo.file;
+    const m = sourceRow(s, photo);
+    if (m && isPhoto(attachments(m)[photo.index])) return m;
   }
 
   function releasePhoto(s, i) {
@@ -472,46 +485,200 @@ const messageTools = (() => {
     };
   }
 
+  // Save identifiers and the revision seen at click time. Never rely on the
+  // visual row number; older history and incoming messages can both move it.
+  const partKey = (id, index) => index + ":" + id;
+  function toggleParts(s, m, only) {
+    const files = attachments(m);
+    const indices = only != null ? [only] : files.length ? files.map((_, i) => i) : [-1];
+    const remove = indices.every(i => s.inline.has(partKey(m.id, i)));
+    for (const index of indices) {
+      const key = partKey(m.id, index);
+      if (remove) s.inline.delete(key);
+      else if (!s.inline.has(key)) s.inline.set(key, {
+        id:m.id, channel:m.channel, index, key:signature(m), body:bodyText(m),
+        photo:!!isPhoto(files[index]) && m.type !== "sticker",
+      });
+    }
+  }
+
+  function selectionLabel(s) {
+    const n = s.inline?.size ?? s.picked.size;
+    if (!n) return "Sin selección";
+    if (!s.inline || [...s.inline.values()].every(p => p.photo)) return n === 1 ? "1 foto" : n + " fotos";
+    return n === 1 ? "1 elemento" : n + " elementos";
+  }
+
+  function mark(parent, attribute, label, checked, order) {
+    let button = parent.querySelector("[" + attribute + "]");
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute(attribute, "");
+      button.setAttribute("role", "checkbox");
+      button.setAttribute("aria-label", label);
+      parent.append(button);
+    }
+    button.setAttribute("aria-checked", String(checked));
+    button.textContent = order || (checked === "mixed" ? "−" : checked ? "✓" : "");
+  }
+
+  function syncForward() {
+    const s = session;
+    if (!s?.inline) return;
+    if (!current(s)) return close();
+    const order = new Map([...s.inline.keys()].map((key,i) => [key,i+1]));
+    const rows = new Map(history(s.chat).map(m => [m.id, m]));
+    for (const bubble of thread.querySelectorAll(".message-bubble")) {
+      const id = bubble.dataset.threadKey.slice(4);
+      const m = rows.get(id);
+      if (!canForward(m)) {
+        clearMarks(bubble);
+        continue;
+      }
+      const count = attachments(m).length;
+      const position = order.get(partKey(id, count ? 0 : -1));
+      let checked = !!position;
+      if (count > 1) {
+        let selected = 0;
+        for (const part of bubble.querySelectorAll("[data-album-index]")) {
+          const index = Number(part.dataset.albumIndex);
+          const value = order.get(partKey(id, index));
+          if (value) selected++;
+          mark(part, "data-forward-part", "Seleccionar archivo " + (index+1) + " de " + count, !!value, value);
+        }
+        checked = selected === count ? true : selected ? "mixed" : false;
+      }
+      const label = count > 1 ? "Seleccionar los " + count + " archivos" : "Seleccionar " + messageActions.preview(m).slice(0,90);
+      mark(bubble, "data-forward-pick", label, checked, count > 1 ? "" : position);
+      bubble.classList.add("can-pick");
+      bubble.classList.toggle("is-picked", !!checked);
+    }
+    bar.querySelector("[data-forward-count]").textContent = selectionLabel(s);
+    bar.querySelector("[data-forward-next]").disabled = !s.inline.size;
+  }
+
+  function clearMarks(bubble) {
+    bubble.querySelectorAll("[data-forward-pick],[data-forward-part]").forEach(el => el.remove());
+    bubble.classList.remove("can-pick", "is-picked");
+  }
+
+  function endSelection() {
+    bar.hidden = true;
+    thread.classList.remove("is-forwarding");
+    thread.querySelectorAll(".can-pick").forEach(clearMarks);
+  }
+
+  function forward(m) {
+    if (!canForward(m) || thread.dataset.conversationId !== m.conversationId) return;
+    close();
+    const s = session = {chat:m.conversationId, role:accessRole, inline:new Map()};
+    toggleParts(s, m);
+    if (!current(s)) return close();
+    const anchor = [...thread.children].find(el => el.dataset.threadKey === "msg:" + m.id);
+    const top = anchor?.getBoundingClientRect().top;
+    thread.classList.add("is-forwarding");
+    bar.hidden = false;
+    syncForward();
+    if (anchor) {
+      thread.scrollTop += anchor.getBoundingClientRect().top - top;
+      anchor.querySelector("[data-forward-pick]")?.focus({preventScroll:true});
+    }
+  }
+
+  thread.addEventListener("pointerdown", event => {
+    if (session?.inline && event.target.closest(".message-bubble")) event.stopImmediatePropagation();
+  }, true);
+  thread.addEventListener("click", event => {
+    const s = session;
+    if (!s?.inline || dialog.open) return;
+    const bubble = event.target.closest(".message-bubble");
+    if (!bubble) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!current(s)) return close();
+    const m = history(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
+    if (!canForward(m)) return;
+    const part = event.target.closest("[data-album-index]");
+    toggleParts(s, m, part ? Number(part.dataset.albumIndex) : null);
+    syncForward();
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !session?.inline || dialog.open || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    close();
+  });
+  bar.addEventListener("click", event => {
+    const s = session;
+    if (!s?.inline || dialog.open) return;
+    if (event.target.closest("[data-forward-cancel]")) return close();
+    if (!event.target.closest("[data-forward-next]") || !s.inline.size) return;
+    s.photos = [...s.inline.values()];
+    s.picked = s.photos.every(p => p.photo) ? new Set(s.photos.keys()) : null;
+    // A previous set of previews may still be unwinding after going back.
+    s.assets ??= new Map();
+    s.queue ??= [];
+    s.fetching ??= 0;
+    showDestinations(s);
+  });
+
+  function changeSelection(s) {
+    if (s.request || s.sharing) return;
+    clearTimeout(s.timer);
+    s.search?.abort();
+    if (!s.inline) return drawGrid(s);
+    stopGrid(s);
+    dialog.close();
+    dialog.replaceChildren();
+    syncForward();
+  }
+
+  async function selectionDraft(s, signal) {
+    const entries = [];
+    const indices = s.picked || s.photos.keys();
+    for (const i of indices) {
+      const item = s.photos[i];
+      if (s.picked || item.photo) {
+        try {
+          entries.push({file:await selectedPhoto(s, i, entries.length)});
+        } catch (error) {
+          releasePhoto(s, i);
+          throw error;
+        }
+      } else if (item.index === -1) {
+        entries.push({text:item.body});
+      } else {
+        const m = sourceRow(s, item);
+        if (!m) throw new Error("Archivo no disponible");
+        const file = await copyFile(m, item.index, signal);
+        entries.push({file, text:attachments(m).length === 1 ? item.body : ""});
+      }
+      if (signal.aborted) return;
+    }
+    if (entries.length === 1) return {text:entries[0].text || "", files:entries[0].file ? [entries[0].file] : []};
+    if (entries.every(entry => entry.file && !entry.text)) return {text:"", files:entries.map(entry => entry.file)};
+    return {entries};
+  }
+
   async function prepare(s, target) {
-    const m = current(s);
-    if (!m || (!s.picked && !canForward(m))) return close();
+    if (!current(s) || !(s.picked?.size || s.inline?.size)) return close();
     if (s.request || s.sharing) return;
     const status = find("[data-tool-status]");
     const busy = "Ese chat ya tiene un borrador o un envío pendiente. Termínalo antes de reenviar.";
     if (!chatComposer.canForwardTo(target.id)) { status.textContent = busy; return; }
     const request = s.request = new AbortController();
     const summary = identity(target);
-    const picks = s.picked && [...s.picked];
-    const fileSet = picks ? null : signature(m), text = picks ? "" : bodyText(m);
     s.search?.abort();
     clearTimeout(s.timer);
     find("[data-forward-results]").inert = true;
     find("input").readOnly = true;
+    find("[data-forward-stage]").disabled = true;
     status.textContent = "Preparando para " + getConversationDisplayName(target) + "…";
     try {
-      const files = [];
-      if (picks) {
-        for (const i of picks) {
-          try {
-            files.push(await selectedPhoto(s, i, files.length));
-          } catch (error) {
-            releasePhoto(s, i);
-            throw error;
-          }
-          if (request.signal.aborted) return;
-        }
-      } else {
-        for (let i = 0; i < attachments(m).length; i++) {
-          files.push(await copyFile(m, i, request.signal));
-          if (request.signal.aborted) return;
-        }
-      }
-      if (s !== session) return;
-      const original = current(s);
+      const content = await selectionDraft(s, request.signal);
+      if (s !== session || request.signal.aborted) return;
       const recipient = state.conversations.find(row => row.id === target.id) || target;
-      const valid = original && (picks ? picks.length && picks.every(i => photoSource(s, s.photos[i])) :
-        canForward(original) && bodyText(original) === text && signature(original) === fileSet);
-      if (!valid || identity(recipient) !== summary) {
+      if (!current(s) || identity(recipient) !== summary) {
         close();
         return toast("El mensaje o el destinatario cambió. Vuelve a elegirlo.");
       }
@@ -519,74 +686,86 @@ const messageTools = (() => {
       close();
       if (s.team && !s.team.finish()) return;
       openTeamConversation(recipient);
-      if (identity(getActiveConversation() || {}) !== summary || !chatComposer.prepareForward(target.id, {text,files})) {
+      if (identity(getActiveConversation() || {}) !== summary || !chatComposer.prepareForward(target.id, content)) {
         toast("No se pudo preparar el reenvío. Revisa el borrador.");
       }
     } catch {
-      if (s === session) status.textContent = picks ? "No se pudieron recuperar todas las fotos. Revisa la selección o inténtalo de nuevo." :
-        "No se pudo recuperar el archivo. Revisa el original y vuelve a intentarlo.";
+      if (s === session) status.textContent = "No se pudieron recuperar todos los archivos. Revisa la selección o inténtalo de nuevo.";
     } finally {
       if (s === session) {
         s.request = null;
         find("[data-forward-results]").inert = false;
         find("input").readOnly = false;
+        find("[data-forward-stage]").disabled = false;
         const more = find("[data-forward-more]");
         if (more) more.disabled = false;
       }
     }
   }
 
-  function forward(m) {
-    if (!canForward(m)) return;
-    const s = begin(m, "Reenviar a", "");
-    if (s) showDestinations(s);
+  function contactMatches(c, term) {
+    if (!c.id || !["whatsapp","messenger","instagram"].includes(c.channel)) return false;
+    if (!term) return true;
+    const names = [getConversationDisplayName(c), c.name, c.phone, c.contactId, c.customName, c.whatsappProfileName, c.whatsappContactName];
+    return normalizeInboxSearch(names.join(" ")).includes(term) ||
+      (/^\d+$/.test(term) && String(c.phone || "").replace(/\D/g,"").includes(term));
+  }
+
+  function orderContacts(contacts, recent) {
+    const stamp = c => Date.parse(c.lastAt) || 0;
+    const rows = [...contacts.values()].filter(c => !recent ||
+      (stamp(c) && (c.lastMessage || c.lastMessageId || c.lastDirection)));
+    rows.sort((a,b) => stamp(b) - stamp(a));
+    return recent ? rows.slice(0,10) : rows;
   }
 
   function showDestinations(s) {
-    const m = current(s);
-    if (!m) return close();
+    if (!current(s)) return close();
     dialog.classList.remove("photo-picker");
-    const count = s.picked?.size;
-    const label = count === 1 ? "1 foto" : count + " fotos";
+    const stages = window.crmStages?.options() || [];
     dialog.innerHTML = `<header><h2 id="messageToolTitle">Reenviar a</h2>
       <button type="button" data-message-cancel aria-label="Cerrar">×</button></header>
-      <div class="tool-excerpt">${count
-        ? `<strong>${label}</strong><button type="button" data-photos-back>Cambiar selección</button>`
-        : `<span dir="auto">${escapeHtml(messageActions.preview(m))}</span>${hasPhotos(m) ? '<button type="button" data-select-photos>Elegir más fotos</button>' : ''}`}</div>
-      <input type="search" data-forward-search placeholder="Buscar por nombre o teléfono" aria-label="Buscar por nombre o teléfono" autocomplete="off" maxlength="100">
-      <small>${count ? "Elige un contacto para revisar las fotos antes de enviarlas." : "Elige un chat para revisar el mensaje antes de enviarlo."}</small>
+      <div class="tool-excerpt"><strong>${selectionLabel(s)}</strong><button type="button" data-photos-back>Cambiar selección</button></div>
+      <div class="forward-filters">
+        <input type="search" data-forward-search placeholder="Nombre o número" aria-label="Buscar por nombre o número" autocomplete="off" maxlength="100">
+        <select data-forward-stage aria-label="Filtrar por estatus">
+          <option value="">Todos los estatus</option>
+          ${stages.map(stage => `<option value="${escapeHtml(stage.id)}">${escapeHtml(stage.name)}</option>`).join("")}
+        </select>
+      </div>
+      <small data-forward-heading></small>
       <div data-forward-results></div>
-      ${count ? '<button type="button" data-share-photos hidden>Compartir desde otra app</button>' : ""}
+      ${s.picked ? '<button type="button" data-share-photos hidden>Compartir desde otra app</button>' : ""}
       <div role="status" data-tool-status></div>`;
-    if (count) {
-      find("[data-photos-back]").onclick = () => { if (!s.request && !s.sharing) drawGrid(s); };
-      offerShare(s);
-    } else if (hasPhotos(m)) find("[data-select-photos]").onclick = () => { if (!s.request) selectPhotos(m); };
-    const input = find("input"), results = find("[data-forward-results]"), status = find("[data-tool-status]");
-    let contacts, term, offset;
-    const collect = (rows, limit = Infinity) => {
+    if (!dialog.open) dialog.showModal();
+    find("[data-photos-back]").onclick = () => changeSelection(s);
+    if (s.picked) offerShare(s);
+    const input = find("input"), stage = find("[data-forward-stage]");
+    const results = find("[data-forward-results]"), status = find("[data-tool-status]");
+    let contacts, term, offset, recent;
+    const collect = (rows, local) => {
       for (const c of rows) {
-        if (!c.id || !["whatsapp","messenger","instagram"].includes(c.channel) || contacts.has(c.id)) continue;
-        const searchable = normalizeInboxSearch([getConversationDisplayName(c), c.name, c.phone, c.contactId, c.customName, c.whatsappProfileName, c.whatsappContactName].join(" "));
-        if (term && !searchable.includes(term) && !(/^\d+$/.test(term) &&
-          String(c.phone || "").replace(/\D/g,"").includes(term))) continue;
-        contacts.set(c.id, c);
-        if (contacts.size >= limit) break;
+        if (local && stage.value && window.crmStages.stageIdFor(c.id) !== stage.value) continue;
+        if (!contactMatches(c, term)) continue;
+        const known = contacts.get(c.id);
+        if (!known || (Date.parse(c.lastAt) || 0) >= (Date.parse(known.lastAt) || 0)) contacts.set(c.id,c);
+        if (local && !recent && contacts.size >= 100) break;
       }
     };
-    function draw(more) {
+    function draw(more, append = false) {
       const previousTop = results.scrollTop;
-      const ordered = [...contacts.values()].sort((a,b) => Number(b.id === s.chat) - Number(a.id === s.chat) ||
-        Date.parse(b.lastAt || 0) - Date.parse(a.lastAt || 0));
+      const ordered = orderContacts(contacts, recent);
+      find("[data-forward-heading]").textContent = recent ? "Chats recientes" : term ? "Resultados" : "Contactos";
       results.innerHTML = ordered.map(c => `<button type="button" data-forward-chat="${escapeHtml(c.id)}">
         ${renderConversationAvatar(c)}<span><strong dir="auto">${escapeHtml(getConversationDisplayName(c))}</strong>
         <small>${escapeHtml([getChannelLabel(c.channel),c.phone || c.contactId].filter(Boolean).join(" · "))}</small>
         ${c.id === s.chat ? '<small class="current-chat">Chat actual</small>' : ""}</span></button>`).join("") +
         (more ? '<button type="button" data-forward-more>Ver más contactos</button>' : "");
-      results.scrollTop = offset > 100 ? previousTop : 0;
+      results.scrollTop = append ? previousTop : 0;
       status.textContent = !ordered.length ? "Sin coincidencias." : "";
     }
-    // No stage or read filter: include synced contacts without previous messages.
+    // The first screen always spans all stages and channels. A subsequent
+    // page can also include synced contacts with no messages of their own.
     async function loadPage() {
       s.search?.abort();
       const search = s.search = new AbortController();
@@ -594,12 +773,16 @@ const messageTools = (() => {
       if (more) more.disabled = true;
       if (!contacts.size || more) status.textContent = "Buscando…";
       try {
-        const query = new URLSearchParams({channel:"all",q:term,offset,limit:100});
+        const query = new URLSearchParams({channel:"all",q:term,offset,limit:recent && !more ? 10 : 100});
+        if (stage.value) query.set("stageId", stage.value);
         const data = await api("/api/stages/chats?" + query, {signal:search.signal});
         if (s !== session || search.signal.aborted || !input.isConnected) return;
         offset += data.conversations.length;
-        collect(data.conversations);
-        draw(data.hasMore && data.conversations.length);
+        if (more) recent = false;
+        if (!more && !recent) contacts.clear();
+        collect(data.conversations, false);
+        const hasMore = data.hasMore && data.conversations.length > 0;
+        draw(hasMore || (recent && contacts.size > orderContacts(contacts,true).length), !!more);
       } catch {
         if (s !== session || search.signal.aborted) return;
         if (more) more.disabled = false;
@@ -612,20 +795,24 @@ const messageTools = (() => {
       const target = contacts.get(event.target.closest("[data-forward-chat]")?.dataset.forwardChat);
       if (target) prepare(s, target);
     };
-    input.oninput = () => {
+    input.oninput = stage.onchange = () => {
       s.search?.abort();
       clearTimeout(s.timer);
       const q = normalizeInboxSearch(input.value);
       term = /^[+\d ().-]+$/.test(q) ? q.replace(/\D/g,"") : q;
       contacts = new Map();
       offset = 0;
-      collect(state.conversations, 100);
+      recent = !term && !stage.value;
+      collect(state.conversations, true);
+      // The local inbox can contain thousands of chats. Do not render all of
+      // them when the user expands the first ten into the next page.
+      if (recent) contacts = new Map(orderContacts(contacts,true).map(c => [c.id,c]));
       draw(false);
       if (!contacts.size) status.textContent = "Buscando…";
       s.timer = setTimeout(loadPage, term ? 230 : 0);
     };
     input.oninput();
-    input.focus({preventScroll:true});
+    if (window.matchMedia("(pointer:fine)").matches) input.focus({preventScroll:true});
   }
   dialog.addEventListener("click", event => { if (event.target.closest("[data-message-cancel]")) close(); });
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
@@ -633,5 +820,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, remove, close };
+  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, close };
 })();

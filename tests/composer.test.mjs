@@ -524,7 +524,12 @@ function forwardFixture(overrides = {}) {
     input.value = value;
     input.dispatchEvent(new Event("input"));
   }
-  return { composer, byId, input, type, select, requests };
+  function click(dataset) {
+    const form = byId("replyForm");
+    form.querySelector("button").dataset = dataset;
+    form.dispatchEvent(new Event("click"));
+  }
+  return { composer, byId, input, type, select, click, requests };
 }
 
 test("Forwarding checks the active destination twice and preserves drafts, quotes and unsynced input", () => {
@@ -592,6 +597,120 @@ test("A photo selection only uploads on submission and sends as new media withou
     assert.equal(m.conversationId,"target");
     assert.doesNotMatch(JSON.stringify(m),/forward|reenvi|context|replyTo|quoted|mediaTemplate|original/i);
   }
+});
+
+test("A mixed forward keeps the selected order, supports editing and removal, and copies no source fields", async () => {
+  const messages = [], uploads = [];
+  const { composer, input, byId, select, click, type } = forwardFixture({
+    async apiForm(path, data) {
+      uploads.push(await data.get("file").text());
+      return { mediaId: "fresh" + uploads.length, type: "image" };
+    },
+    async api(path, options) {
+      if (path !== "/api/messages") return { open: true };
+      messages.push(JSON.parse(options.body));
+      return { messages: [{ conversationId: "target", id: "sent" + messages.length }] };
+    },
+    onAccepted() {}, onFinished() {},
+  });
+  const photo = key => new File([key], key + ".png", { type: "image/png" });
+  select("target");
+  assert.ok(composer.prepareForward("target", { entries: [
+    { text: "Primero", reply: { id: "foreign" }, uploaded: { mediaId: "original" } },
+    { file: photo("B"), text: "", mediaTemplate: { name: "foreign" } },
+    { text: "Eliminar" }, { text: "Segundo" },
+    { file: photo("A"), uploaded: { mediaId: "original" } },
+  ] }));
+  assert.equal(byId("replyFilename").textContent, "Mensaje de texto");
+  assert.equal(byId("replyDownload").hidden, true);
+  assert.equal(input.value, "Primero");
+  type("Primero editado");
+  click({ thumb: "2" });
+  assert.equal(input.value, "Eliminar");
+  click({ removeReplyFile: "" });
+  assert.equal(input.value, "Segundo");
+  type(" \n ");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(byId("sendApiButton").disabled, true);
+  await composer.submitDraft();
+  click({ thumb: "1" });
+  assert.equal(byId("replyDownload").hidden, false);
+  assert.match(byId("replyPreparation").innerHTML, /Completar el mensaje 3/);
+  click({ step: "1" });
+  type("Segundo editado");
+  select("origin");
+  assert.equal(input.value, "");
+  select("target");
+  assert.equal(input.value, "Segundo editado");
+  assert.deepEqual([messages, uploads], [[], []]);
+  assert.equal(byId("sendApiButton").disabled, false);
+  await composer.submitDraft();
+  assert.deepEqual(uploads, ["B", "A"]);
+  assert.deepEqual(messages.map(m => m.mediaId || m.text), ["Primero editado", "fresh1", "Segundo editado", "fresh2"]);
+  assert.ok(messages.every(m => m.conversationId === "target"));
+  assert.doesNotMatch(JSON.stringify(messages), /foreign|original|replyTo|mediaTemplate|forward/i);
+  assert.equal(composer.canForwardTo("target"), true);
+  composer.reset();
+});
+
+test("Text entries are validated as one batch and can be discarded without leaving a stale message", () => {
+  const { composer, input, select, click, requests } = forwardFixture();
+  select("target");
+  for (const bad of [[], [null], [{}], [{ text: " " }], [{ text: 3 }], [{ text: "A" }, { file: {} }],
+    [{ file: new File([], "empty.png") }]]) {
+    assert.equal(composer.prepareForward("target", { entries: bad }), false);
+    assert.equal(composer.canForwardTo("target"), true);
+  }
+  assert.ok(composer.prepareForward("target", { entries: [{ text: "A" }, { text: "B" }] }));
+  assert.equal(composer.hasFiles(), false);
+  click({ removeReplyFile: "" });
+  assert.equal(input.value, "B");
+  click({ cancelSelection: "" });
+  assert.equal(input.value, "");
+  assert.equal(composer.canForwardTo("target"), true);
+  assert.deepEqual(requests, []);
+});
+
+test("Editing a different selected message during the window check cancels the stale submit", async () => {
+  const posted = [];
+  let release;
+  const { composer, select, click, type, input } = forwardFixture({
+    api(path) {
+      if (path === "/api/messages") posted.push(path);
+      return new Promise(resolve => { release = resolve; });
+    },
+  });
+  select("target", "whatsapp");
+  assert.ok(composer.prepareForward("target", { entries: [{ text: "A" }, { text: "B" }] }));
+  const pending = composer.submitDraft();
+  click({ thumb: "1" });
+  type("Editado");
+  click({ thumb: "0" });
+  assert.equal(input.value, "A");
+  release({ open: true });
+  await pending;
+  assert.deepEqual(posted, []);
+  click({ thumb: "1" });
+  assert.equal(input.value, "Editado");
+  composer.reset();
+});
+
+test("An uncertain text in a mixed selection stops before the next upload and is never auto-retried", async () => {
+  const { draft, handlers, uploads, messages, submit } = fixture(["image", "audio"]);
+  draft.items.splice(1, 0, { type: "text", text: "Entre archivos" });
+  const send = handlers.send;
+  handlers.send = async payload => {
+    if (payload.text === "Entre archivos") throw new Error("Desconexión");
+    return send(payload);
+  };
+  await assert.rejects(submit(), /Desconexión/);
+  assert.equal(draft.uncertain.item, draft.items[0]);
+  assert.equal(draft.uncertain.text, "Entre archivos");
+  assert.equal(draft.items.length, 2);
+  handlers.send = send;
+  await submit();
+  assert.deepEqual(uploads, ["file0"]);
+  assert.equal(messages.length, 1);
 });
 
 test("Forwarded media uses the normal editable preview, selection and validation without uploads", async () => {
@@ -688,6 +807,33 @@ test("With a closed window the system picker keeps files and text in this chat, 
   assert.equal(shares.length,1);
   assert.equal(notice.querySelector("[data-wa-save]").href,undefined);
   assert.deepEqual(paths,["/api/conversations/one/window","/api/conversations/other/window"]);
+});
+
+test("With a closed window mixed entries hand off only the selected text or file", async () => {
+  const shares = [], opened = [];
+  const { notice, windowGuard, select } = windowFixture(async () => ({ open: false }), {
+    navigator: { canShare: () => true, share: async data => shares.push(data) },
+    window: { open: url => opened.push(url) },
+  });
+  const file = new File(["A"], "A.png", { type: "image/png" });
+  const draft = { conversation: { id: "one", phone: "520000000000" }, index: 0, items: [
+    { type: "text", text: "Primero" }, { type: "image", prepared: file, url: "blob:A", text: "" },
+    { type: "text", text: "Último" },
+  ] };
+  select("one");
+  await windowGuard.pending;
+  windowGuard.updateShare(draft, "Primero");
+  assert.equal(notice.querySelector("[data-wa-save]").hidden, true);
+  await windowGuard.continueInWhatsApp();
+  assert.equal(new URL(opened[0]).searchParams.get("text"), "Primero");
+  draft.index = 1;
+  windowGuard.updateShare(draft, "");
+  await windowGuard.continueInWhatsApp();
+  assert.equal(shares.length, 1);
+  assert.equal(shares[0].files.length, 1);
+  assert.equal(shares[0].files[0], file);
+  assert.equal(shares[0].text, undefined);
+  assert.equal(draft.items.length, 3);
 });
 
 test("A revoke or deleted message does not reopen WhatsApp or trigger a fresh authorization",async()=>{
