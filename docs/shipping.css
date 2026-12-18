@@ -176,3 +176,11 @@
 @media (prefers-reduced-motion:reduce) {
   #shippingDialog input { transition: none; }
 }
+#shippingDialog [data-origins] { font-size:13px; color:#51696f; }
+#shippingDialog [data-origins] button {
+  display:grid; width:100%; gap:4px; padding:10px 12px; white-space:normal;
+  text-align:left; justify-content:stretch; overflow-wrap:anywhere; line-height:1.4;
+}
+#shippingDialog [data-origins] button:hover { background:#f2faf7; border-color:var(--ship-green); }
+#shippingDialog [data-origins] strong { font-size:14px; color:var(--ship-green); }
+#shippingDialog [data-origins] small { color:#50656d; font-size:12px; }

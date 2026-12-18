@@ -4373,6 +4373,14 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 @media (prefers-reduced-motion:reduce) {
   #shippingDialog input { transition: none; }
 }
+#shippingDialog [data-origins] { font-size:13px; color:#51696f; }
+#shippingDialog [data-origins] button {
+  display:grid; width:100%; gap:4px; padding:10px 12px; white-space:normal;
+  text-align:left; justify-content:stretch; overflow-wrap:anywhere; line-height:1.4;
+}
+#shippingDialog [data-origins] button:hover { background:#f2faf7; border-color:var(--ship-green); }
+#shippingDialog [data-origins] strong { font-size:14px; color:var(--ship-green); }
+#shippingDialog [data-origins] small { color:#50656d; font-size:12px; }
 
 </style>
   </head>
@@ -11653,7 +11661,7 @@ window.BormexShipping = (() => {
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
           <summary>Remitente ${originReady ? `<small>${esc(join([from.name,from.city,from.postalCode]))}</small>` : ""}</summary>
-          ${configured ? '<button type="button" data-ship="origins">Importar de Skydropx</button><div class="ship-options" data-origins></div>' : ""}
+          ${configured ? '<button type="button" data-ship="origins">Importar de Skydropx</button><div class="ship-options" data-origins aria-live="polite"></div>' : ""}
           ${addressInputs("from",from)}
         </details>
         <section class="ship-card">
@@ -11801,6 +11809,33 @@ window.BormexShipping = (() => {
         ${footer ? `<footer>${footer}</footer>` : ""}`;
       feedback(notice,error);
       $("#shippingTitle").focus({preventScroll:true});
+      if (view === "new" && s.overview.configured && !s.draft.from.street) {
+        loadOrigins(s,true);
+      }
+    }
+
+    // Suggest the business addresses without defaulting to the first sender
+    // in Skydropx. The manual list also covers other dispatch locations.
+    async function loadOrigins(s, suggestions) {
+      const box = $("[data-origins]");
+      const request = s.originRequest = {};
+      const current = () => s === session && s.originRequest === request &&
+        s.view === "new" && box === $("[data-origins]");
+      box.textContent = "Buscando remitentes…";
+      try {
+        const {origins} = await s.api("origins");
+        if (!current()) return;
+        const business = a => /\bbormex\b/i.test(a.company || "");
+        s.origins = origins.filter(a => !suggestions || business(a)).sort((a,b) => Number(business(b))-Number(business(a)));
+        box.innerHTML = s.origins.map((a,index) =>
+          `<button type="button" data-ship="origin" data-i="${index}" ${s.busy ? "disabled" : ""}>
+             <strong>${esc([a.company || a.name,a.city,a.postalCode].filter(Boolean).join(" · "))}</strong>
+             <small>${esc(join([a.company ? a.name : "",a.street,a.colony]))}</small>
+           </button>`
+        ).join("") || (suggestions ? "" : "<p>No hay remitentes guardados. Escribe los datos abajo.</p>");
+      } catch {
+        if (current()) box.textContent = suggestions ? "" : "No se pudieron consultar los remitentes. Puedes escribir los datos.";
+      }
     }
 
     async function run(s,notice,task,success,fail) {
@@ -11813,6 +11848,7 @@ window.BormexShipping = (() => {
       function finish() {
         s.busy = false;
         controls.forEach(el => el.disabled = false);
+        dialog.querySelectorAll("[data-ship=origin]").forEach(el => el.disabled=false);
         dialog.removeAttribute("aria-busy");
         feedback();
       }
@@ -12014,15 +12050,9 @@ window.BormexShipping = (() => {
           $(".ship-suggest").open = false;
           $("[data-destination-note]").textContent = "Usamos la dirección del mensaje. Confirma los datos con el cliente.";
           return;
-        case "origins":
-          return run(s,"Consultando remitentes…",() => s.api("origins"), ({origins}) => {
-            s.origins = origins;
-            $("[data-origins]").innerHTML = origins.map((a,index) =>
-              `<button type="button" data-ship="origin" data-i="${index}"><strong>${esc(a.name)}</strong> · ${esc(join([a.street,location(a)]))}</button>`
-            ).join("") || "<p>No hay remitentes guardados. Escribe los datos abajo.</p>";
-            $("[data-origins] button")?.focus({preventScroll:true});
-          });
+        case "origins": return loadOrigins(s,false);
         case "origin":
+          if (!s.origins?.[i]) return;
           setAddress("from",s.origins[i]);
           $(".ship-origin summary small")?.remove();
           $("[data-origins]").replaceChildren();
