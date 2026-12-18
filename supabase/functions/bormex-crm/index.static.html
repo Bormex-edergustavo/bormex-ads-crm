@@ -1713,6 +1713,10 @@ textarea:focus {
     grid-template-columns: 1fr;
   }
 
+  body:not([data-view="crm"]) .app-shell {
+    grid-template-rows: max-content 1fr;
+  }
+
   .sidebar,
   .app-shell.sidebar-collapsed .sidebar {
     position: sticky;
