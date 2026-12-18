@@ -108,6 +108,17 @@ function harness(overrides={}) {
   };
   return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches};
 }
+await test("The sidebar only shows CRM and Confirmaciones while direct sale registration stays available",()=>{
+  const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
+  const sidebar=html.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.deepEqual([...sidebar.matchAll(/data-view="([^"]+)"/g)].map(m=>m[1]),["crm","reviews"]);
+  assert.match(html,/<section class="view active" id="crmView"/);
+  const app=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  for (const [view,expected] of [["crm","crm"],["guestCrm","crm"],["reviews","reviews"],["sales","sales"]]) {
+    const current=vm.runInNewContext(fn(app,"getActiveView")+"\ngetActiveView()",{document:{body:{dataset:{view}}}});
+    assert.equal(current,expected);
+  }
+});
 await test('Protected upload, media and inbox reject unauthenticated requests',async()=>{
   const h=harness();for(const [path,method]of [['/api/media/upload','POST'],['/api/media/message/id/0/photo.jpg','GET'],['/api/meta/inbox/sync','POST']])assert.equal((await h.request(path,method,undefined,false)).status,401);
 });

@@ -2726,7 +2726,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
 
 </style>
   </head>
-  <body>
+  <body data-view="crm">
     <div class="app-shell" id="appShell">
       <aside class="sidebar">
         <div class="brand">
@@ -2742,13 +2742,8 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
           </div>
 
         <nav class="nav" aria-label="Secciones">
-          <button class="nav-item active" data-view="dashboard" type="button"><i data-lucide="layout-dashboard"></i><span>Panel</span></button>
-          <button class="nav-item" data-view="crm" type="button"><i data-lucide="messages-square"></i><span>CRM</span></button>
-          <button class="nav-item" data-view="sales" type="button"><i data-lucide="receipt-text"></i><span>Ventas</span></button>
-          <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
-          <button class="nav-item" data-view="leads" type="button"><i data-lucide="user-round-check"></i><span>Leads</span></button>
-          <button class="nav-item" data-view="ads" type="button"><i data-lucide="megaphone"></i><span>Anuncios</span></button>
-          <button class="nav-item" data-view="settings" type="button"><i data-lucide="sliders-horizontal"></i><span>Datos</span></button>
+          <button class="nav-item active" data-view="crm" type="button" title="CRM" aria-label="CRM"><i data-lucide="messages-square"></i><span>CRM</span></button>
+          <button class="nav-item" data-view="reviews" type="button" title="Confirmaciones" aria-label="Confirmaciones"><i data-lucide="clipboard-check"></i><span>Confirmaciones</span></button>
         </nav>
 
         <div class="sidebar-footer">
@@ -2761,7 +2756,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
         <header class="topbar">
           <div>
             <p class="eyebrow">Seguimiento comercial</p>
-            <h1 id="viewTitle">Panel</h1>
+            <h1 id="viewTitle">CRM</h1>
           </div>
           <div class="topbar-actions">
             <span class="role-badge" id="roleBadge">Ads</span>
@@ -2771,7 +2766,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
           </div>
         </header>
 
-        <section class="view active" id="dashboardView">
+        <section class="view" id="dashboardView">
           <section class="panel range-panel">
             <div class="panel-header">
               <div>
@@ -2882,7 +2877,7 @@ body[data-role="guest"] .app-shell.sidebar-collapsed .nav-item { width: 100%; }
           </section>
         </section>
 
-        <section class="view" id="crmView" aria-label="Bandeja de conversaciones">
+        <section class="view active" id="crmView" aria-label="Bandeja de conversaciones">
           <div id="stageBar" aria-label="Estatus de clientes" role="group" hidden>
             <div class="stage-scroll">
               <div id="stageFilters" aria-label="Filtrar chats por estatus" role="group"></div>
@@ -6661,7 +6656,9 @@ function metaControlToast(result) {
 }
 
 function getActiveView() {
-  return document.querySelector(".nav-item.active")?.dataset.view || "dashboard";
+  // A form opened directly from a chat may have no sidebar entry.
+  const view = document.body.dataset.view;
+  return view === "guestCrm" ? "crm" : view || "crm";
 }
 
 function renderActiveView(view = getActiveView()) {
@@ -7285,7 +7282,7 @@ function fillRules() {
 
 function setView(view) {
   const guest = accessRole === "guest";
-  if (!isViewAllowed(view)) view = guest ? "reviews" : "sales";
+  if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
   if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
@@ -7323,7 +7320,7 @@ function applyRoleAccess() {
   document.querySelector(".topbar [data-open-sale]").hidden = guest;
   document.querySelector(".sidebar .sync-chip").hidden = guest;
   document.getElementById("roleBadge").textContent = guest ? "Usuario normal" : isSalesRole() ? "Ventas + CRM" : "Ads";
-  if (!isViewAllowed(getActiveView())) setView(guest ? "reviews" : "sales");
+  if (!isViewAllowed(getActiveView())) setView(guest ? "reviews" : "crm");
 }
 
 function getChannelLabel(channel) {
@@ -9052,7 +9049,7 @@ applySidebarState();
 const reviewLink = ["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash);
 if (reviewLink) setView("reviews");
 else if (initialGuestView) setView(initialGuestView);
-else if (location.hash === "#crm") setView("crm");
+else setView("crm");
 render();
 saveState();
 

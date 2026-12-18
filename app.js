@@ -1291,7 +1291,9 @@ function metaControlToast(result) {
 }
 
 function getActiveView() {
-  return document.querySelector(".nav-item.active")?.dataset.view || "dashboard";
+  // A form opened directly from a chat may have no sidebar entry.
+  const view = document.body.dataset.view;
+  return view === "guestCrm" ? "crm" : view || "crm";
 }
 
 function renderActiveView(view = getActiveView()) {
@@ -1915,7 +1917,7 @@ function fillRules() {
 
 function setView(view) {
   const guest = accessRole === "guest";
-  if (!isViewAllowed(view)) view = guest ? "reviews" : "sales";
+  if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
   if (view !== "crm" || guest) { chatComposer.leave(); threadMedia.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
@@ -1953,7 +1955,7 @@ function applyRoleAccess() {
   document.querySelector(".topbar [data-open-sale]").hidden = guest;
   document.querySelector(".sidebar .sync-chip").hidden = guest;
   document.getElementById("roleBadge").textContent = guest ? "Usuario normal" : isSalesRole() ? "Ventas + CRM" : "Ads";
-  if (!isViewAllowed(getActiveView())) setView(guest ? "reviews" : "sales");
+  if (!isViewAllowed(getActiveView())) setView(guest ? "reviews" : "crm");
 }
 
 function getChannelLabel(channel) {
@@ -3682,7 +3684,7 @@ applySidebarState();
 const reviewLink = ["#confirmaciones-complementos", "#confirmaciones-ventas"].includes(location.hash);
 if (reviewLink) setView("reviews");
 else if (initialGuestView) setView(initialGuestView);
-else if (location.hash === "#crm") setView("crm");
+else setView("crm");
 render();
 saveState();
 
