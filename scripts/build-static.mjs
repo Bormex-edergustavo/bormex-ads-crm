@@ -29,7 +29,7 @@ async function writeStaticFiles(targetDir) {
     writeFile(join(targetDir, "styles.css"), css),
     writeFile(join(targetDir, "app.js"), js),
     writeFile(join(targetDir, "privacy.html"), privacy),
-    ...["stages.css", "thread-media.css", "message-actions.css", "message-tools.css", "message-tools.js", "composer-reply.css", "crm-motion.css", "reviews-motion.css", "review-chat-picker.css", "review-chat-picker.js", "team.css", "team.js", "shipping.css", "shipping-address.js", "shipping.js", "crm-motion.js", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "media-tools.js", "video-tools.js", "upload-tools.js", "payment-reviews.js"]
+    ...["stages.css", "thread-media.css", "message-actions.css", "message-tools.css", "message-tools.js", "composer-reply.css", "crm-motion.css", "reviews-motion.css", "review-chat-picker.css", "review-chat-picker.js", "team.css", "team.js", "shipping.css", "shipping-address.js", "shipping-catalog.js", "shipping.js", "crm-motion.js", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "media-tools.js", "video-tools.js", "upload-tools.js", "payment-reviews.js"]
       .map(file => cp(join(root, file), join(targetDir, file))),
     cp(join(root, "vendor"), join(targetDir, "vendor"), { recursive: true }),
   ]);

@@ -12,7 +12,8 @@ window.BormexShipping = (() => {
   const join = values => values.filter(Boolean).join(", ");
   const location = a => join([a.colony, a.city, a.state, a.postalCode]);
   const addressKeys = ["name","company","phone","email","street","postalCode","state","city","colony","reference"];
-  const parcelKeys = ["weight","length","width","height","consignmentNote","packageType"];
+  const parcelKeys = ["weight","length","width","height"];
+  const catalog = window.BormexShippingCatalog;
   const phone = value => String(value || "").replace(/\D/g, "").replace(/^521?(?=\d{10}$)/, "");
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
@@ -123,16 +124,8 @@ window.BormexShipping = (() => {
               const key = parcelKeys[i];
               return input("parcel."+key,title,parcel[key],`type="number" min="1" ${i ? 'inputmode="numeric" step="1"' : 'inputmode="decimal" step="any"'}`,1);
             }).join("")}
-            <div class="ship-span-2">
-              ${input("parcel.consignmentNote","Clave SAT del producto",parcel.consignmentNote,'inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8 dígitos" title="Clave de carta porte de 8 dígitos"')}
-              ${configured ? '<button type="button" data-ship="consignment" class="ship-text">Buscar clave SAT</button>' : ""}
-            </div>
-            <div class="ship-span-2">
-              ${input("parcel.packageType","Clave del empaque",parcel.packageType,'maxlength="10" autocapitalize="characters"')}
-              ${configured ? '<button type="button" data-ship="package" class="ship-text">Buscar empaque</button>' : ""}
-              <small data-box-hint ${parcel.packageType === "4G" ? "" : "hidden"}>4G · Caja de cartón</small>
-            </div>
-            <div class="ship-span-4" data-catalog hidden></div>
+            ${catalog.markup("consignment",esc)}
+            ${catalog.markup("package",esc)}
             ${input("folio","Folio del pedido",folio,'maxlength="60"',4,true)}
           </div>
         </section>
@@ -242,7 +235,9 @@ window.BormexShipping = (() => {
       ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
       <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía sin protección adicional." : "Elección guardada. Administración podrá comprar la guía cuando reciban el pago."}</p>
       <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
-      <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm · SAT ${esc(parcel.consignmentNote)} · Empaque ${esc(parcel.packageType)}</p>
+      <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
+      <p>Producto · <strong data-description="consignment"></strong>Clave SAT ${esc(parcel.consignmentNote)}</p>
+      <p>Empaque · <strong data-description="package"></strong>${esc(parcel.packageType)}</p>
       <p>La guía se comparte por separado desde Historial.</p>
     </section>`;
   }
@@ -278,6 +273,7 @@ window.BormexShipping = (() => {
     document.body.append(dialog);
     const $ = selector => dialog.querySelector(selector);
     const drafts = new Map();
+    const draftsText = new WeakMap();
     const buying = new Set();
     let session;
 
@@ -286,9 +282,14 @@ window.BormexShipping = (() => {
       if (!form || s !== session) return;
       const group = (name, keys) => Object.fromEntries(keys.map(k => [k,form.elements[name+"."+k].value.trim()]));
       const parcel = group("parcel",parcelKeys);
-      parcel.packageType = parcel.packageType.toUpperCase();
+      const pending = {};
+      for (const [key,controller] of Object.entries(s.fields)) {
+        parcel[key] = controller.code();
+        if (!parcel[key]) pending[key] = controller.text();
+      }
       s.draft = {from:group("from",addressKeys),to:group("to",addressKeys),parcel,folio:form.elements.folio.value.trim()};
       if (s.dirty) {
+        draftsText.set(s.draft,pending);
         drafts.delete(s.key);
         drafts.set(s.key,s.draft);
         if (drafts.size > 30) drafts.delete(drafts.keys().next().value);
@@ -296,7 +297,10 @@ window.BormexShipping = (() => {
     }
 
     function close() {
-      if (session) readDraft(session);
+      if (session) {
+        readDraft(session);
+        disposeFields(session);
+      }
       session = null;
       if (dialog.open) dialog.close();
       dialog.replaceChildren();
@@ -309,6 +313,7 @@ window.BormexShipping = (() => {
     }
 
     function render(s,view,notice="",error=false) {
+      disposeFields(s);
       s.view = view;
       const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) : view === "quotes" ? quotes(s) :
         view === "review" ? review(s) : view === "history" ? history(s) :
@@ -337,6 +342,30 @@ window.BormexShipping = (() => {
         ${footer ? `<footer>${footer}</footer>` : ""}`;
       feedback(notice,error);
       $("#shippingTitle").focus({preventScroll:true});
+      if (view === "review") {
+        for (const label of dialog.querySelectorAll("[data-description]")) {
+          const kind = label.dataset.description;
+          const code = s.draft.parcel[catalog.keys[kind]];
+          const active = () => session===s && s.view==="review" && label.isConnected;
+          s.search.description(kind,code,active).then(name=>{
+            if (active() && name) label.textContent = name+" · ";
+          }).catch(()=>{}); // A saved quote remains usable if the catalog is offline.
+        }
+      }
+      if (view === "new") {
+        const pending = draftsText.get(s.draft) || {};
+        s.fields = {};
+        for (const [kind,key] of Object.entries(catalog.keys)) {
+          s.fields[key] = catalog.bind($(`[data-catalog="${kind}"]`),{
+            esc,search:s.search,initial:s.draft.parcel[key],pending:pending[key],enabled:s.overview.configured,
+            valid:()=>session===s && s.view==="new" && !s.busy,
+            dirty:()=>{
+              s.dirty=true;
+              if (s.catalogError===key) { s.catalogError=null; feedback(); }
+            }
+          });
+        }
+      }
       if (view === "new" && s.overview.configured && !s.draft.from.street) {
         loadOrigins(s,true);
       }
@@ -422,6 +451,7 @@ window.BormexShipping = (() => {
         draft:drafts.get(key), restored:drafts.has(key), channel:context.channel, history:context.history,
         api:(action,fields) => api(action,{...fields,conversationId})
       };
+      s.search = catalog.source(s.api);
       dialog.removeAttribute("aria-busy");
       render(s,"loading");
       dialog.showModal();
@@ -455,41 +485,28 @@ window.BormexShipping = (() => {
       feedback("Revisa la dirección y los datos de contacto antes de cotizar.");
     }
 
-    function lookup(s) {
-      const field = $("[name=catalogQuery]");
-      const query = field.value.trim();
-      if (!query) {
-        field.focus();
-        return feedback("Escribe una descripción o un código para buscar.",true);
-      }
-      run(s,"Consultando el catálogo…",() => s.api("catalog",{kind:s.kind,query}), ({items}) => {
-        s.items = items;
-        $("[data-catalog-results]").innerHTML = items.map((item,index) =>
-          `<button type="button" data-ship="choose" data-i="${index}"><b>${esc(item.code)}</b> · ${esc(item.name)}</button>`
-        ).join("") || "<p>Sin coincidencias. Prueba con otra descripción.</p>";
-        $("[data-catalog-results] button")?.focus({preventScroll:true});
-        $("[data-catalog]").scrollIntoView({block:"nearest"});
-      });
-    }
-
-    function showCatalog(s,kind) {
-      const panel = $("[data-catalog]");
-      const hide = s.kind === kind && !panel.hidden;
-      s.kind = kind;
-      panel.hidden = hide;
-      panel.innerHTML = hide ? "" : `<div class="ship-row"><label>${kind === "package" ? "Tipo de empaque" : "Producto de la carta porte"}
-        <input name="catalogQuery" maxlength="80" placeholder="Descripción o código" enterkeyhint="search"></label>
-        <button type="button" data-ship="lookup">Buscar</button></div>
-        <div class="ship-options" data-catalog-results></div>`;
-      if (!hide) $("[name=catalogQuery]").focus();
+    function disposeFields(s) {
+      for (const field of Object.values(s.fields || {})) field.dispose();
+      s.catalogError=null;
+      s.fields = null;
     }
 
     function quote(s,form) {
       if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
-      for (const field of form.querySelectorAll("input:not([name=catalogQuery])")) {
+      for (const field of form.querySelectorAll("input")) {
+        const picker = field.closest("[data-catalog]");
+        if (picker) {
+          const key = catalog.keys[picker.dataset.catalog];
+          if (!s.fields[key].check()) {
+            s.catalogError=key;
+            return feedback(key === "consignmentNote" ?
+              "Escribe qué producto envías y verifica la clave SAT sugerida." :
+              "Busca y selecciona el tipo de empaque.",true);
+          }
+          continue;
+        }
         field.value = field.value.trim();
         if (field.name.endsWith(".phone")) field.value = phone(field.value);
-        if (field.name === "parcel.packageType") field.value = field.value.toUpperCase();
         // Native maxlength doesn't validate text that was filled by a script.
         field.setCustomValidity(field.maxLength > 0 && field.value.length > field.maxLength ?
           `Usa un máximo de ${field.maxLength} caracteres.` : "");
@@ -586,8 +603,7 @@ window.BormexShipping = (() => {
     dialog.addEventListener("keydown",event => {
       event.stopPropagation();
       if (event.key !== "Enter" || event.isComposing) return;
-      if (event.repeat || event.target.name === "catalogQuery") event.preventDefault();
-      if (!event.repeat && event.target.name === "catalogQuery" && session && !session.busy) lookup(session);
+      if (event.repeat) event.preventDefault();
     });
     dialog.addEventListener("change",event => {
       const s = session;
@@ -600,10 +616,8 @@ window.BormexShipping = (() => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
-      if (field.name === "catalogQuery") { $("[data-catalog-results]").replaceChildren(); return; }
       session.dirty = true;
       field.setCustomValidity("");
-      if (field.name === "parcel.packageType") $("[data-box-hint]").hidden = field.value.toUpperCase() !== "4G";
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
     });
     dialog.addEventListener("submit",event => {
@@ -680,18 +694,6 @@ window.BormexShipping = (() => {
           $(".ship-origin summary small")?.remove();
           $("[data-origins]").replaceChildren();
           return;
-        case "consignment":
-        case "package": return showCatalog(s,action);
-        case "lookup": return lookup(s);
-        case "choose": {
-          const key = s.kind === "package" ? "packageType" : "consignmentNote";
-          const field = $("#shippingDraft").elements["parcel."+key];
-          field.value = s.items[i].code;
-          field.dispatchEvent(new Event("input",{bubbles:true}));
-          showCatalog(s,s.kind);
-          field.focus();
-          return;
-        }
         case "option": {
           const q = s.quote;
           if (s.view!=="rates" || !q?.rates[i]) return;
