@@ -427,7 +427,7 @@ test("An inactive chat with more than one new page can fetch the entire gap exac
 function manualReadHarness() {
   const request = deferred(), posts = [], saved = [], notices = [];
   const chat = { ...conversation, unread:2 };
-  const app = load(["markChatRead"], {
+  const app = load(["chatReadSnapshot", "markChatRead"], {
     remoteSession:1, activeConversationId:chat.id, accessRole:"sales", markingRead:new Set(),
     getActiveConversation:() => chat, getConversationMessageState:() => ({ loaded:true }),
     messageTools:{ history:() => [message("one"), message("two")] },

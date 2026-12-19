@@ -39,7 +39,7 @@ window.crmMotion = (() => {
     return play(element, [from, { transform: "none", opacity: 1 }], duration, easing, delay);
   }
   function slide(element, x) {
-    enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 265);
+    enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 195);
   }
 
   // Each sliding highlight belongs to the scrollable strip. Counters, window
@@ -61,7 +61,7 @@ window.crmMotion = (() => {
       top = offsetTop;
       left = offsetLeft;
       const style = strip.style;
-      style.setProperty("--crm-stage-duration", direction ? "310ms" : "0ms");
+      style.setProperty("--crm-stage-duration", direction ? "215ms" : "0ms");
       style.setProperty("--crm-stage-x", left + "px");
       style.setProperty("--crm-stage-y", offsetTop + "px");
       style.setProperty("--crm-stage-width", offsetWidth + "px");
@@ -105,7 +105,7 @@ window.crmMotion = (() => {
     const next = threadNode.dataset.conversationId;
     if (next === conversation) return;
     if (conversation && next && !small.matches) {
-      enter(threadNode, { opacity: .48 }, 215);
+      enter(threadNode, { opacity: .58 }, 175);
       slide(document.getElementById("threadHeader"), 10);
     }
     conversation = next;
@@ -138,17 +138,17 @@ window.crmMotion = (() => {
       if (!small.matches && selected?.dataset.conversationId === id) {
         photo = play(selected.querySelector(".conversation-avatar"), [
           { transform: "scale(.91)", easing: ease },
-          { transform: "translateY(-1px) scale(1.082)", offset: .48, easing: settle },
+          { transform: "translateY(-1px) scale(1.064)", offset: .48, easing: settle },
           { transform: "scale(.993)", offset: .83, easing: ease },
           { transform: "none" }
-        ], 385);
-        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 325, spring);
+        ], 285);
+        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 220, spring);
       }
       const profile = play(header.querySelector(".conversation-avatar"), [
-        { transform: "scale(.79)", opacity: .55, easing: ease },
-        { transform: "scale(1.06)", opacity: 1, offset: .58, easing: settle },
+        { transform: "scale(.90)", opacity: .55, easing: ease },
+        { transform: "scale(1.04)", opacity: 1, offset: .58, easing: settle },
         { transform: "none", opacity: 1 }
-      ], 385);
+      ], 285);
       const redraw = new MutationObserver(() => {
         if (choice !== pick || threadNode.dataset.conversationId !== id) return;
         retarget(profile, header.querySelector(".conversation-avatar"));
@@ -169,14 +169,14 @@ window.crmMotion = (() => {
     if (message.deleted || message.status === "deleted" || bubble.classList.contains("message-hidden")) return;
     const sent = message.direction === "outbound";
     if (message.attachments?.length) {
-      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 315, ease, delay);
+      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 240, ease, delay);
       return;
     }
     play(bubble, [
-      { opacity: .2, transform: sent ? "translate(6px,11px) scale(.76)" : "translate(-5px,7px) scale(.87)", easing: ease },
+      { opacity: .2, transform: sent ? "translate(6px,10px) scale(.90)" : "translate(-5px,6px) scale(.935)", easing: ease },
       { opacity: 1, transform: "translateY(-1px) scale(1.009)", offset: .56, easing: settle },
       { opacity: 1, transform: "none" }
-    ], sent ? 415 : 365, "linear", delay);
+    ], sent ? 290 : 255, "linear", delay);
   }
 
   let previous;
@@ -199,7 +199,7 @@ window.crmMotion = (() => {
       while (bubble?.dataset.threadKey?.startsWith("day:")) bubble = bubble.previousElementSibling;
       const message = messages[messages.length-size+i];
       if (bubble?.dataset.threadKey !== "msg:" + message.id) break;
-      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .55 }, 245, ease, i*21);
+      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .62 }, 185, ease, i*18);
       else arrive(bubble, message, i*34);
       bubble = bubble.previousElementSibling;
     }
@@ -226,15 +226,15 @@ window.crmMotion = (() => {
       const old = removed.get(target);
       if (receipt) {
         if (old?.getAttribute("aria-label") !== node.getAttribute("aria-label")) {
-          enter(node, { transform: "translateY(1px) scale(.66)", opacity: .48 }, 255, spring);
+          enter(node, { transform: "translateY(1px) scale(.90)", opacity: .5 }, 195, spring);
         }
       } else if (old?.textContent !== node.textContent) {
         play(node, [
-          { transform: "translateY(-4px) scale(.56)", opacity: .35, easing: ease },
-          { transform: "scale(1.13)", opacity: 1, offset: .51, easing: settle },
+          { transform: "translateY(-3px) scale(.88)", opacity: .35, easing: ease },
+          { transform: "scale(1.09)", opacity: 1, offset: .51, easing: settle },
           { transform: "scale(.97)", opacity: 1, offset: .81, easing: ease },
           { transform: "none", opacity: 1 }
-        ], 395);
+        ], 290);
       }
     }
   }).observe(threadNode, { childList: true, subtree: true });

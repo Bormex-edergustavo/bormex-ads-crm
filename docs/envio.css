@@ -1,14 +1,16 @@
 :root {
   color-scheme: light;
-  --ink: #15292f;
-  --muted: #4f6870;
-  --accent: #00725f;
-  --line: #dce6e4;
+  --ink: #19232e;
+  --muted: #576777;
+  --accent: #007665;
+  --line: #dfe5eb;
   --error: #ad321b;
+  --fill: linear-gradient(160deg, #008071, #00695b);
+  --raised: inset 0 1px 0 #ffffff20, 0 1px 2px #13294018;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   line-height: 1.45;
   color: var(--ink);
-  background: #f2f7f5;
+  background: #f3f5f8;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -17,36 +19,37 @@ main { max-width: 806px; margin: auto; padding: 30px 20px; }
 header, .brand, .actions, footer, button, .symbol { display: flex; align-items: center; gap: 10px; }
 header, .actions { justify-content: space-between; }
 header { padding: 0 5px 20px; }
-.brand { font-size: 23px; font-weight: 760; letter-spacing: -.035em; }
+.brand { font-size: 23px; font-weight: 690; letter-spacing: -.035em; }
 .brand span {
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
   border-radius: 13px;
-  background: #006452;
+  background: var(--fill);
+  box-shadow: var(--raised);
   color: white;
-  font-weight: 840;
+  font-weight: 720;
   font-size: 16px;
 }
 #steps { color: var(--accent); font-size: 13px; font-weight: 650; }
 #steps div { display: flex; gap: 4px; margin-top: 4px; }
-#steps i { height: 4px; border-radius: 2px; width: 34px; background: #ceded9; }
+#steps i { height: 4px; border-radius: 2px; width: 34px; background: #dce3ea; }
 #steps i:first-child, #steps.complete i { background: var(--accent); }
 .card {
   border: 1px solid var(--line);
   border-radius: 24px;
   padding: clamp(20px, 5vw, 38px);
   background: white;
-  box-shadow: 0 8px 26px -16px #244f4838;
+  box-shadow: 0 2px 5px #19232e04, 0 12px 36px -16px #19232e14;
 }
-h1 { font-size: clamp(26px, 5vw, 32px); letter-spacing: -.04em; line-height: 1.18; outline: none; }
+h1 { font-size: clamp(26px, 5vw, 32px); letter-spacing: -.03em; line-height: 1.18; outline: none; }
 p { color: var(--muted); font-size: 15px; }
 h1 + p { margin-top: 8px; }
 b, a { color: var(--accent); }
 fieldset { min-inline-size: 0; border: 0; padding: 0; margin-top: 27px; }
 fieldset + fieldset, .actions { border-top: 1px solid var(--line); padding-top: 25px; }
-legend { font-size: 20px; font-weight: 700; letter-spacing: -.025em; padding: 0; }
+legend { font-size: 20px; font-weight: 660; letter-spacing: -.025em; padding: 0; }
 fieldset + fieldset legend { float: left; margin-bottom: 16px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px 20px; clear: both; margin-top: 16px; }
 .wide { grid-column: 1 / -1; }
@@ -61,7 +64,7 @@ svg {
   flex-shrink: 0;
 }
 legend svg { color: var(--accent); margin-right: 3px; vertical-align: -5px; }
-label { display: block; font-size: 15px; margin-bottom: 6px; font-weight: 600; }
+label { display: block; font-size: 15px; margin-bottom: 6px; font-weight: 560; }
 input, select, button { font: inherit; }
 input, select {
   width: 100%;
@@ -69,15 +72,15 @@ input, select {
   height: 48px;
   color: var(--ink);
   background: white;
-  border: 1px solid #a7bcbd;
-  border-radius: 11px;
+  border: 1px solid #b5c1cd;
+  border-radius: 12px;
   padding: 0 13px;
   font-size: 16px;
   scroll-margin: 90px;
 }
-input::placeholder { color: #65797d; opacity: 1; }
-input[readonly] { background: #f2f6f5; color: var(--muted); border-color: var(--line); }
-input:focus, select:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 4px #00725f1c; }
+input::placeholder { color: #637385; opacity: 1; }
+input[readonly] { background: #f3f5f8; color: var(--muted); border-color: var(--line); }
+input:focus, select:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 4px #0076651c; }
 input[aria-invalid=true], select[aria-invalid=true] { border-color: var(--error); box-shadow: 0 0 0 2px #ad321b12; }
 .phone { position: relative; }
 .phone span { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); border-right: 1px solid var(--line); padding-right: 12px; pointer-events: none; }
@@ -97,18 +100,20 @@ button {
   border: 0;
   background: var(--accent);
   color: white;
-  border-radius: 13px;
+  border-radius: 999px;
   cursor: pointer;
-  font-weight: 680;
+  touch-action: manipulation;
+  font-weight: 600;
 }
+button:not(.secondary,.link) { background: var(--fill); box-shadow: var(--raised); }
 button:disabled { cursor: progress; opacity: .7; }
 button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.secondary { background: #e8f4ef; color: #005e50; }
+.secondary { background: #ddf4ed; color: #00594e; }
 .link { padding: 6px 0; background: transparent; color: var(--accent); font-size: 14px; min-height: 44px; }
 #notice { text-align: center; padding-block: 48px; }
 .symbol {
   border-radius: 50%;
-  background: #e2f5ec;
+  background: #ddf4ed;
   color: var(--accent);
   width: 64px;
   height: 64px;
@@ -135,10 +140,16 @@ footer svg { margin-top: 1px; }
   dl { display: block; margin-block: 20px; }
   dt { margin: 14px 0 2px; font-size: 14px; }
 }
+@media (hover:hover) and (pointer:fine) {
+  button:enabled:not(.secondary,.link):hover { background: #00594e; }
+  .secondary:enabled:hover { background: #c8ece2; }
+  .link:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   input, select { transition: box-shadow .16s ease, border-color .16s ease; }
-  button { transition: transform .22s ease; }
-  button:active:not(:disabled) { transform: scale(.975); }
-  .card { animation: enter .26s cubic-bezier(.2,.78,.28,1); }
-  @keyframes enter { from { opacity: .5; transform: translateY(6px); } }
+  button { transition: transform .19s cubic-bezier(.23,1,.32,1), background-color .16s ease-out; }
+  button:active:not(:disabled) { transform: scale(.97); transition-duration: .12s; }
+  .card { animation: enter .215s cubic-bezier(.23,1,.32,1); }
+  #steps i { transition: background-color .18s ease-out; }
+  @keyframes enter { from { opacity: .5; transform: translateY(5px); } }
 }

@@ -68,6 +68,7 @@ test("arrivals follow the speaker, stagger a short burst and leave the old histo
   render(messages);
   render(["earlier", ...messages]);
   assert.deepEqual(motions.map(m => [m.id, m.options.delay]), [["bubble-e",68], ["bubble-d",34], ["bubble-c",0]]);
+  assert.ok(motions.every(m => m.options.duration <= 300));
   assert.match(motions[0].frames[0].transform, /scale\(\.974\)/);
   assert.match(motions[1].frames[0].transform, /translate\(6px/);
   assert.match(motions[2].frames[0].transform, /translate\(-5px/);
@@ -94,6 +95,7 @@ test("rapid selections release only the active avatar, without replay on refresh
   render(["a", "b", "c", "d"], true, "xyz");
   assert.deepEqual(motions.map(m => m.id), ["bubble-d", "bubble-c", "bubble-b",
     ".conversation-avatar", ".conversation-content", "headerAvatar"]);
+  assert.ok(motions.every(m => m.options.duration <= 300));
   const photo = motions[3];
   photo.effect.target.isConnected = false;
   selected.querySelector = () => get("replacement");
@@ -121,6 +123,7 @@ test("pop only changed reactions and delivery checks on existing messages", () =
   assert.equal(motions.length, 0);
   thread.badges([addition, {target:meta, addedNodes:[read], removedNodes:[sent]}]);
   assert.deepEqual(motions.map(m => m.id), ["reaction","read"]);
+  assert.ok(motions.every(m => m.options.duration <= 300));
 });
 
 test("search results animate once, with a bounded stagger and no scroll changes", () => {

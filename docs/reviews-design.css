@@ -1,0 +1,394 @@
+/* Confirmaciones. Let the category tint denote a selection or a completed step.
+   Keep files and form text on opaque, neutral surfaces. */
+body[data-view="reviews"] {
+  --section-tint: var(--bx-tint, #007665);
+  --bg: var(--bx-canvas, #f3f5f8);
+  --text: var(--bx-ink, #19232e);
+  --text-strong: #16212c;
+  --muted: var(--bx-muted, #576777);
+  --muted-strong: #435466;
+  --surface-strong: #fff;
+  --surface: #fff;
+  --surface-muted: #edf1f5;
+  --border: #dce2e8;
+  --primary: var(--section-tint);
+  --primary-strong: color-mix(in srgb, var(--section-tint) 82%, #10232b);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--section-tint) 18%, transparent);
+  background: var(--bg);
+  transition-duration: 210ms;
+}
+:root body[data-view="reviews"][data-review-kind="supplement"] { --section-tint: #1265ae; }
+body[data-view="reviews"]::before, #reviewsView .panel::after { display: none; }
+#reviewsView {
+  --review-tint: color-mix(in srgb, var(--section-tint) 8%, white);
+  --review-line: color-mix(in srgb, var(--section-tint) 19%, white);
+  --review-edge: #12263a14;
+  --review-fill: var(--bg);
+  --review-inset: clamp(15px, 2vw, 24px);
+  --review-ease: cubic-bezier(.2,.82,.24,1);
+  --review-spring: cubic-bezier(.24,.88,.32,1.03);
+  width: min(100%, 1200px);
+  margin: 0 auto;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  color: var(--text);
+  font-family: var(--bx-ui, system-ui, sans-serif);
+  font-size: 15px;
+  line-height: 1.4;
+}
+#reviewsView :where(div, label, button, select, input, form, article) { min-width: 0; }
+#reviewsView :where(p, h2, small, strong) { overflow-wrap: anywhere; }
+#reviewsView :is(h2, #reviewPickerTitle) {
+  font-size: clamp(19px, 1.7vw, 22px);
+  font-weight: 660;
+  letter-spacing: -.03em;
+  line-height: 1.2;
+  margin: 0;
+}
+#reviewsView :is(button, .review-local-file, a) svg {
+  width: 17px; height: 17px; stroke-width: 1.9; pointer-events: none;
+}
+#reviewsView :is(.secondary-button, .primary-button, .danger-button) {
+  border: 0; border-radius: 999px; padding: 8px 15px; min-height: 38px;
+  color: var(--primary-strong); background: var(--review-tint); box-shadow: none;
+  white-space: normal; text-align: center; line-height: 1.25; font-size: 14px; font-weight: 600;
+  text-decoration: none; gap: 7px;
+}
+#reviewsView .primary-button {
+  min-height: 44px; padding-inline: 18px; background: var(--primary); color: white;
+  box-shadow: 0 1px 2px #14263d1a, inset 0 1px 0 #ffffff24;
+}
+#reviewsView .primary-button svg { width: 19px; height: 19px; }
+#reviewsView .danger-button { background: #fff0ef; color: #b42318; }
+#reviewsView .review-delete { background: transparent; font-size: 13px; }
+#reviewsView #reviewDeleteForm .danger-button { background: #c6322b; color: #fff; }
+#reviewsView :is(input[type="password"], select) {
+  min-height: 39px; width: 100%; max-width: 100%; padding-block: 8px;
+  background-color: var(--review-fill); color: var(--text); font-size: 14px; font-weight: 500;
+  box-shadow: none; border: 1px solid var(--review-edge); border-radius: 12px;
+}
+#reviewsView input[type="password"] { min-height: 44px; font-size: 16px; }
+#reviewsView :is(button, a, input, select, .review-attachment):focus-visible,
+#reviewsView .review-attachment:focus-within, #reviewsView .review-mark:has(input:focus-visible) {
+  outline: 2px solid var(--primary); outline-offset: 2px; box-shadow: var(--ring);
+}
+#reviewsView :is(input[type="file"], input[type="checkbox"]):focus-visible { box-shadow: none; }
+#reviewsView .panel {
+  background: var(--surface-strong); color: var(--text);
+  border: 1px solid var(--review-edge); border-radius: 18px;
+  box-shadow: 0 1px 2px #19232e05, 0 4px 12px #19232e04;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding: var(--review-inset);
+  margin: 15px 0 0;
+}
+#reviewsView small { font-size: 13px; color: var(--muted); }
+#reviewsView .review-bar { margin: 0; gap: 12px; }
+#reviewsView #reviewOrigin { margin: 0; }
+#reviewOrigin small { font-weight: 500; }
+#reviewsView #reviewGate {
+  width: min(100%, 408px);
+  text-align: center;
+  margin: clamp(16px, 10vh, 110px) auto 0;
+  padding: clamp(22px, 3vw, 34px);
+  border-radius: 24px;
+  box-shadow: 0 6px 22px #12263a0a, 0 2px 5px #12263a05;
+}
+#reviewGate > svg {
+  width: 52px; height: 52px; padding: 13px; margin-bottom: 11px;
+  background: var(--review-tint); color: var(--primary); border-radius: 17px; stroke-width: 1.85;
+}
+#reviewGate #reviewUnlock { display: grid; grid-template-columns: minmax(0,1fr); text-align: left; margin-top: 21px; }
+#reviewContinue { margin-top: 16px; color: var(--muted-strong); }
+#reviewContinue label { width: min(100%, 360px); }
+#reviewContinueStatus { color: var(--muted); font-size: 14px; }
+#reviewWorkspace > .review-bar .secondary-button { background: white; color: var(--muted-strong); border: 1px solid var(--review-edge); }
+#reviewsView .review-tabs {
+  gap: 2px; flex-wrap: nowrap; padding: 4px;
+  border-radius: 999px; background: #e7ebf0; max-width: 100%;
+}
+#reviewQueues .review-tabs { background: var(--surface-muted); }
+#reviewsView .review-tabs button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 7px;
+  border-radius: 999px; padding: 7px 16px; min-height: 35px; color: var(--muted-strong);
+  font-size: 14px; font-weight: 570; line-height: 1.25;
+}
+#reviewsView .review-tabs button[aria-pressed="true"] { color: var(--primary-strong); font-weight: 640; }
+#reviewsView .review-tabs-ready::before {
+  border-radius: 999px; background: white; box-shadow: 0 1px 2px #19232e17, 0 2px 5px #19232e0a;
+}
+#reviewsView .review-tabs-ready button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+
+/* The native file input fills its label. Keyboard paste and click use the
+   original controls, including when the operator opened a ticket in a chat. */
+#reviewPasteHelp { color: var(--muted); font-size: 14px; margin: 5px 0 0; }
+#reviewsView #reviewUpload {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr)) auto;
+  gap: 16px; align-items: start;
+  margin: 18px 0 0;
+}
+#reviewsView #reviewUpload .review-attachment {
+  padding: 0; gap: 7px; background: none; border: 0; border-radius: 12px;
+}
+#reviewsView .review-attachment:focus-within:not(:focus-visible) { outline: none; box-shadow: none; }
+#reviewsView #reviewUpload > button { margin-top: 26px; align-self: start; min-height: 46px; }
+#reviewUpload :is(#noteLabel, #proofLabel), #reviewUnlock label, #reviewContinue label {
+  font-size: 14px; color: var(--text); font-weight: 600;
+}
+#reviewsView :is(#reviewUpload,#reviewAddForm) .review-local-file {
+  display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+  text-align: center; cursor: pointer;
+  flex-direction: row; gap: 7px; padding: 8px 12px;
+  min-height: 46px; font-size: 14px; font-weight: 550;
+  background: var(--review-tint); color: var(--primary-strong);
+  border: 1px dashed color-mix(in srgb, var(--primary) 44%, white); border-radius: 12px;
+}
+#reviewsView .review-local-file input { position: absolute; inset: 0; width: 100%; height: 100%; max-height: 100%; opacity: 0; cursor: pointer; }
+#reviewsView .review-local-file:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+#reviewsView #reviewUpload [data-review-chat] { min-height: 46px; color: #fff; background: var(--primary); border-radius: 12px; }
+#reviewsView [data-review-inspect] span { text-decoration: none; }
+#reviewsView [data-review-inspect] img { width: 44px; height: 44px; border-radius: 8px; background: var(--review-fill); }
+#reviewsView .review-selected-proofs li { gap: 7px; padding-block: 5px; }
+#reviewsView :is(#reviewClearNote, .review-selected-proofs button[aria-label^="Quitar"]) {
+  min-height: 34px; padding-inline: 10px; font-size: 13px; color: var(--danger); background: transparent;
+}
+#reviewUpload + small { line-height: 1.4; margin-top: 12px; }
+#reviewUploadStatus, #reviewAddStatus, #reviewMessage, #reviewReceipt {
+  padding: 12px 15px; border-radius: 13px; color: var(--primary-strong); background: var(--review-tint);
+  font-size: 14px; font-weight: 530; overflow-wrap: anywhere;
+}
+#reviewReceipt { margin: 14px 0 0; }
+#reviewMessage { margin: 0 auto 12px; }
+#reviewsView :is(#reviewMessage, #reviewAddStatus):empty { display: none; }
+#reviewsView #reviewMessage button { background: white; }
+
+/* One list, with no per-folio backdrop or fixed row height. */
+#reviewsView #reviewListTitle { scroll-margin-top: 88px; border-radius: 7px; }
+#reviewsView #reviewListTitle:focus-visible { outline: 2px solid var(--review-line); outline-offset: 4px; }
+#reviewQueues {
+  display: grid; grid-template-columns: max-content minmax(0,1fr);
+  align-items: end; gap: 15px; margin-top: 12px;
+}
+#reviewQueues > :is(#reviewList, #reviewMore) { grid-column: 1 / -1; }
+#reviewFilters { margin: 0; gap: 9px; justify-content: end; }
+#reviewFilters label { min-width: 166px; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+#reviewFilters select { font-size: 13px; padding-inline: 10px 30px; }
+#reviewList:not(:has(article)) {
+  padding: 36px 12px; border-top: 1px solid var(--review-edge);
+  color: var(--muted); text-align: center;
+}
+#reviewMore { justify-self: center; }
+#reviewList article {
+  gap: 13px;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  align-items: center;
+  grid-template-columns: minmax(0,1fr);
+}
+#reviewList article:last-child { padding-bottom: 0; }
+#reviewList header { align-items: center; grid-column: 1 / -1; gap: 7px 12px; }
+#reviewList header div { flex: 1 1 195px; }
+#reviewList header strong { font-size: 16px; font-weight: 640; line-height: 1.3; letter-spacing: -.015em; }
+#reviewList header small { margin-top: 3px; }
+#reviewList .review-progress {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+  color: var(--muted-strong); font-weight: 530;
+}
+#reviewList .review-progress::before {
+  content: ""; width: 18px; height: 18px; border-radius: 50%;
+  background: radial-gradient(closest-side, white 65%, transparent 69%),
+    conic-gradient(var(--primary) var(--review-complete, 0%), #e2e8ee 0);
+}
+#reviewList .review-checklist { align-self: stretch; }
+#reviewsView .review-mark {
+  padding: 10px 12px; color: var(--muted);
+  background: var(--review-fill); border: 1px solid transparent; border-radius: 13px;
+  column-gap: 9px; row-gap: 3px; align-content: center;
+  grid-template-columns: 21px minmax(0,1fr); grid-template-rows: auto auto;
+}
+#reviewsView .review-mark.done { color: var(--primary-strong); background: var(--review-tint); border-color: var(--review-line); }
+#reviewsView .review-step-name { color: var(--text); font-weight: 620; font-size: 15px; }
+#reviewsView .review-step-status { color: inherit; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+#reviewsView .review-mark time { font-size: 12px; color: var(--muted-strong); font-variant-numeric: tabular-nums; }
+#reviewsView .review-mark input {
+  appearance: none; -webkit-appearance: none; display: grid; place-items: center;
+  width: 21px; height: 21px; border-radius: 50%; border: 1.5px solid #8998a5; background: white;
+}
+#reviewsView .review-mark input:checked { background: var(--primary); border-color: var(--primary); }
+#reviewsView .review-mark input:checked::after {
+  content: ""; width: 9px; height: 5px; border: solid white; border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+#reviewsView .review-files { gap: 9px; align-items: center; }
+#reviewsView .review-file-tile {
+  width: clamp(108px, 10vw, 132px); min-height: 44px;
+  align-self: stretch; align-content: start; gap: 5px;
+  background: none; border: 0; border-radius: 11px; padding: 0 0 2px;
+  color: var(--muted-strong); font-size: 12px; font-weight: 550; line-height: 1.3;
+}
+#reviewsView .review-file-frame {
+  border: 1px solid var(--review-edge); border-radius: 11px; overflow: hidden;
+  background: var(--review-fill); color: var(--muted);
+  width: 100%; height: clamp(74px, 6vw, 90px);
+}
+#reviewsView .review-files .secondary-button { padding-inline: 12px; font-size: 13px; }
+#reviewsView .review-files .secondary-button::before { content: "+"; font-weight: 460; font-size: 20px; line-height: 1; }
+@media (min-width: 1080px) and (max-width: 1210px) {
+  #reviewList .review-mark time { grid-column: 1 / -1; }
+}
+@media (min-width: 681px) {
+  #reviewList .review-mark { align-content: start; padding-top: 13px; }
+}
+@media (min-width: 1080px) {
+  #reviewList .review-row:has(.review-files):not(:has(.review-file-tile:nth-child(3))) {
+    grid-template-columns: minmax(0,1fr) max-content; column-gap: 20px;
+  }
+  #reviewList .review-files:not(:has(.review-file-tile:nth-child(3))) {
+    display: grid; grid-template-columns: auto auto minmax(185px, auto);
+    grid-template-rows: 1fr 1fr; grid-auto-flow: column; gap: 5px 10px;
+  }
+  #reviewList .review-files .review-file-tile { grid-row: span 2; }
+  #reviewList .review-files .review-delete { margin-inline-start: 0; }
+}
+
+/* Sheets, file viewer and selection grid. Native dialogs still own focus. */
+#reviewsView dialog {
+  color: var(--text); background: white; border-radius: 24px; padding: 23px;
+  box-shadow: 0 18px 68px #101c3130, 0 4px 12px #101c310d;
+  border: 1px solid #ffffffbd; margin: auto;
+  overscroll-behavior: contain; max-height: 92dvh;
+}
+#reviewsView dialog::backdrop { background: #13253866; }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    #reviewsView dialog::backdrop {
+      background: #1325384f; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+    }
+  }
+}
+#reviewKindDialog .review-bar { color: var(--muted); font-size: 14px; font-weight: 560; margin-bottom: 9px; }
+#reviewKindDialog #reviewKindTitle { font-size: 23px; }
+#reviewsView #reviewKindDialog [data-review-cancel] { display: grid; place-items: center; }
+#reviewKindDialog [data-review-kind] { gap: 13px; grid-template-columns: 36px 1fr 18px; padding: 14px; }
+#reviewsView [data-review-kind] svg:first-child {
+  width: 36px; height: 36px; padding: 8px; border-radius: 50%; background: #ffffffd9;
+}
+#reviewsView [data-review-kind] small { color: #465c6c; }
+#reviewsView #reviewConflict { margin-top: 15px; }
+#reviewsView #reviewConflict #reviewReplace { color: var(--danger); background: #fff0ef; }
+#reviewsView #reviewDeleteNote, #reviewsView #reviewDeleteDetail { color: var(--muted-strong); margin-block: 12px; }
+#reviewAddForm .review-attachment { grid-template-columns: minmax(0,1fr); margin-block: 18px; border-radius: 12px; }
+#reviewsView :is(#reviewAddForm, #reviewDeleteForm) .review-row-actions { justify-content: end; margin-top: 19px; }
+#reviewsView #reviewFilename { flex: 1 1 0; font-size: 16px; font-weight: 610; }
+#reviewDialog .review-bar { margin: 0 0 12px; }
+#reviewDialog .review-zoom { justify-content: center; border-radius: 16px; }
+#reviewDialog .review-zoom button { background: var(--review-fill); border: none; border-radius: 999px; font-size: 18px; font-weight: 500; }
+#reviewDialog #reviewZoomFit { font-size: 14px; }
+#reviewsView #reviewPreview { display: flex; flex-direction: column; background: #e8ecf0; border-radius: 13px; }
+#reviewPreview .review-zoom-stage { margin: auto; flex: none; }
+#reviewDialog .review-row-actions { justify-content: center; }
+#reviewChatPicker :is([role=group],[data-review-filter]) { border-radius: 999px; }
+#reviewChatPicker [data-review-filter][aria-pressed=true] { color: var(--primary); }
+#reviewChatPicker [data-review-size] svg { width: 19px; height: 19px; }
+#reviewChatPicker .review-chat-media { border-radius: 10px; }
+#reviewChatPicker [data-review-pick] { border: 1px solid var(--review-edge); border-radius: 15px; padding: 5px 5px 9px; }
+#reviewChatPicker [data-review-pick][aria-pressed="true"] {
+  background: var(--review-tint); border-color: var(--primary);
+}
+#reviewChatPicker footer { border-top: 1px solid var(--review-edge); padding-top: 12px; }
+#reviewChatPicker .review-chat-direction { font-size: 12px; }
+#reviewChatPicker time { font-size: 12px; }
+#reviewsView #reviewChatPicker p { color: var(--muted); }
+
+@media (hover: hover) and (pointer: fine) {
+  #reviewsView :is(.primary-button, [data-review-chat]):enabled:hover { background: var(--primary-strong); }
+  #reviewsView :is(.secondary-button, .review-local-file, .review-zoom button):not(:disabled):hover {
+    background-color: var(--review-line); color: var(--primary-strong); transform: none;
+  }
+  #reviewsView :is(.review-delete, #reviewClearNote, .review-selected-proofs button[aria-label^="Quitar"]):hover { background: #fff0ef; }
+  #reviewsView .review-mark:has(input:enabled):hover { border-color: var(--review-line); }
+  #reviewsView .review-file-tile:hover:not(:focus-visible) { outline: none; }
+  #reviewsView .review-file-tile:hover .review-file-frame { border-color: var(--primary); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #reviewsView :is(button:enabled, a.secondary-button, .review-local-file, .review-mark:has(input:enabled)):active {
+    transform: scale(.97); transition-duration: 120ms;
+  }
+  #reviewsView .review-tabs-ready::before { transition-duration: 220ms; }
+  #reviewsView dialog[open]:not(.review-handoff) { animation-duration: 230ms; }
+  #reviewsView .review-mark input { transition: background-color 120ms, border-color 120ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-view="reviews"] { transition: none; }
+}
+@media (forced-colors: active) {
+  #reviewsView .review-mark input { appearance: auto; }
+  #reviewsView .review-mark input:checked::after { display: none; }
+  #reviewsView button:is([aria-pressed=true], .primary-button, .secondary-button) { outline: 1px solid ButtonText; }
+}
+@media (max-width: 950px) {
+  #reviewQueues { grid-template-columns: minmax(0,1fr); }
+  #reviewFilters { justify-content: start; }
+  #reviewFilters label { flex: 1 1 0; }
+  #reviewsView #reviewUpload { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  #reviewsView #reviewUpload > button { grid-column: 1 / -1; justify-self: end; margin: 0; }
+}
+@media (max-width: 680px) {
+  #reviewsView #reviewUpload { grid-template-columns: minmax(0,1fr); margin-top: 14px; }
+  #reviewsView #reviewUpload > button { width: 100%; }
+  #reviewsView #reviewUpload .review-attachment { gap: 5px; }
+  #reviewsView #reviewUpload :is(.review-local-file,[data-review-chat]) { min-height: 44px; }
+  #reviewsView :is(.review-tabs, #reviewChatPicker [role=group]) { width: 100%; }
+  #reviewsView :is(.review-tabs button, #reviewChatPicker [data-review-filter]) { flex: 1 1 auto; font-size: 13px; padding-inline: 8px; }
+  #reviewsView .review-row-actions { gap: 6px; }
+  #reviewWorkspace > .review-bar { gap: 8px; }
+  #reviewWorkspace > .review-bar .review-row-actions { width: 100%; justify-content: end; }
+  #reviewsView #reviewWorkspace > .review-bar .secondary-button { flex: 0 1 auto; padding: 6px; min-height: 38px; font-size: 13px; background: transparent; border-color: transparent; }
+  #reviewWorkspace #reviewListPanel > .review-bar { flex-wrap: nowrap; gap: 7px; }
+  #reviewsView #reviewRefresh { flex: none; font-size: 13px; padding-inline: 11px; }
+  #reviewQueues { margin-top: 14px; gap: 13px; }
+  #reviewFilters { gap: 6px; }
+  #reviewFilters label { flex: 1 1 178px; min-width: 0; }
+  #reviewFilters select { min-height: 42px; padding-inline: 10px 28px; }
+  #reviewList .review-checklist { grid-auto-flow: row; gap: 6px; }
+  #reviewsView .review-mark {
+    grid-template-columns: 21px minmax(0,1fr) minmax(0,max-content);
+    grid-template-rows: auto; align-items: center; min-height: 46px;
+  }
+  #reviewsView .review-mark time { grid-column: 2 / -1; }
+  #reviewsView .review-mark .review-step-status { grid-column: 3; text-align: end; max-width: 42vw; }
+  #reviewList .review-files { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  #reviewList .review-files .review-file-tile { width: 100%; }
+  #reviewList .review-file-frame { height: 94px; }
+  #reviewList .review-files .secondary-button { padding-inline: 10px; }
+  #reviewList .review-files .review-delete { margin: 0; }
+  #reviewList .review-files .secondary-button, #reviewList .review-files .review-delete { min-height: 44px; }
+  #reviewList .review-files .review-file-tile:nth-last-child(3):nth-child(odd) { grid-column: 1 / -1; width: calc((100% - 9px) / 2); }
+  #reviewsView dialog { padding: 15px; max-height: 94dvh; border-radius: 21px; }
+  #reviewsView #reviewDialog .review-row-actions { gap: 9px; }
+  #reviewDialog .review-row-actions .secondary-button { font-size: 13px; }
+  #reviewDialog #reviewPreview { height: min(52dvh, 580px); }
+  #reviewsView :is(#reviewAddForm, #reviewDeleteForm) .review-row-actions button { min-height: 44px; flex: 1 1 auto; }
+  #reviewsView #reviewChatPicker footer button { min-height: 44px; font-size: 13px; padding-inline: 11px; }
+}
+@media (max-width: 568px) {
+  #reviewFilters { display: grid; grid-template-columns: minmax(0,1fr); }
+  #reviewFilters label { display: grid; grid-template-columns: 59px minmax(0,1fr); align-items: center; font-size: 13px; }
+  #reviewFilters select { font-size: 14px; }
+  #reviewCopyTeamLink .review-team-detail { display: none; }
+}
+@media (max-width: 380px) {
+  #reviewsView .review-tabs [data-kind] svg { display: none; }
+  #reviewsView #reviewWorkspace > .review-bar .secondary-button { font-size: 13px; padding-inline: 4px; gap: 5px; }
+  #reviewList .review-files .secondary-button { grid-column: 1/-1; }
+  #reviewList .review-files .review-delete { grid-column: 1/-1; }
+  #reviewsView #reviewRefresh { width: 42px; height: 42px; gap: 0; font-size: 0; }
+  #reviewsView #reviewChatPicker[open] { padding: 10px; }
+  #reviewsView #reviewChatPicker [data-review-filter] { padding-inline: 4px; }
+}
+@media (max-height: 480px) {
+  #reviewsView #reviewChatPicker[open] { padding: 9px; gap: 5px; max-height: 98dvh; }
+  #reviewChatPicker footer { padding-top: 5px; }
+  #reviewDialog #reviewPreview { height: 45dvh; }
+}

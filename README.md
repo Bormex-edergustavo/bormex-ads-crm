@@ -83,9 +83,14 @@ el punto de lectura y no repite la entrada del historial.
 
 En el menú **⋮** de cada chat, **Marcar como leído** retira el aviso de
 lectura y los mensajes pendientes de respuesta del estatus para todo el equipo.
-Abrir el chat o reaccionar conserva los pendientes. Si llega otro mensaje
-vuelve a contar. Esta acción es interna y conserva el historial, el borrador
-y la etapa. No envía una respuesta ni una confirmación de lectura a Meta.
+Abrir el chat conserva los pendientes. Agregar o cambiar una reacción propia
+en el último mensaje recibido aplica esa misma lectura cuando el CRM confirma
+el emoji. Se verifica que la conversación no haya recibido mensajes nuevos
+desde que se eligió la reacción. Una reacción entrante, retirada, rechazada
+o sobre un mensaje anterior no resuelve una pregunta posterior. Si falla
+la lectura, usar **Marcar como leído** sin repetir el envío del emoji.
+La lectura es interna, conserva el historial, el borrador y la etapa, y no
+envía un recibo de lectura a Meta.
 Aplicar la migración `20261219145027_crm_mark_chat_read.sql` antes de publicar
 la función. La prueba `tests/sql/mark-read.sql` utiliza una transacción con
 datos temporales y revierte sus cambios al terminar.
@@ -277,10 +282,15 @@ en el sitio estático, el historial, los registros ni los archivos de pruebas.
   función y la interfaz. El registro privado solo acepta llamadas del servidor.
   Verificar el recorrido de solicitud, aprobación, consulta, PDF y revocación
   en dos navegadores separados, incluidos el bloqueo de compra y vinculación.
-- Envío nacional mexicano a domicilio de un bulto, en MXN y sin seguro
-  adicional. La cotización se congela en el servidor. Cambiar los datos
-  requiere cotizar otra vez. La compra sólo acepta el ID de esa cotización
-  y del servicio, el importe exacto y la confirmación.
+- Para el domicilio mexicano, el CP sugiere colonia, ciudad y estado editables.
+  **Pedir datos por chat** prepara el enlace individual del formulario.
+  Revisar y pulsar Enviar. El enlace acepta una sola respuesta en 72 horas.
+  Si hay un borrador editado, elegir **Usar datos** para cargar la respuesta.
+- Se cotiza un bulto en MXN. El seguro es opcional y requiere declarar el
+  valor de la mercancía. Antes de comprar, comprobar la opción de protección,
+  la tarifa y el total de la cotización guardada. Los cambios requieren una
+  nueva cotización. El formulario y la protección requieren la migración
+  `20261219174643_shipping_recipient_forms.sql`.
 - La reserva atómica antecede al único POST de compra. Si la respuesta es
   incierta, comprobar en Mis envíos y en los movimientos de Skydropx antes
   de intentar otra compra. Para una guía en proceso usar Actualizar. El

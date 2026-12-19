@@ -177,6 +177,9 @@ const messageActions = (() => {
     const { id: messageId, conversationId } = message;
     if (pending.has(messageId) || !capabilities(message).react) return;
     const session = generation;
+    // Capture only what the operator saw. Never take a new snapshot after
+    // awaiting Meta, when the operator or the incoming messages may differ.
+    const read = emoji && chatReadSnapshot(conversationId, messageId);
     pending.add(messageId);
     nodes.get(messageId)?.classList.add("is-reacting");
     try {
@@ -184,9 +187,17 @@ const messageActions = (() => {
         method:"POST", body:JSON.stringify({ conversationId, messageId, emoji, previousEmoji:message.reactions?.outbound || "" }),
       });
       if (session !== generation) return;
-      if (delta.messages?.some(row => row.conversationId === conversationId && row.id === messageId)) {
+      const saved = delta.messages?.find(row => row.conversationId === conversationId && row.id === messageId);
+      if (saved) {
         applyRemoteState(delta);
         if (getActiveView() === "crm" && getActiveConversation()?.id === conversationId) renderCrm();
+        if (read && !delta.historyError) {
+          // An inbox update can already have superseded this response.
+          const current = messageTools.history(conversationId).find(row => row.id === messageId);
+          const confirmed = row => row && !row.reactionError && !messageTools.isDeleted(row) &&
+            emojiKey(row.reactions?.outbound) === emojiKey(emoji);
+          if (confirmed(saved) && confirmed(current)) await markChatRead(conversationId, read);
+        }
       } else if (!delta.historyError) {
         toast("No se pudo confirmar la reacción. Revisa el chat.");
       }

@@ -26,10 +26,101 @@ function mount() {
   };
   const actions = runInNewContext(source.replace("return { isRemoved,",
     "return { save, bodyText, chatPhotos, photoAsset, prepare, toggleParts, current, orderContacts, contactMatches, set(s){session=s;}, isRemoved,") + "\nmessageTools", ctx);
-  const ui = runInNewContext(controls.replace("return { sync,","return { quote, sync,") + "\nmessageActions", ctx);
+  const ui = runInNewContext(controls.replace("return { sync,","return { quote, reactTo, sync,") + "\nmessageActions", ctx);
   return { actions,ui,ctx,store,paths,cleared };
 }
 const message = {id:"msg", conversationId:"c", channel:"whatsapp", direction:"inbound", text:"Contenido privado", at:"2026-12-18T12:00:00Z"};
+
+function reactionHarness() {
+  const { ctx, ui } = mount();
+  const target = { ...message, id:"wamid.reaction", at:new Date().toISOString() };
+  const chat = { id:"c", channel:"whatsapp", lastAt:target.at, unread:2, unansweredCount:2 };
+  const calls = [], notices = [];
+  let respond;
+  const reaction = new Promise(resolve => { respond = resolve; });
+  Object.assign(ctx, {
+    state:{ conversations:[chat], messages:[{ ...target, id:"wamid.album" }, target] },
+    remoteConfig:{ whatsappSendApiConfigured:true }, remoteSession:1, remoteRequestVersion:0,
+    markingRead:new Set(), getConversationMessageState:()=>({loaded:true}),
+    getActiveConversation:()=>ctx.state.conversations.find(c=>c.id===ctx.activeConversationId),
+    saveState(){}, toast:text=>notices.push(text), inboxSync:{wake(){}}, scheduleFreshSync(){}, loadConversationMessages(){},
+    async api(path, options) {
+      calls.push({path, body:JSON.parse(options.body)});
+      if (path === "/api/messages/reaction") return reaction;
+      if (path === "/api/inbox/mark-read") {
+        if (ctx.conflict) throw { status:409 };
+        return {markedRead:true, conversations:[{ ...chat, unread:0, unansweredCount:0 }]};
+      }
+      throw new Error(path);
+    },
+  });
+  runInNewContext(app.slice(app.indexOf("function chatReadSnapshot("),app.indexOf("function openInboxConversation(")) +
+    app.slice(app.indexOf("function applyRemoteState("),app.indexOf("function persistAndRender(")), ctx);
+  ui.sync(chat, ctx.state.messages);
+  const confirm = (changes = {}) => respond({partial:true, messages:[{ ...target, reactionVersion:2, reactions:{outbound:"❤"}, ...changes }]});
+  return {ctx, ui, chat, target, calls, notices, confirm, respond};
+}
+
+test("Adding or changing a confirmed reaction acknowledges the original chat, even after navigation", async () => {
+  for (const previous of ["","👍"]) {
+    const {ctx, ui, chat, target, calls, notices, confirm} = reactionHarness();
+    if (previous) { target.reactions={outbound:previous}; chat.unread=0; } // Stage-only pending.
+    const pending = ui.reactTo(target, "❤️");
+    await ui.reactTo(target, "❤️");
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].body.previousEmoji,previous);
+    assert.equal(chat.unansweredCount,2);
+    ctx.activeConversationId="other";
+    ctx.state.conversations.push({...chat,id:"other"});
+    ui.leave();
+    confirm();
+    await pending;
+    assert.equal(calls.length,2);
+    assert.deepEqual(calls[1], {path:"/api/inbox/mark-read", body:{
+      conversationId:"c", lastAt:target.at, unread:chat.unread, messageIds:[target.id,"wamid.album"],
+    }});
+    assert.equal(ctx.state.conversations[0].unread,0);
+    assert.equal(ctx.state.conversations[0].unansweredCount,0);
+    assert.equal(ctx.getActiveConversation().unansweredCount,2);
+    assert.deepEqual(notices,[]);
+  }
+});
+
+test("Removing a reaction, failed or stale responses, logout and older targets leave pending counts alone", async () => {
+  for (const mode of ["remove","error","missing","superseded","mismatch","inbound","logout","older"]) {
+    const {ctx, ui, target, calls, confirm, respond} = reactionHarness();
+    if (mode==="remove") target.reactions={outbound:"❤️"};
+    if (mode==="older") ctx.state.messages.push({...target,id:"wamid.more"});
+    const pending = ui.reactTo(target, mode==="remove" ? "" : "❤️");
+    if (mode==="logout") ui.reset();
+    if (mode==="superseded") ctx.applyRemoteState({partial:true,messages:[{...target,reactionVersion:3,reactionError:"Error"}]});
+    if (mode==="missing") respond({partial:true,historyError:"Sin confirmar",messages:[]});
+    else if (mode==="error") confirm({reactionError:"No entregada"});
+    else if (mode==="mismatch") confirm({reactions:{outbound:"👍"}});
+    else if (mode==="inbound") confirm({reactions:{inbound:"❤️"}});
+    else if (mode==="remove") confirm({reactions:{}});
+    else confirm();
+    await pending;
+    assert.deepEqual(calls.map(c=>c.path),["/api/messages/reaction"],mode);
+    assert.equal(ctx.getActiveConversation().unread,2,mode);
+    assert.equal(ctx.getActiveConversation().unansweredCount,2,mode);
+  }
+});
+
+test("New arrivals in the same second cannot enter a reaction's read request or be marked on conflict", async () => {
+  const {ctx, ui, chat, target, calls, confirm} = reactionHarness();
+  const pending = ui.reactTo(target,"❤️");
+  ctx.conflict = true;
+  chat.unread = chat.unansweredCount = 3;
+  ctx.state.messages = [...ctx.state.messages,{...target,id:"wamid.later"}];
+  confirm();
+  await pending;
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].body.unread,2);
+  assert(!calls[1].body.messageIds.includes("wamid.later"));
+  assert.equal(ctx.getActiveConversation().unread,3);
+  assert.equal(ctx.getActiveConversation().unansweredCount,3);
+});
 
 test("WhatsApp revoke events stay out of the thread, replies, actions and both list previews", () => {
   const {actions,ui,ctx,cleared} = mount();

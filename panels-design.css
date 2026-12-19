@@ -1,0 +1,492 @@
+/* The working sheets share an opaque reading surface. Only the small
+   status popover and the area behind a sheet can pick up the page below. */
+:is(#stageDialog, #stagePreview, #shippingPane, #teamDialog, #teamViewer) {
+  --sheet-field: #bdc8d2;
+  --sheet-track: #e9edf2;
+  --sheet-selection: 0 1px 2px #17273616, 0 2px 5px #1727360b, 0 0 0 1px #17273606;
+  --sheet-focus: 0 0 0 3px #00766520;
+  --sheet-raised: inset 0 1px 0 #ffffff20, 0 1px 2px #13294018;
+  color: var(--bx-ink);
+  font-family: var(--bx-ui);
+}
+:is(#stageDialog, #shippingDialog, #teamDialog, #teamViewer) {
+  box-shadow: 0 28px 88px -15px #10213250, 0 6px 18px #15233814, 0 0 0 1px #1329400c;
+}
+:is(#stageDialog, #shippingDialog, #teamDialog, #teamViewer)::backdrop {
+  background: #13263b52;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#stageDialog, #teamDialog, #teamViewer, #shippingDialog { border: 0; }
+#stageDialog { border-radius: 24px; }
+@media (min-width: 741px) {
+  #teamDialog, #teamViewer { border-radius: 24px; }
+}
+@media (min-width: 901px) {
+  #shippingDialog { border-radius: 25px; }
+}
+@media (min-width: 741px) and (prefers-reduced-transparency: no-preference)
+  and (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :is(#stageDialog, #teamDialog, #teamViewer)::backdrop {
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+}
+:is(#stageDialog, #stagePreview, #teamDialog, #teamViewer, #shippingPane) :is(input, select, textarea, button) {
+  font-family: inherit;
+}
+#stageDialog h2, #stagePreview h3, #teamDialog :is(h2,h3), #shippingPane :is(h2,h3) {
+  letter-spacing: -.03em;
+  color: var(--bx-ink);
+  font-weight: 670;
+}
+#stageDialog header button, #stagePreview header button, #shippingPane [data-ship=close],
+#teamDialog [data-team-close], #teamViewer [data-team-close-file] {
+  border-radius: 50%;
+  background: var(--bx-canvas);
+  color: var(--bx-muted);
+}
+:is(#stageDialog, #stagePreview, #shippingPane, #teamDialog, #teamViewer)
+  :is(button, a, summary, .team-history):focus-visible {
+  outline: 2px solid var(--bx-tint);
+  outline-offset: -2px;
+}
+
+#shippingPane button.ship-primary:focus-visible, #shippingPane button[data-ship=option]:focus-visible,
+#stageDialog button[type=submit]:focus-visible, #teamDialog button.team-primary:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Shipping. Keep the chat mounted and the quote footer outside the scroll area. */
+#shippingPane {
+  --ship-green: var(--bx-tint);
+  --ship-dark: var(--bx-deep);
+  --ship-muted: var(--bx-muted);
+  --ship-tint: var(--bx-pale);
+  --ship-border: var(--bx-line);
+}
+#shippingPane header { padding-block: max(11px,env(safe-area-inset-top)) 11px; }
+#shippingPane .ship-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  box-shadow: inset 0 0 0 1px #0076650b;
+}
+#shippingPane button {
+  border-radius: 999px;
+  font-weight: 590;
+  padding-inline: 15px;
+  white-space: normal;
+  max-width: 100%;
+}
+#shippingPane .ship-primary { background: var(--bx-accent-fill); box-shadow: var(--sheet-raised); }
+#shippingPane .ship-nav, #teamDialog .team-filters {
+  border-radius: 999px;
+  background: var(--sheet-track);
+  gap: 2px;
+  padding: 3px;
+}
+#shippingPane .ship-nav { margin-bottom: 12px; }
+#shippingPane .ship-nav button {
+  color: #445366;
+  min-height: 35px;
+  padding-inline: 3px;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+  white-space: normal;
+}
+#shippingPane .ship-nav button[aria-pressed=true]:not(.panel-glide) {
+  color: var(--bx-ink);
+  background-color: #fff;
+  box-shadow: var(--sheet-selection);
+}
+#shippingPane .ship-scroll {
+  background: var(--bx-canvas);
+  border-block-color: var(--ship-border);
+  scrollbar-color: #b5c4d0 transparent;
+}
+#shippingPane .ship-card {
+  border: 0;
+  border-radius: 18px;
+  box-shadow: var(--bx-relief);
+}
+#shippingPane .ship-card > :is(.ship-row:first-child, h3) + p { margin-top: 4px; }
+#shippingPane .ship-card > [data-reference-note]:empty { margin-top: 0; }
+#shippingPane :is(.ship-connect,.ship-activation) { box-shadow: inset 0 0 0 1px #00766538; }
+#shippingPane :is(.ship-catalog,.ship-protection) {
+  border-color: var(--bx-line);
+  border-radius: 14px;
+  background: #f8f9fb;
+}
+#shippingPane label:not(.ship-toggle) {
+  color: #344354;
+  font-weight: 560;
+  align-content: end;
+}
+#shippingPane input:not([type=checkbox]), #shippingPane .ship-postal select:not([hidden]) {
+  border-radius: 12px;
+  border: 1px solid var(--sheet-field);
+  color: var(--bx-ink);
+  padding-inline: 12px;
+  font-weight: 400;
+  min-height: 41px;
+}
+#shippingPane input::placeholder, #teamDialog :is(input,textarea)::placeholder {
+  color: #637385;
+  opacity: 1;
+}
+#shippingPane input:not([type=checkbox]):focus, #shippingPane .ship-postal select:focus {
+  border-color: var(--bx-tint);
+  box-shadow: var(--sheet-focus);
+  outline: 0;
+}
+#shippingPane input:not([type=checkbox]):user-invalid { border-color: #b33b30; }
+#shippingPane .ship-postal { line-height: 1.45; }
+#shippingPane .ship-request {
+  background: #eef8f5;
+  border: 0;
+  border-radius: 14px;
+  padding: 11px 13px;
+}
+#shippingPane .ship-request small { margin-top: 6px; color: #47635e; }
+#shippingPane .ship-request [data-ship=form-link] {
+  min-height: 36px;
+  background: #fff;
+  color: var(--ship-dark);
+  box-shadow: 0 1px 2px #00504317, 0 0 0 1px #00766524;
+}
+#shippingPane .ship-request [data-ship=form-link]:enabled:hover { background: #fcfffe; color: #004438; }
+#shippingPane .ship-options button { border-radius: 12px; }
+#shippingPane .ship-toggle input { background: #82919f; }
+#shippingPane .ship-toggle input:focus-visible { outline: 2px solid var(--bx-tint); outline-offset: 3px; }
+#shippingPane .ship-toggle input::before { box-shadow: 0 1px 4px #142d3847, 0 0 0 .5px #142d3814; }
+#shippingPane .ship-toggle { color: var(--bx-ink); min-height: 44px; }
+#shippingPane .ship-rate > div > strong, #shippingPane .ship-row > strong {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -.015em;
+}
+#shippingPane .ship-rate > b { color: var(--bx-ink); font-weight: 650; white-space: nowrap; }
+#shippingPane .ship-rate .ship-premium { font-variant-numeric: tabular-nums; font-weight: 520; }
+#shippingPane .ship-rate [data-ship=option]:not([aria-pressed=true]) { background: var(--bx-canvas); color: #344354; }
+#shippingPane .ship-card > .ship-warn {
+  color: #7d410c;
+  background: #fff3e2;
+  border-radius: 12px;
+  padding: 12px;
+}
+#shippingPane .ship-tracking { color: var(--bx-ink); font-variant-numeric: tabular-nums; }
+#shippingPane footer { gap: 8px; }
+#shippingPane footer .ship-primary { font-weight: 620; }
+@media (min-width: 961px) {
+  #shippingPane header { padding-block: 16px 13px; }
+  #shippingPane footer .ship-primary { padding-inline: 22px; }
+}
+@media (max-width: 620px), (min-width: 901px) and (max-width: 1050px) {
+  #shippingPane .ship-nav.ship-admin { grid-template-columns: 1fr 1.47fr 1.04fr .85fr; }
+  #shippingPane .ship-nav button { font-size: 12px; min-height: 38px; overflow-wrap: normal; }
+  #shippingPane :is(.ship-rate,footer) button { padding-inline: 11px; }
+  #shippingPane .ship-rate > div { min-width: 100%; }
+}
+@media (max-width: 620px) {
+  #shippingPane .ship-nav { margin-bottom: 10px; }
+  #shippingPane input:not([type=checkbox]), #shippingPane .ship-postal select:not([hidden]) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  #shippingPane .ship-card { border-radius: 16px; }
+  #shippingPane .ship-span-1:has([name$=".interior"]) { grid-column: 1/-1; }
+  #shippingPane [data-ship=quote] { flex: none; }
+}
+@media (max-width: 366px) {
+  #shippingPane .ship-nav.ship-admin { grid-template-columns: repeat(2,minmax(0,1fr)); border-radius: 19px; }
+  #shippingPane .ship-request { padding: 10px; }
+  #shippingPane :is(.ship-request,.ship-rate,footer) button { padding-inline: 9px; }
+  #shippingPane .ship-request .ship-text { padding-inline: 2px; }
+}
+@media (max-height: 520px) {
+  #shippingPane header, #shippingPane footer { padding-block: 6px; }
+  #shippingPane .ship-nav { margin-bottom: 6px; }
+}
+
+/* Internal requests. Retain the two workflow colors even after changing
+   panes, including the send, attachment and status controls. */
+#teamDialog, #teamViewer {
+  --team-ink: var(--bx-ink);
+  --team-sub: var(--bx-muted);
+  --team-line: var(--bx-line);
+  --team-bg: var(--bx-canvas);
+  --team-accent: #464bb2;
+  --team-soft: #edf0ff;
+  --team-hover: #373c99;
+  --team-bubble: #e3e8ff;
+}
+#teamDialog[data-kind=purchase] {
+  --team-accent: #11658f;
+  --team-soft: #e6f4fc;
+  --team-hover: #0b5174;
+  --team-bubble: #dbf0fc;
+}
+#teamDialog :is(.team-primary,.team-actions button,.team-filters button,.team-attachment [data-team-pick],
+  [data-team-forward-photos], .team-target button), #teamViewer a[data-team-open-pdf] {
+  border-radius: 999px;
+}
+#teamDialog .team-primary {
+  background-color: var(--team-accent);
+  box-shadow: var(--sheet-raised);
+}
+#teamDialog .team-primary:enabled:hover { background-color: var(--team-hover); }
+#teamDialog :is(input,textarea):focus { border-color: var(--bx-tint); box-shadow: var(--sheet-focus); outline: 0; }
+#teamDialog :is(input,textarea) { border-color: var(--sheet-field); }
+#teamDialog .team-signature input:placeholder-shown {
+  background: white;
+  border-color: var(--sheet-field);
+}
+#teamDialog .team-signature input:focus { border-color: var(--bx-tint); }
+#teamDialog .team-signature button { top: 50%; transform: translateY(-50%); }
+#teamDialog .team-groups, #teamDialog .team-target {
+  padding: 3px;
+  gap: 2px;
+  background: var(--sheet-track);
+  border-radius: 999px;
+  border: 0;
+}
+#teamDialog .team-groups { margin: 14px 12px 0; isolation: isolate; position: relative; }
+#teamDialog .team-groups button { border-radius: 999px; min-height: 38px; font-size: 13px; gap: 6px; }
+#teamDialog .team-groups [aria-pressed=true] { background: transparent; }
+#teamDialog .team-groups [aria-pressed=true]::after {
+  inset: 0;
+  height: auto;
+  background: #fff;
+  box-shadow: var(--sheet-selection);
+  border-radius: inherit;
+  z-index: -1;
+}
+#teamDialog .team-groups [aria-pressed=false] b { background: #ffffffa8; color: #455466; }
+#teamDialog .team-groups [aria-pressed=true] b { background: var(--team-soft); }
+#teamDialog .team-groups :is(b,svg) { flex: none; }
+#teamDialog .team-tools { padding: 10px 12px 12px; }
+#teamDialog .team-filters { padding: 0; gap: 3px; background: transparent; }
+#teamDialog .team-filters button { min-height: 36px; padding-inline: 10px; }
+#teamDialog .team-filters [aria-pressed=true]:not(.panel-glide),
+#teamDialog .team-filters .panel-glide[aria-pressed=true]::before {
+  background: var(--team-soft);
+  box-shadow: none;
+}
+#teamDialog .team-filters [aria-pressed=true] { color: var(--team-accent); }
+#teamDialog .team-tools .team-primary { min-height: 36px; }
+#teamDialog .team-list { padding: 0 9px 10px; }
+#teamDialog [data-team-item] { border-radius: 16px; gap: 3px; padding: 12px; }
+#teamDialog [data-team-item][aria-current=true] { box-shadow: none; }
+#teamDialog .team-row-head { margin-bottom: 3px; }
+#teamDialog [data-team-item] strong { font-size: 15px; font-weight: 620; letter-spacing: -.01em; }
+#teamDialog [data-team-item] .team-snippet { color: var(--team-sub); font-weight: 430; }
+#teamDialog [data-team-item] .team-contact { color: var(--team-accent); font-weight: 500; }
+#teamDialog time { font-size: 12px; font-variant-numeric: tabular-nums; }
+#teamDialog .team-badge { font-size: 11.5px; font-weight: 560; }
+#teamDialog .team-entry {
+  box-shadow: 0 1px 2px #1329400b, 0 0 0 1px #13294007;
+  border-radius: 18px 18px 18px 6px;
+  line-height: 1.45;
+}
+#teamDialog .team-entry.team-mine { border-radius: 18px 18px 6px; background: var(--team-bubble); }
+#teamDialog .team-entry header strong, #teamDialog .team-entry-state { color: var(--team-hover); }
+#teamDialog .team-details > small { display: block; overflow-wrap: anywhere; color: var(--team-sub); margin-top: 4px; }
+#teamDialog .team-empty > svg { border-radius: 19px; background: var(--team-soft); }
+#teamDialog .team-file:not(.team-image) { background: var(--team-bg); border-radius: 14px; }
+#teamDialog .team-file > svg:first-child { background: var(--team-soft); }
+#teamDialog .team-entry .team-image { border-radius: 13px; }
+#teamDialog .team-note-field { align-items: center; }
+#teamDialog .team-note-field textarea { min-height: 40px; }
+#teamDialog .team-note-field textarea:focus { box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus); }
+#teamDialog .team-actions button:not(.team-primary), #teamDialog .team-attachment [data-team-pick] {
+  color: var(--team-ink);
+  background: var(--team-bg);
+  box-shadow: none;
+}
+#teamDialog .team-actions button { min-height: 36px; font-weight: 560; }
+#teamDialog .team-target button { box-shadow: none; min-height: 39px; }
+#teamDialog .team-target :is([data-team-target=purchase], [data-team-target=preview])[aria-pressed=true] {
+  background: white;
+  box-shadow: var(--sheet-selection);
+  color: var(--team-accent);
+}
+#teamDialog .team-form-body { scrollbar-gutter: stable; }
+#teamDialog form[data-team-request] .team-section-title { border: 0; padding-bottom: 0; }
+#teamDialog [data-team-request] footer .team-primary { min-height: 44px; }
+#teamViewer { background: #17212b; }
+#teamViewer header { background: #f9fafc; }
+#teamViewer header span[aria-live] { font-variant-numeric: tabular-nums; font-weight: 550; }
+#teamViewer .team-file-info strong { font-weight: 600; }
+#teamViewer .team-file-info { grid-template-columns: minmax(0,1fr); }
+#teamViewer .team-icon { flex-shrink: 0; }
+@media (max-width: 740px) {
+  #teamDialog .team-groups button { min-height: 40px; }
+  #teamDialog .team-filters button, #teamDialog .team-actions button, #teamDialog .team-tools .team-primary { min-height: 40px; }
+  #teamDialog :is([data-team-back], [data-team-close], .team-note-field .team-icon), #teamViewer .team-icon {
+    min-height: 40px;
+    width: 40px;
+  }
+  #teamDialog .team-history { gap: 10px; }
+  #teamDialog .team-details .team-section-title { gap: 10px; }
+  #teamDialog .team-actions button { padding-inline: 12px; }
+}
+@media (max-width: 365px), (min-width: 741px) and (max-width: 930px) {
+  #teamDialog .team-tools { padding-inline: 10px; }
+  #teamDialog .team-groups { margin-inline: 10px; }
+  #teamDialog .team-groups button { gap: 4px; font-size: 12px; }
+  #teamDialog .team-tools .team-primary { padding-inline: 9px; }
+  #teamDialog .team-target button { padding-inline: 6px; }
+  #teamDialog .team-signature input { padding-left: 10px; }
+  #teamDialog .team-filters button { padding-inline: 8px; }
+  #teamDialog .team-actions button { padding-inline: 9px; }
+}
+
+/* Stage preview rows are virtualized. Their existing 68px pitch is fixed. */
+#stagePreview {
+  border-radius: 22px;
+  border-color: #fff9;
+  padding: 10px;
+  box-shadow: 0 12px 42px #162c441f, 0 3px 8px #19232e0e, 0 0 0 1px #19232e12;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: no-preference)
+    and (prefers-contrast: no-preference) and (forced-colors: none) {
+    #stagePreview {
+      background: #ffffffea;
+      -webkit-backdrop-filter: saturate(135%) blur(18px);
+      backdrop-filter: saturate(135%) blur(18px);
+    }
+  }
+}
+#stagePreview header button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+#stagePreview header button:focus-visible { outline-offset: 1px; }
+#stagePreview .stage-scope, #stagePreview :is(small,time), #stageDialog p { color: var(--bx-muted); }
+#stagePreview .stage-preview-search { margin-bottom: 8px; }
+#stagePreviewSearch {
+  background: #53698212;
+  border-radius: 999px;
+  min-height: 38px;
+  color: var(--bx-ink);
+}
+#stagePreviewSearch:focus { box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus); background: #fff; }
+#stagePreview strong { color: var(--bx-ink); font-weight: 570; letter-spacing: -.01em; }
+#stagePreview [role=option] { border-radius: 14px; }
+#stagePreview [role=option]:hover { background: #1a314f0d; }
+#stagePreviewList:focus-visible [aria-selected=true] { background: var(--bx-pale); }
+#stageDialog { width: min(490px, calc(100vw - 24px)); }
+#stageDialog h2 { font-size: 20px; }
+#stageDialog .stage-subtitle { margin: 4px 0 14px; }
+#stageDialog .stage-subtitle:has(.conversation-avatar) { display: flex; align-items: center; margin-top: 10px; }
+#stageDialog .stage-choices button { border-radius: 14px; min-height: 44px; }
+#stageDialog .stage-choices .stage-dot { width: 11px; height: 11px; }
+#stageDialog .stage-choices [aria-pressed=true] { color: var(--bx-deep); background: var(--bx-pale); font-weight: 610; }
+#stageDialog :is(.stage-fields,.stage-choices) {
+  border-block: 1px solid var(--bx-line);
+  padding-block: 6px;
+  scrollbar-color: #b5c4d0 transparent;
+}
+#stageDialog input[type=text] {
+  border-radius: 11px;
+  background: var(--bx-canvas);
+  color: var(--bx-ink);
+  padding-inline: 12px;
+}
+#stageDialog input[type=text]:not(:focus) { text-overflow: ellipsis; }
+#stageDialog input[type=text]:focus {
+  box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus);
+  background: #fff;
+  outline: 0;
+}
+#stageDialog input[type=color]:focus-visible { outline: 2px solid var(--bx-tint); outline-offset: -2px; }
+#stageDialog [data-stage-index] [data-stage-action=remove] { color: #a63332; }
+#stageDialog .stage-tools { gap: 4px; margin-block: 9px; }
+#stageDialog .stage-tools button { font-size: 13px; font-weight: 570; padding-inline: 7px; }
+#stageDialog .stage-tools [data-stage-undo] { color: #944414; }
+#stageDialog .stage-note { background: var(--bx-canvas); border-radius: 12px; line-height: 1.5; }
+#stageDialog .stage-note.is-warning { background: #fff1dc; color: #78400d; }
+#stageDialog footer { border-top: 0; padding: 0; }
+#stageDialog footer button { min-height: 40px; padding-inline: 16px; font-weight: 590; }
+#stageDialog footer :is([data-stage-close], [data-stage-edit]) { color: var(--bx-ink); background: var(--bx-canvas); }
+#stageDialog button[type=submit] { background: var(--bx-accent-fill); box-shadow: var(--sheet-raised); }
+#stageDialog button[type=submit]:not(:disabled):hover { color: white; background: var(--bx-deep); }
+@media (max-width: 760px) {
+  #stagePreviewSearch { font-size: 16px; }
+  #stageDialog :is(.stage-tools,footer) button { min-height: 42px; }
+  #stageDialog [data-stage-index] button { min-height: 40px; }
+  #stageDialog .stage-fields { max-height: min(54dvh,440px); }
+}
+@media (max-width: 369px) {
+  #stageDialog .stage-tools button { font-size: 12px; padding-inline: 3px; }
+  #stageDialog footer { gap: 6px; }
+  #stageDialog footer button { padding-inline: 12px; }
+}
+@media (max-height: 680px) {
+  #stageDialog .stage-fields { max-height: max(144px, calc(100dvh - 352px)); }
+}
+
+/* Keep the save and reply controls on screen in landscape. */
+@media (max-height: 520px) {
+  #stageDialog fieldset { padding-block: 6px; }
+  #stageDialog .stage-subtitle { margin-block: 0 6px; }
+  #stageDialog .stage-tools { margin-block: 3px; }
+  #stageDialog .stage-note { padding-block: 6px; }
+  #stageDialog footer { margin-top: 6px; }
+  #stageDialog .stage-fields { max-height: max(92px, calc(100dvh - 267px)); }
+  #teamDialog, #teamViewer { width: 100vw; height: 100dvh; border-radius: 0; }
+  #teamDialog .team-top { padding-block: 8px; }
+  #teamDialog .team-details, #teamDialog :is([data-team-note], [data-team-transition]) { padding-block: 8px; }
+  #teamDialog .team-history { flex-basis: 92px; padding-block: 10px; }
+  #teamDialog [data-team-request] .team-section-title { padding-top: 9px; }
+  #teamDialog [data-team-request] footer { padding-block: 8px; }
+}
+@media (hover:none) {
+  #stageDialog .stage-choices button:not(:disabled):hover:not(:active) { background: transparent; }
+}
+@media (hover:hover) and (pointer:fine) {
+  #teamDialog :is(.team-actions button:not(.team-primary), .team-attachment [data-team-pick]):enabled:hover,
+  #stageDialog [data-stage-close]:hover, #stagePreview header button:hover { background: #e4e9f0; }
+  #teamDialog .team-groups [aria-pressed=false]:hover, #shippingPane .ship-nav [aria-pressed=false]:hover {
+    background: #ffffff91;
+  }
+  #shippingPane .ship-rate [data-ship=option][aria-pressed=false]:enabled:hover,
+  #shippingPane .ship-request [data-ship=form-link]:enabled:hover { box-shadow: inset 0 0 0 1px #0076656b; }
+  #teamDialog button[data-team-item]:hover:not([aria-current=true]) { background: var(--bx-canvas); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  dialog:is(#stageDialog,#shippingDialog,#teamDialog,#teamViewer)[open] {
+    animation-duration: 230ms;
+    animation-timing-function: var(--bx-out);
+  }
+  #stagePreview:not([hidden]) { animation-duration: 180ms; }
+  #stageDialog input[type=text], #stagePreviewSearch {
+    transition: background-color .15s ease-out, box-shadow .15s ease-out;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-groups .panel-glide[aria-pressed=true]::after {
+    animation-duration: 225ms;
+    animation-timing-function: var(--bx-out);
+  }
+  #teamDialog[open][data-pane=detail] .team-main, #teamDialog[open][data-pane=list] aside {
+    --crm-slide: 0px;
+    animation-duration: 195ms;
+  }
+  dialog:is(#stageDialog,#teamDialog,#teamViewer) button:not(:disabled):active,
+  #shippingDialog #shippingPane button:not(:disabled):active {
+    scale: .97;
+    transition-duration: 120ms;
+  }
+}
+@media (forced-colors:active) {
+  #teamDialog :is([aria-current=true],[aria-pressed=true]), #stageDialog [aria-pressed=true],
+  #shippingPane [aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  #shippingPane .ship-toggle input { appearance: auto; }
+  #shippingPane .ship-toggle input::before { display: none; }
+}

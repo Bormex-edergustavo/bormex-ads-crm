@@ -4,7 +4,7 @@
   from { opacity: .65; transform: translateY(var(--crm-entry, 7px)); }
 }
 @keyframes crm-pop {
-  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.925); }
+  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.96); }
 }
 @keyframes crm-surface {
   from { opacity: .3; transform: translateY(15px) scale(.974); }
@@ -14,18 +14,18 @@
   from { opacity: .66; transform: translateX(var(--crm-slide, 25px)); }
 }
 @keyframes crm-icon {
-  from { opacity: .45; scale: .72; }
+  from { opacity: .45; scale: .90; }
   68% { scale: 1.045; }
 }
 @keyframes crm-lift {
   from { opacity: .42; transform: translateY(7px); }
 }
 @keyframes crm-reaction {
-  from { opacity: .28; transform: translateY(4px) scale(.72); }
+  from { opacity: .28; transform: translateY(4px) scale(.9); }
   62% { opacity: 1; transform: scale(1.065); }
 }
 @keyframes crm-send {
-  from { transform: scale(.82); box-shadow: 0 0 0 0 #00806947; }
+  from { transform: scale(.91); box-shadow: 0 0 0 0 #00806947; }
   53% { transform: scale(1.065); box-shadow: 0 0 0 4px #00806929; }
   to { transform: scale(1); box-shadow: 0 0 0 6px #00806900; }
 }
@@ -38,8 +38,8 @@
   body {
     --crm-ease: cubic-bezier(.18,.82,.21,1);
     --crm-spring: cubic-bezier(.21,.93,.24,1.06);
-    --crm-control: 175ms var(--crm-ease);
-    --crm-release: 275ms var(--crm-spring);
+    --crm-control: 145ms var(--crm-ease);
+    --crm-release: 225ms var(--crm-spring);
   }
 
   @keyframes sidebar-enter { from { transform: translateX(-100%); } }
@@ -94,7 +94,7 @@
   #reactionPicker button:active,
   dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog)
     button:not(:disabled):active {
-    scale: .956;
+    scale: .97;
     transition-duration: 75ms;
   }
   #crmView :is(.composer-pill, .crm-search, #threadSearch), #shippingPane :is(input, select, textarea) {
@@ -149,7 +149,7 @@
 
   #crmView .chat-popover[open] .chat-popover-content, #stagePreview:not([hidden]), #reactionPicker:not([hidden]) {
     transform-origin: top right;
-    animation: crm-pop 245ms var(--crm-spring);
+    animation: crm-pop 185ms var(--crm-spring);
   }
   #stagePreview:not([hidden]) { transform-origin: top center; }
   #crmView .reply-box .chat-popover[open] .chat-popover-content {
@@ -184,11 +184,11 @@
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   #crmView .stage-row:has(> .conversation-item:hover) + .stage-row .conversation-avatar,
   #crmView .stage-row:has(+ .stage-row > .conversation-item:hover) .conversation-avatar {
-    scale: 1.055;
+    scale: 1.04;
   }
   #crmView .conversation-item:not(:active):hover .conversation-avatar {
     translate: 1px -2px;
-    scale: 1.135;
+    scale: 1.105;
     box-shadow: 0 0 0 2px #fff, 0 3px 8px #143d3533;
   }
   #crmView .conversation-item:not(:active):hover .conversation-content {

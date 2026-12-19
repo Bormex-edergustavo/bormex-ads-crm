@@ -13,11 +13,14 @@
     <link rel="stylesheet" href="composer-reply.css?v=20261218-inline-1" />
     <link rel="stylesheet" href="stages.css?v=20261219-search-1" />
     <link rel="stylesheet" href="inbox-search.css?v=20261219-find-1" />
-    <link rel="stylesheet" href="crm-motion.css?v=20261219-fluid-1" />
+    <link rel="stylesheet" href="crm-motion.css?v=20261219-design-1" />
     <link rel="stylesheet" href="reviews-motion.css?v=20261219-fluid-1" />
     <link rel="stylesheet" href="team.css?v=20261219-read-1" />
     <link rel="stylesheet" href="shipping.css?v=20261219-envio-1" />
     <link rel="stylesheet" href="panel-motion.css?v=20261219-fluid-1" />
+    <link rel="stylesheet" href="workspace-design.css?v=20261219-design-1" />
+    <link rel="stylesheet" href="panels-design.css?v=20261219-design-1" />
+    <link rel="stylesheet" href="reviews-design.css?v=20261219-design-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -27,7 +30,7 @@
             <span class="brand-mark">BX</span>
             <div>
               <strong>Bormex CRM</strong>
-              <span>Ads + Inbox</span>
+              <span>Centro de trabajo</span>
             </div>
             <button class="sidebar-toggle" type="button" data-close-sidebar aria-label="Cerrar menú" title="Cerrar menú" autofocus>
               <i data-lucide="x"></i>
@@ -216,6 +219,11 @@
             <div class="crm-list-panel">
               <header class="inbox-heading">
                 <h2>Chats</h2>
+                <div class="crm-filter-row">
+                  <select id="crmChannelFilter" aria-label="Canal">
+                    <option value="all">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="instagram">Instagram</option>
+                  </select>
+                </div>
                 <div class="inbox-heading-actions">
                   <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta o complemento" aria-label="Registrar venta o complemento"><i data-lucide="receipt-text"></i></button>
                   <details class="chat-popover inbox-options">
@@ -234,17 +242,12 @@
                 <i data-lucide="search"></i>
                 <input id="crmSearch" class="crm-search" type="search" aria-label="Buscar chats y mensajes en todos los estatus" placeholder="Buscar chats y mensajes" autocomplete="off" />
               </div>
-              <div class="inbox-read-filters" aria-label="Filtrar por lectura">
+              <div class="inbox-read-filters" role="group" aria-label="Filtrar por lectura">
                 <button class="chat-filter-chip active" data-read-filter="all" aria-pressed="true" type="button">Todos</button>
                 <button class="chat-filter-chip" data-read-filter="unread" aria-pressed="false" type="button">No leídos</button>
                 <button class="chat-filter-chip" data-read-filter="read" aria-pressed="false" type="button">Leídos</button>
                 <select id="crmUnreadFilter" aria-label="Estado de lectura" hidden>
                   <option value="all">Todos</option><option value="unread">No leídos</option><option value="read">Leídos</option>
-                </select>
-              </div>
-              <div class="crm-filter-row">
-                <select id="crmChannelFilter" aria-label="Canal">
-                  <option value="all">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="instagram">Instagram</option>
                 </select>
               </div>
               <div class="conversation-list" id="conversationList" aria-label="Conversaciones">
@@ -379,7 +382,7 @@
 
         <section class="view" id="reviewsView">
           <dialog id="reviewKindDialog" aria-labelledby="reviewKindTitle" aria-describedby="reviewKindContact">
-            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat">×</button></div>
+            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat"><i data-lucide="x" aria-hidden="true"></i></button></div>
             <h2 id="reviewKindTitle">¿Qué vas a cargar?</h2>
             <p id="reviewKindContact"></p>
             <button type="button" data-review-kind="sale">
@@ -395,26 +398,30 @@
             </div>
           </dialog>
           <div id="reviewOrigin" hidden>
-            <button class="secondary-button" type="button" data-review-back>← Volver al chat</button>
+            <button class="secondary-button" type="button" data-review-back><i data-lucide="chevron-left" aria-hidden="true"></i>Volver al chat</button>
             <span><strong id="reviewOriginName"></strong><small id="reviewOriginDetail"></small></span>
           </div>
           <section class="panel review-login" id="reviewGate">
+            <i data-lucide="lock-keyhole" aria-hidden="true"></i>
             <h2>Acceso a confirmaciones</h2>
             <form id="reviewUnlock"><label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
               <button class="primary-button">Entrar</button></form>
           </section>
           <div id="reviewWorkspace" hidden>
-            <div class="review-bar"><div class="review-tabs" aria-label="Tipo de registro">
-              <button type="button" data-kind="sale" aria-pressed="true">Ventas</button>
-              <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
-            </div><div class="review-row-actions"><button class="secondary-button" id="reviewCopyTeamLink" type="button" hidden>Copiar enlace del equipo</button><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div></div>
+            <div class="review-bar"><div class="review-tabs" role="group" aria-label="Tipo de registro">
+              <button type="button" data-kind="sale" aria-pressed="true"><i data-lucide="receipt-text" aria-hidden="true"></i>Ventas</button>
+              <button type="button" data-kind="supplement" aria-pressed="false"><i data-lucide="wallet" aria-hidden="true"></i>Complementos de pago</button>
+            </div><div class="review-row-actions">
+              <button class="secondary-button" id="reviewCopyTeamLink" type="button" aria-label="Copiar enlace del equipo" hidden><i data-lucide="link-2" aria-hidden="true"></i><span>Copiar enlace<span class="review-team-detail"> del equipo</span></span></button>
+              <button class="secondary-button" id="reviewLock" type="button"><i data-lucide="lock-keyhole" aria-hidden="true"></i>Cerrar acceso</button>
+            </div></div>
             <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
               <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
-              <form id="reviewUpload">
+              <form id="reviewUpload" aria-labelledby="reviewUploadTitle" aria-describedby="reviewPasteHelp">
                 <div class="review-attachment" data-slot="note" role="group" tabindex="0" aria-labelledby="noteLabel" aria-describedby="reviewPasteHelp">
                   <label id="noteLabel" for="noteFile">Nota del pedido</label>
-                  <button class="secondary-button" type="button" data-review-chat="note" hidden>Elegir nota del chat</button>
-                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                  <button class="secondary-button" type="button" data-review-chat="note" hidden><i data-lucide="messages-square" aria-hidden="true"></i>Elegir nota del chat</button>
+                  <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
                     <input id="noteFile" type="file" name="note" required>
                   </label>
                   <div id="reviewNoteSelection" hidden>
@@ -424,19 +431,19 @@
                 </div>
                 <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
                   <label id="proofLabel" for="proofFile">Comprobantes de pago</label>
-                  <button class="secondary-button" type="button" data-review-chat="proof" hidden>Elegir comprobantes del chat</button>
-                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                  <button class="secondary-button" type="button" data-review-chat="proof" hidden><i data-lucide="messages-square" aria-hidden="true"></i>Elegir comprobantes del chat</button>
+                  <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
                     <input id="proofFile" type="file" name="proof" multiple required>
                   </label>
                   <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
                 </div>
-              <button class="primary-button">Enviar a confirmación</button></form>
+              <button class="primary-button">Enviar a confirmación<i data-lucide="arrow-up-circle" aria-hidden="true"></i></button></form>
               <small>Una nota y uno o varios comprobantes. Fotos, PDF u otros archivos de hasta 16 MB cada uno.</small>
               <p id="reviewUploadStatus" role="status"></p>
             </section>
             <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
               <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
-              <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
+              <button type="button" class="secondary-button" id="reviewRefresh" aria-label="Actualizar" title="Actualizar"><i data-lucide="refresh-cw" aria-hidden="true"></i>Actualizar</button></div>
               <p id="reviewReceipt" hidden></p>
               <form id="reviewContinue" hidden>
                 <p id="reviewContinueHelp"></p>
@@ -445,11 +452,11 @@
                 <p role="status" id="reviewContinueStatus"></p>
               </form>
               <div id="reviewQueues">
-              <div class="review-tabs" aria-label="Lista de registros">
+              <div class="review-tabs" role="group" aria-label="Lista de registros">
                 <button type="button" data-scope="active" aria-pressed="true">En seguimiento</button>
                 <button type="button" data-scope="archived" aria-pressed="false">Archivados</button>
               </div>
-              <div class="supplement-filters" id="reviewFilters">
+              <div class="supplement-filters" id="reviewFilters" role="group" aria-label="Filtrar por estado">
                 <label>Pago<select id="reviewPaymentFilter">
                   <option value="all">Todos los pagos</option><option value="pending">Por confirmar</option><option value="confirmed">Pago recibido</option>
                 </select></label>
@@ -482,7 +489,9 @@
               <h2 id="reviewAddTitle">Agregar comprobantes</h2>
               <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="reviewAddLabel">
                 <label id="reviewAddLabel" for="reviewAddFiles">Comprobantes de pago</label>
-                <input type="file" id="reviewAddFiles" multiple required>
+                <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
+                  <input type="file" id="reviewAddFiles" multiple required>
+                </label>
                 <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
               </div>
               <p id="reviewAddStatus" role="status" aria-live="polite"></p>
@@ -491,7 +500,7 @@
             </form>
           </dialog>
           <dialog id="reviewDialog" aria-labelledby="reviewFilename"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
-            <div id="reviewZoom" class="review-zoom" aria-label="Zoom del documento" hidden>
+            <div id="reviewZoom" class="review-zoom" role="group" aria-label="Zoom del documento" hidden>
               <button type="button" id="reviewZoomOut" aria-label="Alejar">−</button>
               <output id="reviewZoomLevel" aria-live="polite">100%</output>
               <button type="button" id="reviewZoomIn" aria-label="Acercar">+</button>
@@ -503,8 +512,8 @@
               </span>
             </div>
             <div id="reviewPreview" tabindex="0" aria-label="Vista del documento"></div>
-            <div class="review-row-actions"><a class="secondary-button" id="reviewDownload">Descargar archivo</a>
-            <a class="secondary-button" id="reviewOpenPdf" target="_blank" rel="noopener noreferrer" hidden>Abrir PDF completo</a></div></dialog>
+            <div class="review-row-actions"><a class="secondary-button" id="reviewDownload"><i data-lucide="download" aria-hidden="true"></i>Descargar archivo</a>
+            <a class="secondary-button" id="reviewOpenPdf" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="external-link" aria-hidden="true"></i>Abrir PDF completo</a></div></dialog>
         </section>
         <section class="view" id="salesView">
           <section class="panel">
@@ -765,21 +774,21 @@
     </dialog>
     <script src="thread-media.js?v=20261218-profile-1"></script>
     <script src="message-tools.js?v=20261219-audit-1"></script>
-    <script src="message-actions.js?v=20261218-chat-1"></script>
+    <script src="message-actions.js?v=20261219-design-1"></script>
     <script src="composer.js?v=20261218-inline-1"></script>
     <script src="stages.js?v=20261219-search-1"></script>
     <script src="review-chat-picker.js?v=20261219-audit-1"></script>
-    <script src="payment-reviews.js?v=20261219-audit-1"></script>
+    <script src="payment-reviews.js?v=20261219-design-1"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script src="inbox-search.js?v=20261219-audit-1"></script>
-    <script src="crm-motion.js?v=20261219-fluid-1"></script>
+    <script src="crm-motion.js?v=20261219-design-1"></script>
     <script src="team.js?v=20261219-audit-1"></script>
     <script src="shipping-postal.js?v=20261219-envio-1"></script>
     <script src="shipping-address.js?v=20261219-envio-1"></script>
     <script src="shipping-catalog.js?v=20261218-catalog-1"></script>
     <script src="shipping.js?v=20261219-envio-1"></script>
     <script src="panel-motion.js?v=20261219-fluid-1"></script>
-    <script src="app.js?v=20261219-envio-1"></script>
+    <script src="app.js?v=20261219-design-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

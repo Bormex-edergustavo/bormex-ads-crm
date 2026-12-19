@@ -744,7 +744,9 @@ const paymentReviews = (() => {
 
     const progress = document.createElement("span");
     progress.className = "review-progress";
-    progress.textContent = steps.filter(step => row[step.column]).length + " de " + steps.length + " completados";
+    const complete = steps.filter(step => row[step.column]).length;
+    progress.style.setProperty("--review-complete", (100 * complete / steps.length) + "%");
+    progress.textContent = complete + " de " + steps.length + " completados";
     header.append(info, progress);
     const marks = document.createElement("div");
     marks.className = "review-checklist";

@@ -364,11 +364,11 @@ function showAuthGate() {
   gate.id = "authGate";
   gate.innerHTML = `
     <form class="auth-card" id="authForm">
-      <span class="brand-mark">VA</span>
-      <h2>Acceso al panel</h2>
+      <span class="brand-mark" aria-hidden="true">BX</span>
+      <h2>Bormex CRM</h2>
       <label>
         Código
-        <input name="code" inputmode="numeric" autocomplete="current-password" required autofocus />
+        <input name="code" type="password" inputmode="numeric" autocomplete="current-password" required autofocus />
       </label>
       <button class="primary-button" type="submit">Entrar con código</button>
       <button class="secondary-button" type="button" id="enterGuest">Entrar como usuario normal</button>
@@ -2718,40 +2718,64 @@ document.addEventListener("click", event => {
   if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
-async function markChatRead(id) {
+function chatReadSnapshot(id, reactedId = "") {
   const chat = getActiveConversation();
-  if (!id || id !== chat?.id || markingRead.has(id) || accessRole === "guest") return;
-  if (!getConversationMessageState(id).loaded) return toast("Espera a que cargue el historial.");
-  const session = remoteSession;
+  if (!id || id !== chat?.id || accessRole === "guest") return;
+  if (!getConversationMessageState(id).loaded) {
+    if (!reactedId) toast("Espera a que cargue el historial.");
+    return;
+  }
+  const history = messageTools.history(id);
+  if (reactedId) {
+    // Reacting to an older bubble (including a search hit) must not dismiss
+    // a later question. For equal timestamps keep the displayed thread order.
+    let latest;
+    for (const row of history) {
+      if (!["inbound","in"].includes(row.direction) || row.type === "reaction" || row.reaction ||
+          messageTools.isDeleted(row) || messageTools.isRevoke(row)) continue;
+      if (!latest || Date.parse(row.at) >= Date.parse(latest.at)) latest = row;
+    }
+    if (latest?.id !== reactedId) return;
+  }
   // Include the recent page, including equal-time albums. The server checks
   // it against the stored messages before clearing either counter.
-  const messageIds = messageTools.history(id).slice()
+  const messageIds = history.slice()
     .sort((a,b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
     .slice(0, 200).map(m => m.id);
-  markingRead.add(id);
+  return { conversationId:id, lastAt:chat.lastAt || "", unread:Number(chat.unread || 0), messageIds };
+}
+
+async function markChatRead(id, reactionSnapshot) {
+  const snapshot = reactionSnapshot || chatReadSnapshot(id);
+  if (!snapshot || snapshot.conversationId !== id || accessRole === "guest") return;
+  const session = remoteSession;
+  // Coalesce double clicks, but allow a different snapshot for a new arrival.
+  const body = JSON.stringify(snapshot);
+  if (markingRead.has(body)) return;
+  markingRead.add(body);
   try {
-    const result = await api("/api/inbox/mark-read", {
-      method:"POST", body:JSON.stringify({ conversationId:id, lastAt:chat.lastAt || "", unread:Number(chat.unread || 0), messageIds }),
-    });
+    const result = await api("/api/inbox/mark-read", { method:"POST", body });
     if (session !== remoteSession) return;
     const saved = result.conversations?.find(row => row.id === id);
     if (!result.markedRead || saved?.unread !== 0 || saved.unansweredCount !== 0) throw new Error();
     applyRemoteState({ partial:true, conversations:[saved] });
     window.crmStages?.requestTotals();
     if (getActiveView() === "crm") renderCrm({ listOnly:true });
-    toast("Chat marcado como leído para el equipo", { aboveComposer:true });
+    if (!reactionSnapshot) toast("Chat marcado como leído para el equipo", { aboveComposer:true });
   } catch (error) {
     if (session !== remoteSession) return;
     if (error.status === 409) {
       if (activeConversationId === id) loadConversationMessages(id, { force:true });
-      toast("El chat cambió. Revisa los mensajes antes de marcarlo como leído.", { aboveComposer:true });
+      if (!reactionSnapshot || activeConversationId === id)
+        toast("El chat cambió. Revisa los mensajes antes de marcarlo como leído.", { aboveComposer:true });
     } else {
-      toast("No se confirmó la lectura. Revisa tu conexión e inténtalo de nuevo.", { aboveComposer:true });
+      toast(reactionSnapshot ? "Reacción guardada. No se confirmó la lectura del chat." :
+        "No se confirmó la lectura. Revisa tu conexión e inténtalo de nuevo.", { aboveComposer:true });
     }
     inboxSync.wake();
     scheduleFreshSync(0);
   } finally {
-    if (session === remoteSession) markingRead.delete(id);
+    if (session === remoteSession) markingRead.delete(body);
   }
 }
 
@@ -2857,7 +2881,7 @@ function renderCrm({ listOnly = false } = {}) {
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
       <button class="thread-contact-button" data-toggle-contact-info type="button" title="Información del contacto">
-        <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
+        <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${active.phone ? `<span class="contact-channel">${escapeHtml(getChannelLabel(active.channel))} · </span>${escapeHtml(active.phone)}` : escapeHtml(getChannelLabel(active.channel))}</small></span>
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">

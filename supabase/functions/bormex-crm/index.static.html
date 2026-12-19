@@ -3604,7 +3604,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   from { opacity: .65; transform: translateY(var(--crm-entry, 7px)); }
 }
 @keyframes crm-pop {
-  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.925); }
+  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.96); }
 }
 @keyframes crm-surface {
   from { opacity: .3; transform: translateY(15px) scale(.974); }
@@ -3614,18 +3614,18 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   from { opacity: .66; transform: translateX(var(--crm-slide, 25px)); }
 }
 @keyframes crm-icon {
-  from { opacity: .45; scale: .72; }
+  from { opacity: .45; scale: .90; }
   68% { scale: 1.045; }
 }
 @keyframes crm-lift {
   from { opacity: .42; transform: translateY(7px); }
 }
 @keyframes crm-reaction {
-  from { opacity: .28; transform: translateY(4px) scale(.72); }
+  from { opacity: .28; transform: translateY(4px) scale(.9); }
   62% { opacity: 1; transform: scale(1.065); }
 }
 @keyframes crm-send {
-  from { transform: scale(.82); box-shadow: 0 0 0 0 #00806947; }
+  from { transform: scale(.91); box-shadow: 0 0 0 0 #00806947; }
   53% { transform: scale(1.065); box-shadow: 0 0 0 4px #00806929; }
   to { transform: scale(1); box-shadow: 0 0 0 6px #00806900; }
 }
@@ -3638,8 +3638,8 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   body {
     --crm-ease: cubic-bezier(.18,.82,.21,1);
     --crm-spring: cubic-bezier(.21,.93,.24,1.06);
-    --crm-control: 175ms var(--crm-ease);
-    --crm-release: 275ms var(--crm-spring);
+    --crm-control: 145ms var(--crm-ease);
+    --crm-release: 225ms var(--crm-spring);
   }
 
   @keyframes sidebar-enter { from { transform: translateX(-100%); } }
@@ -3694,7 +3694,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #reactionPicker button:active,
   dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog)
     button:not(:disabled):active {
-    scale: .956;
+    scale: .97;
     transition-duration: 75ms;
   }
   #crmView :is(.composer-pill, .crm-search, #threadSearch), #shippingPane :is(input, select, textarea) {
@@ -3749,7 +3749,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 
   #crmView .chat-popover[open] .chat-popover-content, #stagePreview:not([hidden]), #reactionPicker:not([hidden]) {
     transform-origin: top right;
-    animation: crm-pop 245ms var(--crm-spring);
+    animation: crm-pop 185ms var(--crm-spring);
   }
   #stagePreview:not([hidden]) { transform-origin: top center; }
   #crmView .reply-box .chat-popover[open] .chat-popover-content {
@@ -3784,11 +3784,11 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   #crmView .stage-row:has(> .conversation-item:hover) + .stage-row .conversation-avatar,
   #crmView .stage-row:has(+ .stage-row > .conversation-item:hover) .conversation-avatar {
-    scale: 1.055;
+    scale: 1.04;
   }
   #crmView .conversation-item:not(:active):hover .conversation-avatar {
     translate: 1px -2px;
-    scale: 1.135;
+    scale: 1.105;
     box-shadow: 0 0 0 2px #fff, 0 3px 8px #143d3533;
   }
   #crmView .conversation-item:not(:active):hover .conversation-content {
@@ -4849,6 +4849,1485 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 }
 
 </style>
+    <style>
+/* Bormex workspace. Keep the control layer distinct from the readable surfaces. */
+:root {
+  --bx-ink: #19232e;
+  --bx-muted: #576777;
+  --bx-tint: #007665;
+  --bx-deep: #00594e;
+  --bx-pale: #ddf4ed;
+  --bx-canvas: #f3f5f8;
+  --bx-line: rgba(36,64,79,.12);
+  --bx-relief: 0 1px 3px #1431420a, 0 0 0 1px #1d40500d;
+  --bx-raised: 0 1px 2px #1634480a, 0 4px 12px #1634480a, inset 0 0 0 1px #18344c0d;
+  --bx-pop: 0 2px 6px #142e3c0c, 0 12px 38px #142e3c22, inset 0 0 0 1px #18344c0f;
+  --bx-accent-fill: linear-gradient(160deg, #008071, #00695b);
+  --bx-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --bx-out: cubic-bezier(.23,1,.32,1);
+}
+body[data-view] {
+  font-family: var(--bx-ui);
+  font-kerning: normal;
+}
+body[data-view="crm"] {
+  --text: var(--bx-ink);
+  --muted: var(--bx-muted);
+  --primary: var(--bx-tint);
+  --primary-strong: var(--bx-deep);
+  --primary-soft: var(--bx-pale);
+  --border: var(--bx-line);
+  background: var(--bx-canvas);
+}
+body[data-view] :is(button, input, textarea, select) { font-family: inherit; }
+body[data-view] :is(input, textarea, select) { accent-color: var(--bx-tint); }
+body[data-view] :is(button, summary, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--bx-tint);
+  outline-offset: 2px;
+}
+body[data-view] button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body[data-view] .sidebar-open, body[data-view] .sidebar-toggle {
+  color: var(--bx-muted);
+  background: white;
+  border-radius: 50%;
+  box-shadow: var(--bx-relief);
+  border: 0;
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  flex: none;
+}
+body[data-view] .sidebar-open:hover, body[data-view] .sidebar-toggle:hover {
+  color: var(--bx-deep);
+  background: var(--bx-pale);
+}
+#sidebarDrawer {
+  inset: 10px auto 10px 10px;
+  height: calc(100dvh - 20px);
+  width: min(306px, calc(100% - 28px));
+  border: 1px solid #ffffffbc;
+  border-radius: 24px;
+  box-shadow: var(--bx-pop);
+  background: #f8fafb;
+}
+#sidebarDrawer::backdrop { background: #0e213638; }
+#sidebarDrawer .sidebar { padding: 16px 12px; gap: 22px; background: transparent; color: var(--bx-ink); }
+#sidebarDrawer .brand { gap: 10px; padding: 4px 4px 0; }
+#sidebarDrawer .brand strong { font-size: 17px; letter-spacing: -.03em; color: var(--bx-ink); }
+#sidebarDrawer .brand div span { color: var(--bx-muted); font-size: 13px; }
+:is(#sidebarDrawer, #authGate) .brand-mark {
+  box-shadow: inset 0 1px 1px #ffffff45, 0 4px 10px #00665525;
+  color: white;
+  background: var(--bx-accent-fill);
+  letter-spacing: -.055em;
+  border-radius: 13px;
+  font-weight: 750;
+}
+#sidebarDrawer .nav { gap: 5px; }
+#sidebarDrawer .nav-item {
+  min-height: 46px;
+  font-size: 15px;
+  font-weight: 540;
+  border: 0;
+  color: var(--bx-ink);
+  background: transparent;
+  border-radius: 14px;
+  box-shadow: none;
+  padding-inline: 14px;
+}
+#sidebarDrawer .nav-item:hover { background: #17434c0b; }
+#sidebarDrawer .nav-item.active { color: white; background: var(--bx-accent-fill); box-shadow: var(--bx-relief); }
+#sidebarDrawer .sync-chip { color: var(--bx-muted); background: none; box-shadow: none; border: none; }
+#authGate {
+  overflow-y: auto;
+  background: radial-gradient(ellipse at 15% 0%, #c5eae4, transparent 58%),
+    radial-gradient(ellipse at 90% 100%, #dce4fa, transparent 60%), #f4f7f9;
+  backdrop-filter: none;
+}
+#authGate .auth-card {
+  width: min(100%, 388px);
+  border-radius: 28px;
+  padding: clamp(20px,6vw,32px);
+  box-shadow: 0 20px 65px #12344414, var(--bx-relief);
+  background: #ffffffed;
+  border-color: white;
+  color: var(--bx-ink);
+  gap: 14px;
+  backdrop-filter: none;
+}
+#authGate .brand-mark { width: 52px; height: 52px; border-radius: 16px; justify-self: center; font-size: 21px; }
+#authGate h2 { text-align: center; letter-spacing: -.04em; font-size: 25px; color: inherit; margin-bottom: 7px; }
+#authGate label { font-weight: 560; font-size: 14px; color: inherit; }
+#authGate input { min-height: 46px; color: inherit; letter-spacing: .15em; border-radius: 13px; background: var(--bx-canvas); font-size: 18px; }
+#authGate input:focus { outline: none; border-color: var(--bx-tint); box-shadow: 0 0 0 3px #00766523; }
+#authGate button { min-height: 46px; padding: 8px; border: 0; border-radius: 24px; font-weight: 600; font-size: 15px; }
+#authGate .primary-button { color: #fff; background: var(--bx-accent-fill); box-shadow: var(--bx-raised); }
+#authGate .secondary-button { color: var(--bx-deep); background: var(--bx-pale); box-shadow: none; }
+#authGate button:hover { filter: brightness(.96); }
+body[data-view="reviews"] .topbar {
+  position: static;
+  flex-direction: row;
+  width: min(100%,1200px);
+  margin-inline: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0 3px;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+body[data-view="reviews"] .page-heading { gap: 14px; margin: 0; }
+body[data-view="reviews"] .page-heading .eyebrow { display: none; }
+body[data-view="reviews"] #viewTitle { font-size: clamp(22px,3vw,30px); font-weight: 700; letter-spacing: -.04em; color: var(--bx-ink); }
+body[data-view="reviews"] .topbar-actions { flex-direction: row; gap: 8px; width: auto; justify-content: flex-end; margin-left: auto; }
+body[data-view="reviews"] .topbar-actions > * {
+  flex: none; width: auto; border-radius: 22px; font-size: 13px;
+  padding: 8px 13px; min-height: 34px; box-shadow: var(--bx-relief); border: 0;
+}
+body[data-view="reviews"] .topbar-actions .secondary-button { color: var(--bx-ink); background: white; }
+body[data-view="reviews"] .topbar-actions .secondary-button:hover { color: var(--primary-strong); background: var(--surface-muted); }
+
+/* A single horizontal strip for the queue, with counts aligned by their baseline. */
+#crmView .crm-navigation, #stageBar { background: transparent; }
+#crmView .crm-navigation .sidebar-open { margin: 15px 7px 10px 10px; color: var(--bx-ink); }
+#crmView #stageBar .stage-scroll { margin-inline-start: 48px; }
+#stageBar { padding: 6px 10px; gap: 8px; border-bottom: none; color: var(--bx-ink); }
+#stageFilters { gap: 2px; padding-block: 2px; }
+#stageFilters [data-stage-filter] {
+  gap: 4px;
+  border-radius: 15px;
+  padding: 5px 9px;
+  min-height: 52px;
+  color: #344455;
+  font-weight: 540;
+  font-size: 13px;
+  letter-spacing: -.012em;
+}
+#stageFilters .stage-label { line-height: 1.15; }
+#stageFilters .stage-label .stage-dot { width: 8px; height: 8px; }
+#stageFilters .stage-totals { gap: 5px; }
+#stageFilters [data-stage-count] {
+  background: transparent;
+  color: var(--bx-muted);
+  font-size: 11.5px;
+  font-weight: 540;
+  padding: 1px 3px;
+  letter-spacing: 0;
+  min-width: 0;
+  gap: 3px;
+}
+#stageFilters [data-stage-count] svg { width: 13px; height: 13px; }
+#stageFilters .stage-unanswered.has-pending {
+  font-weight: 650;
+  color: #006354;
+  background: #d7efe8;
+  padding-inline: 5px;
+}
+#stageFilters [data-stage-filter]:hover,
+#stageFilters [data-stage-filter][aria-expanded="true"] { color: var(--bx-deep); background: #e6edf0; box-shadow: none; }
+#stageFilters [data-stage-filter][aria-pressed="true"],
+#stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before {
+  border-radius: 15px;
+  background: white;
+  box-shadow: 0 1px 2px #0b2d3c12, inset 0 0 0 1px #153f5414;
+}
+#stageFilters [data-stage-filter][aria-pressed="true"] { color: var(--bx-deep); font-weight: 670; }
+#stageBar:not(.is-dragging) #stageFilters.has-stage-highlight [aria-pressed="true"] { box-shadow: none; }
+#stageFilters [aria-pressed="true"] [data-stage-count] { color: #355866; background: transparent; }
+#stageFilters [aria-pressed="true"] .stage-unanswered.has-pending { color: #fff; background: var(--bx-tint); }
+#stageFilters [data-stage-filter]:focus-visible, #crmView .conversation-item:focus-visible { outline-offset: -3px; }
+#stageBar [data-stage-edit] { padding-inline: 9px; }
+#stageBar button[data-stage-edit], #stageBar .team-shortcuts button {
+  border-radius: 19px; font-weight: 590; min-height: 36px; letter-spacing: -.01em;
+}
+#stageBar button[data-stage-edit] { color: var(--bx-muted); }
+#stageBar .team-shortcuts { gap: 6px; }
+#stageBar .team-shortcuts button { box-shadow: inset 0 0 0 1px #142e430a; }
+#stageBar button[data-stage-scroll] {
+  top: 50%; height: 34px; width: 27px; translate: 0 -50%; border-radius: 15px;
+  color: var(--bx-ink); background: #fffffffa; box-shadow: var(--bx-raised);
+}
+@media (min-width: 1024px) {
+  #stageFilters [data-stage-filter] { min-width: min-content; padding: 5px 3px; flex: clamp(10, var(--stage-length), 22) 1 0; }
+  #stageFilters .stage-label { display: flex; align-items: center; justify-content: center; gap: 4px; }
+  #stageFilters .stage-label .stage-dot { margin-inline-end: 0; }
+  #stageFilters .stage-totals { min-inline-size: max-content; gap: 3px; }
+  #stageFilters .stage-label > span { min-width: 0; max-width: 174px; overflow-wrap: break-word; }
+}
+@media (min-width: 1024px) and (max-width: 1450px) {
+  #stageFilters [data-stage-filter] { font-size: 12px; }
+  #stageBar { padding-inline: 7px; gap: 4px; }
+  #stageBar button[data-stage-edit] span { display: none; }
+  #stageBar .team-shortcuts {
+    flex-direction: column; align-items: stretch; padding: 0 0 0 4px; gap: 4px;
+  }
+  #stageBar .team-shortcuts button[data-team-open] {
+    font-size: 12px; min-height: 27px; gap: 5px; justify-content: flex-start; padding: 3px 7px;
+  }
+  #stageBar .team-shortcuts button[data-team-open] svg { width: 14px; height: 14px; }
+  #stageBar [data-team-count] { margin-left: auto; padding: 1px 5px; min-width: 17px; }
+}
+@media (max-width: 1023px) {
+  #stageBar { gap: 3px; padding-inline: 6px; }
+  #stageFilters [data-stage-filter] { min-height: 48px; }
+  #crmView .crm-navigation .sidebar-open { margin: 13px 6px 8px 8px; }
+  #stageBar .team-shortcuts button { min-height: 36px; }
+  #stageBar button[data-stage-edit] { padding: 0; width: 36px; }
+}
+@media (max-width: 595px) {
+  body:not(.team-disabled) #stageBar { gap: 3px; padding: 3px 8px 6px; }
+  #crmView .crm-navigation .sidebar-open { margin-top: 10px; }
+  #stageBar .team-shortcuts button { min-height: 34px; font-size: 13px; }
+}
+
+/* Keep every counter readable, including the first five-digit contact total. */
+@media (min-width: 1024px) and (max-width: 1160px) {
+  #stageFilters { gap: 1px; }
+  #stageFilters [data-stage-filter] { flex: clamp(8, var(--stage-length), 16) 1 min-content; padding-inline: 2px; font-size: 11.75px; }
+  #stageFilters [data-stage-count] { padding-inline: 1px; font-size: 11px; gap: 2px; }
+  #stageFilters .stage-unanswered.has-pending { padding-inline: 4px; }
+  #stageFilters .stage-label { gap: 3px; }
+  #stageFilters .stage-label .stage-dot { width: 7px; height: 7px; }
+}
+@media (max-width: 1023px) {
+  #stageFilters [data-stage-filter] .stage-label > span {
+    max-width: clamp(104px, calc(100vw - 192px), 200px); white-space: normal;
+    line-height: 1.18; text-wrap: balance; overflow-wrap: anywhere;
+  }
+  #stageFilters { --start-fade: 0px; --end-fade: 0px; }
+  #stageFilters:has(~ [data-stage-scroll="1"]:not([hidden])) { --end-fade: 32px; }
+  #stageFilters:has(~ [data-stage-scroll="-1"]:not([hidden])) { --start-fade: 32px; }
+  #stageFilters {
+    mask-image: linear-gradient(90deg, transparent, black var(--start-fade), black calc(100% - var(--end-fade)), transparent);
+  }
+}
+
+/* The channel belongs with the title. Keep the conversation area flexible. */
+#crmView .crm-shell { gap: 10px; padding: 0 10px 10px; }
+#crmView .crm-shell > :is(.crm-list-panel, .crm-thread-panel, .crm-contact-panel) {
+  border-radius: 22px; border: none; box-shadow: var(--bx-relief); background: #fff;
+}
+#crmView .crm-list-panel { grid-template-rows: 64px 48px 47px minmax(0,1fr); }
+#crmView .inbox-heading { padding: 0 16px 0 19px; gap: 10px; }
+#crmView .inbox-heading h2 { color: var(--bx-ink); font-size: 25px; font-weight: 710; letter-spacing: -.04em; }
+#crmView .inbox-heading-actions { gap: 4px; }
+#crmView .inbox-heading .crm-filter-row {
+  padding: 0; margin: 2px auto 0 0; flex: 0 1 138px; min-width: 0;
+}
+#crmView .crm-filter-row select {
+  appearance: none;
+  background: #f1f4f6 url("data:image/svg+xml,%3Csvg width='14' height='14' viewBox='0 0 16 16' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m4.5 6.5 3.5 3.6 3.5-3.6' stroke='%23576777' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8'/%3E%3C/svg%3E") right 7px center no-repeat;
+  color: #415467; padding: 2px 21px 2px 10px; border-radius: 16px; height: 31px;
+  font-size: 12px; font-weight: 550; letter-spacing: -.01em; cursor: pointer;
+}
+#crmView .crm-filter-row select:hover { background-color: #e8eef1; }
+#crmView .crm-filter-row select:focus-visible { outline: 2px solid var(--bx-tint); }
+#crmView .inbox-search-wrap { margin: 0 15px 9px; }
+#crmView .inbox-search-wrap > svg { top: 10px; left: 13px; width: 18px; height: 18px; color: var(--bx-muted); }
+#crmView .crm-search {
+  height: 39px; padding: 0 14px 0 38px; font-size: 14px;
+  background: #f0f3f6; color: var(--bx-ink); border-radius: 13px;
+}
+#crmView :is(.crm-search, .thread-search-bar input):focus {
+  background: white; box-shadow: 0 0 0 3px #00766518, inset 0 0 0 1px var(--bx-tint);
+}
+#crmView .crm-search::placeholder, #crmView .composer-pill textarea::placeholder { color: var(--bx-muted); }
+#crmView .inbox-read-filters {
+  padding: 3px; gap: 0; margin: 0 15px 12px; background: #eef1f4; border-radius: 12px;
+}
+#crmView .inbox-read-filters .chat-filter-chip {
+  flex: 1; padding: 0 4px; height: 100%; min-height: 0; font-size: 13px;
+  border: 0; background: transparent; color: #455768; font-weight: 520; border-radius: 9px;
+}
+#crmView .inbox-read-filters .chat-filter-chip:hover { color: var(--bx-deep); }
+#crmView .inbox-read-filters .chat-filter-chip.active { font-weight: 660; color: var(--bx-deep); }
+#crmView .inbox-read-filters:not(.has-stage-highlight) .chat-filter-chip.active,
+#crmView .inbox-read-filters.has-stage-highlight::before {
+  background: white; border-radius: 9px; box-shadow: 0 1px 4px #1c364524, 0 0 0 1px #294d6008;
+}
+#crmView .conversation-list { padding: 1px 9px 9px; border-radius: 0 0 20px 20px; scrollbar-color: #c7d2da transparent; }
+#crmView .stage-row + .stage-row:not(:has(.active))::after {
+  content: ""; height: 1px; position: absolute; top: 0; left: 76px; right: 13px;
+  background: #334d620e; pointer-events: none;
+}
+#crmView .stage-row:has(.active) + .stage-row::after { opacity: 0; }
+#crmView .conversation-item {
+  box-shadow: none; min-height: 73px; padding: 10px 12px; gap: 14px; border-radius: 16px;
+  background-color: white; color: var(--bx-ink);
+}
+#crmView .conversation-item strong { font-size: 15.5px; letter-spacing: -.015em; font-weight: 540; color: var(--bx-ink); }
+#crmView .conversation-item.has-unread strong { font-weight: 680; }
+#crmView .conversation-time { color: var(--bx-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+#crmView .has-unread .conversation-time { color: var(--bx-tint); font-weight: 600; }
+#crmView .conversation-content { gap: 3px; }
+#crmView .conversation-item .conversation-preview { color: var(--bx-muted); font-size: 13.5px; letter-spacing: -.006em; }
+#crmView .conversation-item.has-unread .conversation-preview { color: #334454; }
+#crmView .channel-indicator { opacity: 1; }
+#crmView .unread-badge { background: var(--bx-tint); font-size: 11.5px; font-weight: 680; min-width: 20px; }
+#crmView .stage-row [data-stage-move]::before { box-shadow: 0 1px 4px #15364622, 0 0 0 1px #1c394612; }
+#crmView .conversation-item:hover { background-color: #f0f4f6; }
+#crmView .conversation-list .conversation-item.active {
+  color: white; background: var(--bx-accent-fill); box-shadow: inset 0 1px 0 #ffffff29, 0 2px 6px #0053441c;
+}
+#crmView .conversation-item.active:focus-visible { outline-color: #fffc; }
+#crmView .conversation-item.active strong { color: white; font-weight: 640; }
+#crmView .conversation-item.active :is(.conversation-preview,.conversation-time,.channel-indicator) { color: #effffc; }
+#crmView .conversation-item.active .unread-badge { color: var(--bx-deep); background: #fff; }
+#crmView .conversation-item.active .conversation-due { color: white; }
+#crmView .conversation-item.active .conversation-avatar { box-shadow: 0 0 0 2px #ffffffb3; }
+#crmView .message-search-hit[aria-current=true] { background: var(--bx-pale); }
+#crmView .message-search-hit { border-radius: 14px; }
+#crmView #messageSearchResults h3, #crmView #chatRows.has-chat-matches::before { color: var(--bx-deep); }
+
+/* One calm toolbar, with a compact row of actions beside the conversation. */
+#crmView .thread-header { padding-inline: 18px; background-color: white; gap: 12px; box-shadow: 0 1px 0 #1928300c; }
+#crmView .thread-contact-button strong { color: var(--bx-ink); font-size: 17px; font-weight: 655; letter-spacing: -.025em; }
+#crmView .thread-contact-button small { color: var(--bx-muted); font-size: 12.5px; }
+#crmView .thread-contact-button > span:last-child { gap: 2px; width: 100%; }
+#crmView .thread-header-actions { gap: 5px; }
+#crmView :is(.thread-header,.inbox-heading) .chat-icon-button { color: #405367; }
+#crmView .chat-icon-button svg { width: 21px; height: 21px; stroke-width: 1.85; }
+#crmView :is(.thread-header,.inbox-heading) .chat-icon-button:is(:hover,:focus-visible),
+#crmView details.chat-popover[open] > .chat-icon-button { background-color: #e9f2f1; color: var(--bx-tint); }
+#crmView .inbox-heading .chat-icon-button { width: 34px; height: 36px; }
+#crmView .inbox-heading-actions > button { color: var(--bx-tint); }
+#crmView .thread-header .team-menu summary { color: #5254a8; }
+#crmView .thread-header .stage-current [data-stage-move] {
+  background: #f1f4f6; color: #354758; gap: 6px; font-size: 13px; font-weight: 540; border-radius: 18px;
+}
+#crmView .thread-header #chatShipping {
+  background: #e2f4ef; color: var(--bx-tint); border-radius: 18px; font-weight: 620;
+}
+#crmView .crm-shell:not(.contact-info-open) .thread-header #chatShipping { border-radius: 18px; }
+#crmView .thread-header #chatShipping:hover { background: #cef0e4; }
+#crmView .thread-search-bar { background: #fff; border-bottom-color: var(--bx-line); }
+#crmView .thread-search-bar input { background: #f0f3f6; border-radius: 12px; padding-inline: 12px; }
+#crmView .thread-empty-heading { font-weight: 630; color: var(--bx-ink); letter-spacing: -.02em; }
+#crmView .chat-welcome { align-self: center; border: 0; background: none; color: var(--bx-muted); }
+#crmView .chat-welcome svg { color: var(--bx-tint); stroke-width: 1.35; width: 64px; height: 64px; margin: 0 auto 16px; }
+#crmView .chat-welcome h2 { font-size: clamp(20px,2vw,28px); font-weight: 650; letter-spacing: -.035em; color: var(--bx-ink); }
+#crmView .chat-welcome p { margin-inline: auto; }
+@media (min-width: 761px) and (max-width: 1120px) {
+  #crmView .crm-shell { grid-template-columns: 308px minmax(0,1fr); }
+  #crmView .thread-header-actions { gap: 1px; }
+  #crmView .crm-shell > .crm-contact-panel { top: 0; right: 10px; height: calc(100% - 10px); box-shadow: var(--bx-pop); }
+}
+@media (max-width: 1230px) {
+  #crmView .inbox-heading { padding-inline: 13px 9px; gap: 6px; }
+  #crmView .inbox-heading h2 { font-size: 23px; }
+  #crmView .inbox-heading-actions { gap: 0; }
+  #crmView .thread-header { gap: 6px; padding-inline: 12px; }
+}
+@media (max-width: 920px) {
+  #crmView .thread-header { gap: 4px; padding-inline: 8px; }
+  #crmView .thread-header-actions { gap: 0; }
+  #crmView .thread-header-actions .chat-icon-button { width: 34px; }
+  #crmView .thread-contact-button strong { font-size: 15px; }
+  #crmView .thread-contact-button small { font-size: 11px; }
+  #crmView .thread-header .stage-current [data-stage-move] { gap: 1px; }
+}
+
+/* Rounded message groups and an uninterrupted reading surface. The same
+   conversation can move into the shipping dialog without being rebuilt. */
+#crmView .crm-thread-panel {
+  background: radial-gradient(ellipse at top right, #dcefe94f, transparent 68%), #f0f4f7;
+}
+#crmView .crm-shell > .crm-thread-panel {
+  background: radial-gradient(ellipse at top right, #e1f2ec, transparent 68%), #eef3f7;
+}
+#crmView .message-thread {
+  background: transparent; gap: 7px;
+  padding: 16px clamp(24px,4vw,78px) 17px;
+  scrollbar-width: thin; scrollbar-color: #b6c8cd transparent;
+}
+#crmView .message-date-divider { padding: 8px 0 10px; }
+#crmView .message-date-divider span {
+  color: #475d68; font-weight: 560; letter-spacing: 0; font-size: 12px;
+  text-transform: none; border-radius: 18px; background: #ffffffa6; box-shadow: var(--bx-relief);
+}
+#crmView .message-date-divider span::first-letter { text-transform: uppercase; }
+#crmView .message-bubble {
+  padding: 9px 13px 7px; color: var(--bx-ink); font-size: 15px;
+  box-shadow: 0 1px 2px #1e37450c, inset 0 0 0 1px #24384909;
+}
+#crmView .message-bubble.inbound { background: white; border-radius: 18px 18px 18px 6px; }
+#crmView .message-bubble.outbound {
+  border-radius: 18px 18px 6px 18px; background: #cbf1e3; color: #112f2c;
+  box-shadow: 0 1px 2px #1734440b, inset 0 0 0 1px #00755a0f;
+}
+#crmView .message-bubble::before { content: none; }
+#crmView .message-bubble:has(+ .inbound).inbound { border-bottom-left-radius: 10px; }
+#crmView .message-bubble:has(+ .outbound).outbound { border-bottom-right-radius: 10px; }
+#crmView .inbound + .message-bubble.inbound { border-top-left-radius: 10px; }
+#crmView .outbound + .message-bubble.outbound { border-top-right-radius: 10px; }
+#crmView :is(.message-bubble.inbound + .outbound, .message-bubble.outbound + .inbound) { margin-top: 4px; }
+#crmView .message-bubble > p:not(.message-delivery-error,.reaction-error) { font-size: 15px; line-height: 1.4; letter-spacing: -.008em; }
+#crmView .message-meta { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--bx-muted); }
+#crmView .outbound .message-meta { color: #3a625d; }
+#crmView .message-receipt.is-read { color: #00699d; }
+#crmView .message-bubble:has(.attachment-list) { padding: 5px; }
+#crmView .message-bubble:has(.attachment-list) .message-meta { padding: 0 6px 2px; }
+#crmView .message-bubble:has(.attachment-list) > p { padding-inline: 8px; }
+#crmView .attachment-list :is(.message-media-frame,.message-media,.message-file-link,.message-video-card,.message-audio-card) {
+  border-radius: 13px;
+}
+#crmView .message-bubble .message-quote { border-radius: 10px; background: #2857600d; }
+#crmView .message-bubble .message-quote:hover { background: #174b5720; }
+#crmView .message-bubble .message-reactions, #crmView .message-tools button { background: white; box-shadow: var(--bx-raised); }
+#crmView .message-bubble .message-reactions:hover, #crmView .message-tools button:hover { background: #f7fcfb; color: var(--bx-deep); }
+#crmView .thread-history-action button, #crmView .message-hidden button { background: #fff; color: var(--bx-tint); box-shadow: var(--bx-relief); border-radius: 20px; }
+#crmView .message-bubble.is-search-match { outline-color: #b36e0d; }
+#crmView .reply-box { background: transparent; padding: 8px 17px 15px; }
+#crmView .composer-pill {
+  border: 1px solid #173c5012; background: white;
+  border-radius: 27px; padding: 6px; gap: 2px; box-shadow: var(--bx-raised);
+}
+#crmView .composer-pill textarea { color: var(--bx-ink); font-size: 15px; padding-inline: 8px; }
+#crmView .composer-pill .chat-icon-button { color: #4a5d6a; width: 36px; }
+#crmView .composer-pill .chat-icon-button:hover { background-color: #eff4f6; color: var(--bx-tint); }
+#crmView .composer-pill:focus-within {
+  border-color: #00766595; box-shadow: 0 0 0 3px #00766514, 0 3px 12px #12313f0a;
+}
+#crmView .composer-pill #sendApiButton, #crmView .composer-pill #recordVoice {
+  flex: none; height: 38px; width: 38px; color: white;
+  background: var(--bx-accent-fill); box-shadow: inset 0 1px 0 #ffffff54, 0 2px 4px #00746024;
+}
+#crmView .composer-pill :is(#sendApiButton,#recordVoice):hover { background: var(--bx-deep); }
+#crmView .composer-pill #recordVoice svg { width: 20px; height: 20px; }
+#crmView .reply-box:not(.is-sending) #sendApiButton::after {
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V4m-7 7 7-7 7 7'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#crmView .reply-feedback:not(:empty), #crmView .reply-recording:not([hidden]) {
+  border-radius: 16px; padding: 9px 12px; margin-bottom: 7px; background: white;
+}
+#crmView .reply-recording:not([hidden]) { margin-bottom: 0; }
+#crmView :is(.reply-file-preview,.reply-quote-preview) { border-radius: 16px; }
+#crmView .chat-popover-content {
+  color: var(--bx-ink); background: white; box-shadow: var(--bx-pop); padding: 6px; border-radius: 18px;
+  max-height: min(420px,65dvh); overflow: auto; overscroll-behavior: contain;
+}
+#crmView .chat-popover-content > button { color: var(--bx-ink); border-radius: 12px; padding: 11px 13px; font-size: 14px; }
+#crmView .chat-popover-content > button:hover { background: #1949570c; }
+#crmView .chat-popover-content > [data-crm-logout] { color: #b33235; }
+#crmView .chat-popover-content .popover-caption, #crmView #socialInboxStatus { padding-inline: 13px; color: var(--bx-muted); }
+#crmView .reply-box .emoji-picker > button { font-size: 23px; padding: 8px; }
+#crmView #forwardBar { border: none; box-shadow: var(--bx-relief); background: white; }
+#crmView .reply-box :is([data-msgr-window],[data-wa-window]) { border-radius: 15px; }
+#crmView .crm-shell > .crm-contact-panel { background: #f9fbfc; }
+#crmView .contact-panel-heading { gap: 8px; background: white; border-bottom: 1px solid var(--bx-line); }
+#crmView .contact-panel-heading h2 { font-size: 16px; letter-spacing: -.021em; font-weight: 630; }
+#crmView .contact-profile { padding: 23px 18px 18px; }
+#crmView .contact-profile h3 { color: var(--bx-ink); letter-spacing: -.025em; }
+#crmView .contact-commercial-section { padding: 17px; margin: 10px; border-radius: 17px; box-shadow: var(--bx-relief); }
+#crmView .contact-commercial-section h3 { color: var(--bx-ink); letter-spacing: -.02em; }
+#crmView #crmContactContent :is(input,select) { border: 1px solid var(--bx-line); border-radius: 11px; background-color: #f3f6f8; }
+#crmView #crmContactContent :is(input,select):focus { border-color: var(--bx-tint); box-shadow: 0 0 0 3px #00766518; }
+#crmView .contact-commercial-section .contact-sale-button, #crmView #contactShipping { border-radius: 13px; font-weight: 600; }
+#crmView .contact-attribution { color: var(--bx-muted); border-radius: 12px; }
+:is(#reactionPicker,#messageToolDialog,#contactPhotoDialog) { color: var(--bx-ink); border-radius: 22px; box-shadow: var(--bx-pop); }
+:is(#reactionPicker,#messageToolDialog,#contactPhotoDialog)::backdrop { background: #12243647; }
+:is(#messageToolDialog,#contactPhotoDialog) h2 { font-weight: 660; letter-spacing: -.025em; }
+#messageToolDialog [data-forward-results] { scrollbar-width: thin; }
+#messageToolDialog .tool-excerpt { border-radius: 11px; background: #e8f5f0; }
+#mediaGallery, #crmView #replyCamera { background-color: #0d161fe8; color: white; }
+#mediaGallery :is(button,a):not(.thread-save), #replyCamera :is(header,footer) button { border-radius: 24px; }
+@media (max-width: 760px) {
+  #crmView .crm-shell { padding: 0; }
+  #crmView .crm-shell > :is(.crm-list-panel,.crm-thread-panel) { border-radius: 20px 20px 0 0; }
+  #crmView .crm-shell > .crm-contact-panel { border-radius: 0; }
+  #crmView .crm-list-panel { grid-template-rows: 60px 50px 53px minmax(0,1fr); }
+  #crmView .inbox-read-filters { padding: 3px; }
+  #crmView .inbox-read-filters .chat-filter-chip { font-size: 14px; }
+  #crmView .crm-search, #crmView .thread-search-bar input, #crmView .composer-pill textarea, #crmView #crmContactContent :is(input,select) { font-size: 16px; }
+  #crmView .inbox-heading-actions .chat-icon-button { width: 38px; height: 40px; }
+  #crmView .thread-header { gap: 3px; padding-inline: 6px; }
+  #crmView .thread-header .stage-current [data-stage-move] { padding: 0 4px; min-height: 36px; }
+  #crmView .thread-header [data-open-avatar] { margin-right: 3px; }
+  #crmView .thread-header-actions .chat-icon-button { height: 38px; }
+  #crmView .thread-header #chatShipping { height: 33px; }
+  #crmView .thread-header .chat-icon-button svg { width: 20px; height: 20px; }
+  #crmView .message-thread { padding: 11px 13px; }
+  #crmView .reply-box { padding: 6px 9px max(9px, env(safe-area-inset-bottom)); }
+  #crmView .reply-box .composer-pill { padding: 4px; }
+  #crmView .reply-box .composer-pill textarea { padding-inline: 4px; }
+  #crmView .reply-box .composer-pill .chat-icon-button:not(#recordVoice) { width: 32px; }
+  #crmView .conversation-item { min-height: 74px; }
+  #crmView .conversation-item strong { font-size: 16px; }
+  #crmView .conversation-item .conversation-preview { font-size: 14px; }
+}
+@media (max-width: 390px) {
+  #crmView .thread-header-actions .chat-icon-button { width: 30px; }
+  #crmView .thread-header { gap: 2px; }
+}
+@media (max-width: 360px) {
+  #crmView .thread-header [data-open-avatar] { margin-right: 0; }
+  #crmView .mobile-chat-back { width: 24px; }
+  #crmView .inbox-heading-actions { gap: 0; }
+  #crmView .inbox-heading .crm-filter-row { flex-basis: 133px; }
+  #crmView .reply-box .chat-popover-content { max-width: calc(100vw - 70px); }
+}
+
+#crmView .contact-commercial-section :is(button[data-team-create],.contact-sale-button) {
+  width: 100%; min-height: 44px; justify-content: flex-start; text-align: left;
+  font-size: 14px; font-weight: 550; letter-spacing: -.01em; border-radius: 13px;
+}
+#crmView .contact-commercial-section button svg { flex: none; }
+#crmView .contact-commercial-section [data-open-sale-from-conversation] { background: #eaf2f0; color: var(--bx-deep); }
+#crmView .contact-commercial-section :is([data-open-sale-from-conversation],#contactShipping):hover { background: #ccede4; }
+#crmView .contact-profile .contact-name-form > button {
+  font-size: 13px; color: var(--bx-deep); min-height: 35px; padding: 6px 13px; background: var(--bx-pale);
+}
+#crmView .contact-profile .contact-name-form > button:hover { background: #c4ecdf; }
+#crmView .contact-history-count { margin: 15px 0 0; color: var(--bx-muted); }
+#crmView .contact-commercial-section { background: #fff; }
+#crmView .contact-commercial-section h3 { font-size: 15px; margin-bottom: 14px; font-weight: 620; }
+#crmView .contact-profile h3 { font-weight: 640; }
+#crmView .thread-contact-button { container-type: inline-size; }
+@container (max-width: 149px) {
+  #crmView .thread-contact-button small .contact-channel {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+}
+@media (min-width: 1121px) and (max-width: 1280px) {
+  #crmView .contact-info-open .thread-header .stage-current [data-stage-move] span { display: none; }
+  #crmView .contact-info-open .stage-current [data-stage-move] { gap: 3px; padding-inline: 5px; }
+}
+#toast { border-radius: 17px; background: #19303a; border: 0; color: white; box-shadow: var(--bx-pop); font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) {
+  #crmView .sidebar-open, #sidebarDrawer .sidebar-toggle, #authGate button,
+  body[data-view="reviews"] .topbar button {
+    transition: scale 145ms var(--bx-out), background-color 145ms ease, box-shadow 145ms ease;
+  }
+  #crmView .sidebar-open:active, #sidebarDrawer .sidebar-toggle:active, #authGate button:active,
+  body[data-view="reviews"] .topbar button:active { scale: .97; }
+  #authGate .auth-card { animation: crm-surface 235ms var(--bx-out); }
+  #crmView .thread-header .team-menu[open] .chat-popover-content { transform-origin: 57% top; }
+  #crmView .thread-header-actions .thread-menu[open] .chat-popover-content { transform-origin: calc(100% - 18px) 0; }
+}
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    #sidebarDrawer, #crmView .chat-popover .chat-popover-content, #reactionPicker {
+      -webkit-backdrop-filter: saturate(135%) blur(16px);
+      backdrop-filter: saturate(135%) blur(16px);
+      background: #ffffffed;
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  #crmView .crm-shell > .crm-thread-panel { background: #edf2f4; }
+  #crmView .message-date-divider span, #sidebarDrawer, #crmView .chat-popover .chat-popover-content,
+  #reactionPicker, #authGate .auth-card { background: white; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root { --bx-muted: #35414b; --bx-tint: #005e52; --bx-line: #576777; }
+  #crmView .message-bubble, #crmView .composer-pill, #crmView .chat-filter-chip.active,
+  #crmView .crm-filter-row select, #crmView .crm-search,
+  #stageFilters [data-stage-filter][aria-pressed="true"] { outline: 1px solid currentColor; outline-offset: -1px; }
+}
+@media (forced-colors: active) {
+  #crmView .conversation-item[aria-current=true],
+  #crmView .inbox-read-filters .chat-filter-chip.active,
+  #stageFilters [data-stage-filter][aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  #crmView .crm-filter-row select { appearance: auto; }
+  #crmView .message-bubble, #crmView .unread-badge, #crmView .composer-pill { border: 1px solid CanvasText; }
+  #crmView #sendApiButton::after { forced-color-adjust: none; color: ButtonText; }
+}
+
+</style>
+    <style>
+/* The working sheets share an opaque reading surface. Only the small
+   status popover and the area behind a sheet can pick up the page below. */
+:is(#stageDialog, #stagePreview, #shippingPane, #teamDialog, #teamViewer) {
+  --sheet-field: #bdc8d2;
+  --sheet-track: #e9edf2;
+  --sheet-selection: 0 1px 2px #17273616, 0 2px 5px #1727360b, 0 0 0 1px #17273606;
+  --sheet-focus: 0 0 0 3px #00766520;
+  --sheet-raised: inset 0 1px 0 #ffffff20, 0 1px 2px #13294018;
+  color: var(--bx-ink);
+  font-family: var(--bx-ui);
+}
+:is(#stageDialog, #shippingDialog, #teamDialog, #teamViewer) {
+  box-shadow: 0 28px 88px -15px #10213250, 0 6px 18px #15233814, 0 0 0 1px #1329400c;
+}
+:is(#stageDialog, #shippingDialog, #teamDialog, #teamViewer)::backdrop {
+  background: #13263b52;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#stageDialog, #teamDialog, #teamViewer, #shippingDialog { border: 0; }
+#stageDialog { border-radius: 24px; }
+@media (min-width: 741px) {
+  #teamDialog, #teamViewer { border-radius: 24px; }
+}
+@media (min-width: 901px) {
+  #shippingDialog { border-radius: 25px; }
+}
+@media (min-width: 741px) and (prefers-reduced-transparency: no-preference)
+  and (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :is(#stageDialog, #teamDialog, #teamViewer)::backdrop {
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+  }
+}
+:is(#stageDialog, #stagePreview, #teamDialog, #teamViewer, #shippingPane) :is(input, select, textarea, button) {
+  font-family: inherit;
+}
+#stageDialog h2, #stagePreview h3, #teamDialog :is(h2,h3), #shippingPane :is(h2,h3) {
+  letter-spacing: -.03em;
+  color: var(--bx-ink);
+  font-weight: 670;
+}
+#stageDialog header button, #stagePreview header button, #shippingPane [data-ship=close],
+#teamDialog [data-team-close], #teamViewer [data-team-close-file] {
+  border-radius: 50%;
+  background: var(--bx-canvas);
+  color: var(--bx-muted);
+}
+:is(#stageDialog, #stagePreview, #shippingPane, #teamDialog, #teamViewer)
+  :is(button, a, summary, .team-history):focus-visible {
+  outline: 2px solid var(--bx-tint);
+  outline-offset: -2px;
+}
+
+#shippingPane button.ship-primary:focus-visible, #shippingPane button[data-ship=option]:focus-visible,
+#stageDialog button[type=submit]:focus-visible, #teamDialog button.team-primary:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Shipping. Keep the chat mounted and the quote footer outside the scroll area. */
+#shippingPane {
+  --ship-green: var(--bx-tint);
+  --ship-dark: var(--bx-deep);
+  --ship-muted: var(--bx-muted);
+  --ship-tint: var(--bx-pale);
+  --ship-border: var(--bx-line);
+}
+#shippingPane header { padding-block: max(11px,env(safe-area-inset-top)) 11px; }
+#shippingPane .ship-emblem {
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  box-shadow: inset 0 0 0 1px #0076650b;
+}
+#shippingPane button {
+  border-radius: 999px;
+  font-weight: 590;
+  padding-inline: 15px;
+  white-space: normal;
+  max-width: 100%;
+}
+#shippingPane .ship-primary { background: var(--bx-accent-fill); box-shadow: var(--sheet-raised); }
+#shippingPane .ship-nav, #teamDialog .team-filters {
+  border-radius: 999px;
+  background: var(--sheet-track);
+  gap: 2px;
+  padding: 3px;
+}
+#shippingPane .ship-nav { margin-bottom: 12px; }
+#shippingPane .ship-nav button {
+  color: #445366;
+  min-height: 35px;
+  padding-inline: 3px;
+  line-height: 1.2;
+  letter-spacing: -.01em;
+  white-space: normal;
+}
+#shippingPane .ship-nav button[aria-pressed=true]:not(.panel-glide) {
+  color: var(--bx-ink);
+  background-color: #fff;
+  box-shadow: var(--sheet-selection);
+}
+#shippingPane .ship-scroll {
+  background: var(--bx-canvas);
+  border-block-color: var(--ship-border);
+  scrollbar-color: #b5c4d0 transparent;
+}
+#shippingPane .ship-card {
+  border: 0;
+  border-radius: 18px;
+  box-shadow: var(--bx-relief);
+}
+#shippingPane .ship-card > :is(.ship-row:first-child, h3) + p { margin-top: 4px; }
+#shippingPane .ship-card > [data-reference-note]:empty { margin-top: 0; }
+#shippingPane :is(.ship-connect,.ship-activation) { box-shadow: inset 0 0 0 1px #00766538; }
+#shippingPane :is(.ship-catalog,.ship-protection) {
+  border-color: var(--bx-line);
+  border-radius: 14px;
+  background: #f8f9fb;
+}
+#shippingPane label:not(.ship-toggle) {
+  color: #344354;
+  font-weight: 560;
+  align-content: end;
+}
+#shippingPane input:not([type=checkbox]), #shippingPane .ship-postal select:not([hidden]) {
+  border-radius: 12px;
+  border: 1px solid var(--sheet-field);
+  color: var(--bx-ink);
+  padding-inline: 12px;
+  font-weight: 400;
+  min-height: 41px;
+}
+#shippingPane input::placeholder, #teamDialog :is(input,textarea)::placeholder {
+  color: #637385;
+  opacity: 1;
+}
+#shippingPane input:not([type=checkbox]):focus, #shippingPane .ship-postal select:focus {
+  border-color: var(--bx-tint);
+  box-shadow: var(--sheet-focus);
+  outline: 0;
+}
+#shippingPane input:not([type=checkbox]):user-invalid { border-color: #b33b30; }
+#shippingPane .ship-postal { line-height: 1.45; }
+#shippingPane .ship-request {
+  background: #eef8f5;
+  border: 0;
+  border-radius: 14px;
+  padding: 11px 13px;
+}
+#shippingPane .ship-request small { margin-top: 6px; color: #47635e; }
+#shippingPane .ship-request [data-ship=form-link] {
+  min-height: 36px;
+  background: #fff;
+  color: var(--ship-dark);
+  box-shadow: 0 1px 2px #00504317, 0 0 0 1px #00766524;
+}
+#shippingPane .ship-request [data-ship=form-link]:enabled:hover { background: #fcfffe; color: #004438; }
+#shippingPane .ship-options button { border-radius: 12px; }
+#shippingPane .ship-toggle input { background: #82919f; }
+#shippingPane .ship-toggle input:focus-visible { outline: 2px solid var(--bx-tint); outline-offset: 3px; }
+#shippingPane .ship-toggle input::before { box-shadow: 0 1px 4px #142d3847, 0 0 0 .5px #142d3814; }
+#shippingPane .ship-toggle { color: var(--bx-ink); min-height: 44px; }
+#shippingPane .ship-rate > div > strong, #shippingPane .ship-row > strong {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -.015em;
+}
+#shippingPane .ship-rate > b { color: var(--bx-ink); font-weight: 650; white-space: nowrap; }
+#shippingPane .ship-rate .ship-premium { font-variant-numeric: tabular-nums; font-weight: 520; }
+#shippingPane .ship-rate [data-ship=option]:not([aria-pressed=true]) { background: var(--bx-canvas); color: #344354; }
+#shippingPane .ship-card > .ship-warn {
+  color: #7d410c;
+  background: #fff3e2;
+  border-radius: 12px;
+  padding: 12px;
+}
+#shippingPane .ship-tracking { color: var(--bx-ink); font-variant-numeric: tabular-nums; }
+#shippingPane footer { gap: 8px; }
+#shippingPane footer .ship-primary { font-weight: 620; }
+@media (min-width: 961px) {
+  #shippingPane header { padding-block: 16px 13px; }
+  #shippingPane footer .ship-primary { padding-inline: 22px; }
+}
+@media (max-width: 620px), (min-width: 901px) and (max-width: 1050px) {
+  #shippingPane .ship-nav.ship-admin { grid-template-columns: 1fr 1.47fr 1.04fr .85fr; }
+  #shippingPane .ship-nav button { font-size: 12px; min-height: 38px; overflow-wrap: normal; }
+  #shippingPane :is(.ship-rate,footer) button { padding-inline: 11px; }
+  #shippingPane .ship-rate > div { min-width: 100%; }
+}
+@media (max-width: 620px) {
+  #shippingPane .ship-nav { margin-bottom: 10px; }
+  #shippingPane input:not([type=checkbox]), #shippingPane .ship-postal select:not([hidden]) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  #shippingPane .ship-card { border-radius: 16px; }
+  #shippingPane .ship-span-1:has([name$=".interior"]) { grid-column: 1/-1; }
+  #shippingPane [data-ship=quote] { flex: none; }
+}
+@media (max-width: 366px) {
+  #shippingPane .ship-nav.ship-admin { grid-template-columns: repeat(2,minmax(0,1fr)); border-radius: 19px; }
+  #shippingPane .ship-request { padding: 10px; }
+  #shippingPane :is(.ship-request,.ship-rate,footer) button { padding-inline: 9px; }
+  #shippingPane .ship-request .ship-text { padding-inline: 2px; }
+}
+@media (max-height: 520px) {
+  #shippingPane header, #shippingPane footer { padding-block: 6px; }
+  #shippingPane .ship-nav { margin-bottom: 6px; }
+}
+
+/* Internal requests. Retain the two workflow colors even after changing
+   panes, including the send, attachment and status controls. */
+#teamDialog, #teamViewer {
+  --team-ink: var(--bx-ink);
+  --team-sub: var(--bx-muted);
+  --team-line: var(--bx-line);
+  --team-bg: var(--bx-canvas);
+  --team-accent: #464bb2;
+  --team-soft: #edf0ff;
+  --team-hover: #373c99;
+  --team-bubble: #e3e8ff;
+}
+#teamDialog[data-kind=purchase] {
+  --team-accent: #11658f;
+  --team-soft: #e6f4fc;
+  --team-hover: #0b5174;
+  --team-bubble: #dbf0fc;
+}
+#teamDialog :is(.team-primary,.team-actions button,.team-filters button,.team-attachment [data-team-pick],
+  [data-team-forward-photos], .team-target button), #teamViewer a[data-team-open-pdf] {
+  border-radius: 999px;
+}
+#teamDialog .team-primary {
+  background-color: var(--team-accent);
+  box-shadow: var(--sheet-raised);
+}
+#teamDialog .team-primary:enabled:hover { background-color: var(--team-hover); }
+#teamDialog :is(input,textarea):focus { border-color: var(--bx-tint); box-shadow: var(--sheet-focus); outline: 0; }
+#teamDialog :is(input,textarea) { border-color: var(--sheet-field); }
+#teamDialog .team-signature input:placeholder-shown {
+  background: white;
+  border-color: var(--sheet-field);
+}
+#teamDialog .team-signature input:focus { border-color: var(--bx-tint); }
+#teamDialog .team-signature button { top: 50%; transform: translateY(-50%); }
+#teamDialog .team-groups, #teamDialog .team-target {
+  padding: 3px;
+  gap: 2px;
+  background: var(--sheet-track);
+  border-radius: 999px;
+  border: 0;
+}
+#teamDialog .team-groups { margin: 14px 12px 0; isolation: isolate; position: relative; }
+#teamDialog .team-groups button { border-radius: 999px; min-height: 38px; font-size: 13px; gap: 6px; }
+#teamDialog .team-groups [aria-pressed=true] { background: transparent; }
+#teamDialog .team-groups [aria-pressed=true]::after {
+  inset: 0;
+  height: auto;
+  background: #fff;
+  box-shadow: var(--sheet-selection);
+  border-radius: inherit;
+  z-index: -1;
+}
+#teamDialog .team-groups [aria-pressed=false] b { background: #ffffffa8; color: #455466; }
+#teamDialog .team-groups [aria-pressed=true] b { background: var(--team-soft); }
+#teamDialog .team-groups :is(b,svg) { flex: none; }
+#teamDialog .team-tools { padding: 10px 12px 12px; }
+#teamDialog .team-filters { padding: 0; gap: 3px; background: transparent; }
+#teamDialog .team-filters button { min-height: 36px; padding-inline: 10px; }
+#teamDialog .team-filters [aria-pressed=true]:not(.panel-glide),
+#teamDialog .team-filters .panel-glide[aria-pressed=true]::before {
+  background: var(--team-soft);
+  box-shadow: none;
+}
+#teamDialog .team-filters [aria-pressed=true] { color: var(--team-accent); }
+#teamDialog .team-tools .team-primary { min-height: 36px; }
+#teamDialog .team-list { padding: 0 9px 10px; }
+#teamDialog [data-team-item] { border-radius: 16px; gap: 3px; padding: 12px; }
+#teamDialog [data-team-item][aria-current=true] { box-shadow: none; }
+#teamDialog .team-row-head { margin-bottom: 3px; }
+#teamDialog [data-team-item] strong { font-size: 15px; font-weight: 620; letter-spacing: -.01em; }
+#teamDialog [data-team-item] .team-snippet { color: var(--team-sub); font-weight: 430; }
+#teamDialog [data-team-item] .team-contact { color: var(--team-accent); font-weight: 500; }
+#teamDialog time { font-size: 12px; font-variant-numeric: tabular-nums; }
+#teamDialog .team-badge { font-size: 11.5px; font-weight: 560; }
+#teamDialog .team-entry {
+  box-shadow: 0 1px 2px #1329400b, 0 0 0 1px #13294007;
+  border-radius: 18px 18px 18px 6px;
+  line-height: 1.45;
+}
+#teamDialog .team-entry.team-mine { border-radius: 18px 18px 6px; background: var(--team-bubble); }
+#teamDialog .team-entry header strong, #teamDialog .team-entry-state { color: var(--team-hover); }
+#teamDialog .team-details > small { display: block; overflow-wrap: anywhere; color: var(--team-sub); margin-top: 4px; }
+#teamDialog .team-empty > svg { border-radius: 19px; background: var(--team-soft); }
+#teamDialog .team-file:not(.team-image) { background: var(--team-bg); border-radius: 14px; }
+#teamDialog .team-file > svg:first-child { background: var(--team-soft); }
+#teamDialog .team-entry .team-image { border-radius: 13px; }
+#teamDialog .team-note-field { align-items: center; }
+#teamDialog .team-note-field textarea { min-height: 40px; }
+#teamDialog .team-note-field textarea:focus { box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus); }
+#teamDialog .team-actions button:not(.team-primary), #teamDialog .team-attachment [data-team-pick] {
+  color: var(--team-ink);
+  background: var(--team-bg);
+  box-shadow: none;
+}
+#teamDialog .team-actions button { min-height: 36px; font-weight: 560; }
+#teamDialog .team-target button { box-shadow: none; min-height: 39px; }
+#teamDialog .team-target :is([data-team-target=purchase], [data-team-target=preview])[aria-pressed=true] {
+  background: white;
+  box-shadow: var(--sheet-selection);
+  color: var(--team-accent);
+}
+#teamDialog .team-form-body { scrollbar-gutter: stable; }
+#teamDialog form[data-team-request] .team-section-title { border: 0; padding-bottom: 0; }
+#teamDialog [data-team-request] footer .team-primary { min-height: 44px; }
+#teamViewer { background: #17212b; }
+#teamViewer header { background: #f9fafc; }
+#teamViewer header span[aria-live] { font-variant-numeric: tabular-nums; font-weight: 550; }
+#teamViewer .team-file-info strong { font-weight: 600; }
+#teamViewer .team-file-info { grid-template-columns: minmax(0,1fr); }
+#teamViewer .team-icon { flex-shrink: 0; }
+@media (max-width: 740px) {
+  #teamDialog .team-groups button { min-height: 40px; }
+  #teamDialog .team-filters button, #teamDialog .team-actions button, #teamDialog .team-tools .team-primary { min-height: 40px; }
+  #teamDialog :is([data-team-back], [data-team-close], .team-note-field .team-icon), #teamViewer .team-icon {
+    min-height: 40px;
+    width: 40px;
+  }
+  #teamDialog .team-history { gap: 10px; }
+  #teamDialog .team-details .team-section-title { gap: 10px; }
+  #teamDialog .team-actions button { padding-inline: 12px; }
+}
+@media (max-width: 365px), (min-width: 741px) and (max-width: 930px) {
+  #teamDialog .team-tools { padding-inline: 10px; }
+  #teamDialog .team-groups { margin-inline: 10px; }
+  #teamDialog .team-groups button { gap: 4px; font-size: 12px; }
+  #teamDialog .team-tools .team-primary { padding-inline: 9px; }
+  #teamDialog .team-target button { padding-inline: 6px; }
+  #teamDialog .team-signature input { padding-left: 10px; }
+  #teamDialog .team-filters button { padding-inline: 8px; }
+  #teamDialog .team-actions button { padding-inline: 9px; }
+}
+
+/* Stage preview rows are virtualized. Their existing 68px pitch is fixed. */
+#stagePreview {
+  border-radius: 22px;
+  border-color: #fff9;
+  padding: 10px;
+  box-shadow: 0 12px 42px #162c441f, 0 3px 8px #19232e0e, 0 0 0 1px #19232e12;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: no-preference)
+    and (prefers-contrast: no-preference) and (forced-colors: none) {
+    #stagePreview {
+      background: #ffffffea;
+      -webkit-backdrop-filter: saturate(135%) blur(18px);
+      backdrop-filter: saturate(135%) blur(18px);
+    }
+  }
+}
+#stagePreview header button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+#stagePreview header button:focus-visible { outline-offset: 1px; }
+#stagePreview .stage-scope, #stagePreview :is(small,time), #stageDialog p { color: var(--bx-muted); }
+#stagePreview .stage-preview-search { margin-bottom: 8px; }
+#stagePreviewSearch {
+  background: #53698212;
+  border-radius: 999px;
+  min-height: 38px;
+  color: var(--bx-ink);
+}
+#stagePreviewSearch:focus { box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus); background: #fff; }
+#stagePreview strong { color: var(--bx-ink); font-weight: 570; letter-spacing: -.01em; }
+#stagePreview [role=option] { border-radius: 14px; }
+#stagePreview [role=option]:hover { background: #1a314f0d; }
+#stagePreviewList:focus-visible [aria-selected=true] { background: var(--bx-pale); }
+#stageDialog { width: min(490px, calc(100vw - 24px)); }
+#stageDialog h2 { font-size: 20px; }
+#stageDialog .stage-subtitle { margin: 4px 0 14px; }
+#stageDialog .stage-subtitle:has(.conversation-avatar) { display: flex; align-items: center; margin-top: 10px; }
+#stageDialog .stage-choices button { border-radius: 14px; min-height: 44px; }
+#stageDialog .stage-choices .stage-dot { width: 11px; height: 11px; }
+#stageDialog .stage-choices [aria-pressed=true] { color: var(--bx-deep); background: var(--bx-pale); font-weight: 610; }
+#stageDialog :is(.stage-fields,.stage-choices) {
+  border-block: 1px solid var(--bx-line);
+  padding-block: 6px;
+  scrollbar-color: #b5c4d0 transparent;
+}
+#stageDialog input[type=text] {
+  border-radius: 11px;
+  background: var(--bx-canvas);
+  color: var(--bx-ink);
+  padding-inline: 12px;
+}
+#stageDialog input[type=text]:not(:focus) { text-overflow: ellipsis; }
+#stageDialog input[type=text]:focus {
+  box-shadow: inset 0 0 0 1px var(--bx-tint), var(--sheet-focus);
+  background: #fff;
+  outline: 0;
+}
+#stageDialog input[type=color]:focus-visible { outline: 2px solid var(--bx-tint); outline-offset: -2px; }
+#stageDialog [data-stage-index] [data-stage-action=remove] { color: #a63332; }
+#stageDialog .stage-tools { gap: 4px; margin-block: 9px; }
+#stageDialog .stage-tools button { font-size: 13px; font-weight: 570; padding-inline: 7px; }
+#stageDialog .stage-tools [data-stage-undo] { color: #944414; }
+#stageDialog .stage-note { background: var(--bx-canvas); border-radius: 12px; line-height: 1.5; }
+#stageDialog .stage-note.is-warning { background: #fff1dc; color: #78400d; }
+#stageDialog footer { border-top: 0; padding: 0; }
+#stageDialog footer button { min-height: 40px; padding-inline: 16px; font-weight: 590; }
+#stageDialog footer :is([data-stage-close], [data-stage-edit]) { color: var(--bx-ink); background: var(--bx-canvas); }
+#stageDialog button[type=submit] { background: var(--bx-accent-fill); box-shadow: var(--sheet-raised); }
+#stageDialog button[type=submit]:not(:disabled):hover { color: white; background: var(--bx-deep); }
+@media (max-width: 760px) {
+  #stagePreviewSearch { font-size: 16px; }
+  #stageDialog :is(.stage-tools,footer) button { min-height: 42px; }
+  #stageDialog [data-stage-index] button { min-height: 40px; }
+  #stageDialog .stage-fields { max-height: min(54dvh,440px); }
+}
+@media (max-width: 369px) {
+  #stageDialog .stage-tools button { font-size: 12px; padding-inline: 3px; }
+  #stageDialog footer { gap: 6px; }
+  #stageDialog footer button { padding-inline: 12px; }
+}
+@media (max-height: 680px) {
+  #stageDialog .stage-fields { max-height: max(144px, calc(100dvh - 352px)); }
+}
+
+/* Keep the save and reply controls on screen in landscape. */
+@media (max-height: 520px) {
+  #stageDialog fieldset { padding-block: 6px; }
+  #stageDialog .stage-subtitle { margin-block: 0 6px; }
+  #stageDialog .stage-tools { margin-block: 3px; }
+  #stageDialog .stage-note { padding-block: 6px; }
+  #stageDialog footer { margin-top: 6px; }
+  #stageDialog .stage-fields { max-height: max(92px, calc(100dvh - 267px)); }
+  #teamDialog, #teamViewer { width: 100vw; height: 100dvh; border-radius: 0; }
+  #teamDialog .team-top { padding-block: 8px; }
+  #teamDialog .team-details, #teamDialog :is([data-team-note], [data-team-transition]) { padding-block: 8px; }
+  #teamDialog .team-history { flex-basis: 92px; padding-block: 10px; }
+  #teamDialog [data-team-request] .team-section-title { padding-top: 9px; }
+  #teamDialog [data-team-request] footer { padding-block: 8px; }
+}
+@media (hover:none) {
+  #stageDialog .stage-choices button:not(:disabled):hover:not(:active) { background: transparent; }
+}
+@media (hover:hover) and (pointer:fine) {
+  #teamDialog :is(.team-actions button:not(.team-primary), .team-attachment [data-team-pick]):enabled:hover,
+  #stageDialog [data-stage-close]:hover, #stagePreview header button:hover { background: #e4e9f0; }
+  #teamDialog .team-groups [aria-pressed=false]:hover, #shippingPane .ship-nav [aria-pressed=false]:hover {
+    background: #ffffff91;
+  }
+  #shippingPane .ship-rate [data-ship=option][aria-pressed=false]:enabled:hover,
+  #shippingPane .ship-request [data-ship=form-link]:enabled:hover { box-shadow: inset 0 0 0 1px #0076656b; }
+  #teamDialog button[data-team-item]:hover:not([aria-current=true]) { background: var(--bx-canvas); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  dialog:is(#stageDialog,#shippingDialog,#teamDialog,#teamViewer)[open] {
+    animation-duration: 230ms;
+    animation-timing-function: var(--bx-out);
+  }
+  #stagePreview:not([hidden]) { animation-duration: 180ms; }
+  #stageDialog input[type=text], #stagePreviewSearch {
+    transition: background-color .15s ease-out, box-shadow .15s ease-out;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-groups .panel-glide[aria-pressed=true]::after {
+    animation-duration: 225ms;
+    animation-timing-function: var(--bx-out);
+  }
+  #teamDialog[open][data-pane=detail] .team-main, #teamDialog[open][data-pane=list] aside {
+    --crm-slide: 0px;
+    animation-duration: 195ms;
+  }
+  dialog:is(#stageDialog,#teamDialog,#teamViewer) button:not(:disabled):active,
+  #shippingDialog #shippingPane button:not(:disabled):active {
+    scale: .97;
+    transition-duration: 120ms;
+  }
+}
+@media (forced-colors:active) {
+  #teamDialog :is([aria-current=true],[aria-pressed=true]), #stageDialog [aria-pressed=true],
+  #shippingPane [aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  #shippingPane .ship-toggle input { appearance: auto; }
+  #shippingPane .ship-toggle input::before { display: none; }
+}
+
+</style>
+    <style>
+/* Confirmaciones. Let the category tint denote a selection or a completed step.
+   Keep files and form text on opaque, neutral surfaces. */
+body[data-view="reviews"] {
+  --section-tint: var(--bx-tint, #007665);
+  --bg: var(--bx-canvas, #f3f5f8);
+  --text: var(--bx-ink, #19232e);
+  --text-strong: #16212c;
+  --muted: var(--bx-muted, #576777);
+  --muted-strong: #435466;
+  --surface-strong: #fff;
+  --surface: #fff;
+  --surface-muted: #edf1f5;
+  --border: #dce2e8;
+  --primary: var(--section-tint);
+  --primary-strong: color-mix(in srgb, var(--section-tint) 82%, #10232b);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--section-tint) 18%, transparent);
+  background: var(--bg);
+  transition-duration: 210ms;
+}
+:root body[data-view="reviews"][data-review-kind="supplement"] { --section-tint: #1265ae; }
+body[data-view="reviews"]::before, #reviewsView .panel::after { display: none; }
+#reviewsView {
+  --review-tint: color-mix(in srgb, var(--section-tint) 8%, white);
+  --review-line: color-mix(in srgb, var(--section-tint) 19%, white);
+  --review-edge: #12263a14;
+  --review-fill: var(--bg);
+  --review-inset: clamp(15px, 2vw, 24px);
+  --review-ease: cubic-bezier(.2,.82,.24,1);
+  --review-spring: cubic-bezier(.24,.88,.32,1.03);
+  width: min(100%, 1200px);
+  margin: 0 auto;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  color: var(--text);
+  font-family: var(--bx-ui, system-ui, sans-serif);
+  font-size: 15px;
+  line-height: 1.4;
+}
+#reviewsView :where(div, label, button, select, input, form, article) { min-width: 0; }
+#reviewsView :where(p, h2, small, strong) { overflow-wrap: anywhere; }
+#reviewsView :is(h2, #reviewPickerTitle) {
+  font-size: clamp(19px, 1.7vw, 22px);
+  font-weight: 660;
+  letter-spacing: -.03em;
+  line-height: 1.2;
+  margin: 0;
+}
+#reviewsView :is(button, .review-local-file, a) svg {
+  width: 17px; height: 17px; stroke-width: 1.9; pointer-events: none;
+}
+#reviewsView :is(.secondary-button, .primary-button, .danger-button) {
+  border: 0; border-radius: 999px; padding: 8px 15px; min-height: 38px;
+  color: var(--primary-strong); background: var(--review-tint); box-shadow: none;
+  white-space: normal; text-align: center; line-height: 1.25; font-size: 14px; font-weight: 600;
+  text-decoration: none; gap: 7px;
+}
+#reviewsView .primary-button {
+  min-height: 44px; padding-inline: 18px; background: var(--primary); color: white;
+  box-shadow: 0 1px 2px #14263d1a, inset 0 1px 0 #ffffff24;
+}
+#reviewsView .primary-button svg { width: 19px; height: 19px; }
+#reviewsView .danger-button { background: #fff0ef; color: #b42318; }
+#reviewsView .review-delete { background: transparent; font-size: 13px; }
+#reviewsView #reviewDeleteForm .danger-button { background: #c6322b; color: #fff; }
+#reviewsView :is(input[type="password"], select) {
+  min-height: 39px; width: 100%; max-width: 100%; padding-block: 8px;
+  background-color: var(--review-fill); color: var(--text); font-size: 14px; font-weight: 500;
+  box-shadow: none; border: 1px solid var(--review-edge); border-radius: 12px;
+}
+#reviewsView input[type="password"] { min-height: 44px; font-size: 16px; }
+#reviewsView :is(button, a, input, select, .review-attachment):focus-visible,
+#reviewsView .review-attachment:focus-within, #reviewsView .review-mark:has(input:focus-visible) {
+  outline: 2px solid var(--primary); outline-offset: 2px; box-shadow: var(--ring);
+}
+#reviewsView :is(input[type="file"], input[type="checkbox"]):focus-visible { box-shadow: none; }
+#reviewsView .panel {
+  background: var(--surface-strong); color: var(--text);
+  border: 1px solid var(--review-edge); border-radius: 18px;
+  box-shadow: 0 1px 2px #19232e05, 0 4px 12px #19232e04;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding: var(--review-inset);
+  margin: 15px 0 0;
+}
+#reviewsView small { font-size: 13px; color: var(--muted); }
+#reviewsView .review-bar { margin: 0; gap: 12px; }
+#reviewsView #reviewOrigin { margin: 0; }
+#reviewOrigin small { font-weight: 500; }
+#reviewsView #reviewGate {
+  width: min(100%, 408px);
+  text-align: center;
+  margin: clamp(16px, 10vh, 110px) auto 0;
+  padding: clamp(22px, 3vw, 34px);
+  border-radius: 24px;
+  box-shadow: 0 6px 22px #12263a0a, 0 2px 5px #12263a05;
+}
+#reviewGate > svg {
+  width: 52px; height: 52px; padding: 13px; margin-bottom: 11px;
+  background: var(--review-tint); color: var(--primary); border-radius: 17px; stroke-width: 1.85;
+}
+#reviewGate #reviewUnlock { display: grid; grid-template-columns: minmax(0,1fr); text-align: left; margin-top: 21px; }
+#reviewContinue { margin-top: 16px; color: var(--muted-strong); }
+#reviewContinue label { width: min(100%, 360px); }
+#reviewContinueStatus { color: var(--muted); font-size: 14px; }
+#reviewWorkspace > .review-bar .secondary-button { background: white; color: var(--muted-strong); border: 1px solid var(--review-edge); }
+#reviewsView .review-tabs {
+  gap: 2px; flex-wrap: nowrap; padding: 4px;
+  border-radius: 999px; background: #e7ebf0; max-width: 100%;
+}
+#reviewQueues .review-tabs { background: var(--surface-muted); }
+#reviewsView .review-tabs button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 7px;
+  border-radius: 999px; padding: 7px 16px; min-height: 35px; color: var(--muted-strong);
+  font-size: 14px; font-weight: 570; line-height: 1.25;
+}
+#reviewsView .review-tabs button[aria-pressed="true"] { color: var(--primary-strong); font-weight: 640; }
+#reviewsView .review-tabs-ready::before {
+  border-radius: 999px; background: white; box-shadow: 0 1px 2px #19232e17, 0 2px 5px #19232e0a;
+}
+#reviewsView .review-tabs-ready button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+
+/* The native file input fills its label. Keyboard paste and click use the
+   original controls, including when the operator opened a ticket in a chat. */
+#reviewPasteHelp { color: var(--muted); font-size: 14px; margin: 5px 0 0; }
+#reviewsView #reviewUpload {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr)) auto;
+  gap: 16px; align-items: start;
+  margin: 18px 0 0;
+}
+#reviewsView #reviewUpload .review-attachment {
+  padding: 0; gap: 7px; background: none; border: 0; border-radius: 12px;
+}
+#reviewsView .review-attachment:focus-within:not(:focus-visible) { outline: none; box-shadow: none; }
+#reviewsView #reviewUpload > button { margin-top: 26px; align-self: start; min-height: 46px; }
+#reviewUpload :is(#noteLabel, #proofLabel), #reviewUnlock label, #reviewContinue label {
+  font-size: 14px; color: var(--text); font-weight: 600;
+}
+#reviewsView :is(#reviewUpload,#reviewAddForm) .review-local-file {
+  display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+  text-align: center; cursor: pointer;
+  flex-direction: row; gap: 7px; padding: 8px 12px;
+  min-height: 46px; font-size: 14px; font-weight: 550;
+  background: var(--review-tint); color: var(--primary-strong);
+  border: 1px dashed color-mix(in srgb, var(--primary) 44%, white); border-radius: 12px;
+}
+#reviewsView .review-local-file input { position: absolute; inset: 0; width: 100%; height: 100%; max-height: 100%; opacity: 0; cursor: pointer; }
+#reviewsView .review-local-file:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+#reviewsView #reviewUpload [data-review-chat] { min-height: 46px; color: #fff; background: var(--primary); border-radius: 12px; }
+#reviewsView [data-review-inspect] span { text-decoration: none; }
+#reviewsView [data-review-inspect] img { width: 44px; height: 44px; border-radius: 8px; background: var(--review-fill); }
+#reviewsView .review-selected-proofs li { gap: 7px; padding-block: 5px; }
+#reviewsView :is(#reviewClearNote, .review-selected-proofs button[aria-label^="Quitar"]) {
+  min-height: 34px; padding-inline: 10px; font-size: 13px; color: var(--danger); background: transparent;
+}
+#reviewUpload + small { line-height: 1.4; margin-top: 12px; }
+#reviewUploadStatus, #reviewAddStatus, #reviewMessage, #reviewReceipt {
+  padding: 12px 15px; border-radius: 13px; color: var(--primary-strong); background: var(--review-tint);
+  font-size: 14px; font-weight: 530; overflow-wrap: anywhere;
+}
+#reviewReceipt { margin: 14px 0 0; }
+#reviewMessage { margin: 0 auto 12px; }
+#reviewsView :is(#reviewMessage, #reviewAddStatus):empty { display: none; }
+#reviewsView #reviewMessage button { background: white; }
+
+/* One list, with no per-folio backdrop or fixed row height. */
+#reviewsView #reviewListTitle { scroll-margin-top: 88px; border-radius: 7px; }
+#reviewsView #reviewListTitle:focus-visible { outline: 2px solid var(--review-line); outline-offset: 4px; }
+#reviewQueues {
+  display: grid; grid-template-columns: max-content minmax(0,1fr);
+  align-items: end; gap: 15px; margin-top: 12px;
+}
+#reviewQueues > :is(#reviewList, #reviewMore) { grid-column: 1 / -1; }
+#reviewFilters { margin: 0; gap: 9px; justify-content: end; }
+#reviewFilters label { min-width: 166px; gap: 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+#reviewFilters select { font-size: 13px; padding-inline: 10px 30px; }
+#reviewList:not(:has(article)) {
+  padding: 36px 12px; border-top: 1px solid var(--review-edge);
+  color: var(--muted); text-align: center;
+}
+#reviewMore { justify-self: center; }
+#reviewList article {
+  gap: 13px;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  align-items: center;
+  grid-template-columns: minmax(0,1fr);
+}
+#reviewList article:last-child { padding-bottom: 0; }
+#reviewList header { align-items: center; grid-column: 1 / -1; gap: 7px 12px; }
+#reviewList header div { flex: 1 1 195px; }
+#reviewList header strong { font-size: 16px; font-weight: 640; line-height: 1.3; letter-spacing: -.015em; }
+#reviewList header small { margin-top: 3px; }
+#reviewList .review-progress {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+  color: var(--muted-strong); font-weight: 530;
+}
+#reviewList .review-progress::before {
+  content: ""; width: 18px; height: 18px; border-radius: 50%;
+  background: radial-gradient(closest-side, white 65%, transparent 69%),
+    conic-gradient(var(--primary) var(--review-complete, 0%), #e2e8ee 0);
+}
+#reviewList .review-checklist { align-self: stretch; }
+#reviewsView .review-mark {
+  padding: 10px 12px; color: var(--muted);
+  background: var(--review-fill); border: 1px solid transparent; border-radius: 13px;
+  column-gap: 9px; row-gap: 3px; align-content: center;
+  grid-template-columns: 21px minmax(0,1fr); grid-template-rows: auto auto;
+}
+#reviewsView .review-mark.done { color: var(--primary-strong); background: var(--review-tint); border-color: var(--review-line); }
+#reviewsView .review-step-name { color: var(--text); font-weight: 620; font-size: 15px; }
+#reviewsView .review-step-status { color: inherit; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+#reviewsView .review-mark time { font-size: 12px; color: var(--muted-strong); font-variant-numeric: tabular-nums; }
+#reviewsView .review-mark input {
+  appearance: none; -webkit-appearance: none; display: grid; place-items: center;
+  width: 21px; height: 21px; border-radius: 50%; border: 1.5px solid #8998a5; background: white;
+}
+#reviewsView .review-mark input:checked { background: var(--primary); border-color: var(--primary); }
+#reviewsView .review-mark input:checked::after {
+  content: ""; width: 9px; height: 5px; border: solid white; border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+#reviewsView .review-files { gap: 9px; align-items: center; }
+#reviewsView .review-file-tile {
+  width: clamp(108px, 10vw, 132px); min-height: 44px;
+  align-self: stretch; align-content: start; gap: 5px;
+  background: none; border: 0; border-radius: 11px; padding: 0 0 2px;
+  color: var(--muted-strong); font-size: 12px; font-weight: 550; line-height: 1.3;
+}
+#reviewsView .review-file-frame {
+  border: 1px solid var(--review-edge); border-radius: 11px; overflow: hidden;
+  background: var(--review-fill); color: var(--muted);
+  width: 100%; height: clamp(74px, 6vw, 90px);
+}
+#reviewsView .review-files .secondary-button { padding-inline: 12px; font-size: 13px; }
+#reviewsView .review-files .secondary-button::before { content: "+"; font-weight: 460; font-size: 20px; line-height: 1; }
+@media (min-width: 1080px) and (max-width: 1210px) {
+  #reviewList .review-mark time { grid-column: 1 / -1; }
+}
+@media (min-width: 681px) {
+  #reviewList .review-mark { align-content: start; padding-top: 13px; }
+}
+@media (min-width: 1080px) {
+  #reviewList .review-row:has(.review-files):not(:has(.review-file-tile:nth-child(3))) {
+    grid-template-columns: minmax(0,1fr) max-content; column-gap: 20px;
+  }
+  #reviewList .review-files:not(:has(.review-file-tile:nth-child(3))) {
+    display: grid; grid-template-columns: auto auto minmax(185px, auto);
+    grid-template-rows: 1fr 1fr; grid-auto-flow: column; gap: 5px 10px;
+  }
+  #reviewList .review-files .review-file-tile { grid-row: span 2; }
+  #reviewList .review-files .review-delete { margin-inline-start: 0; }
+}
+
+/* Sheets, file viewer and selection grid. Native dialogs still own focus. */
+#reviewsView dialog {
+  color: var(--text); background: white; border-radius: 24px; padding: 23px;
+  box-shadow: 0 18px 68px #101c3130, 0 4px 12px #101c310d;
+  border: 1px solid #ffffffbd; margin: auto;
+  overscroll-behavior: contain; max-height: 92dvh;
+}
+#reviewsView dialog::backdrop { background: #13253866; }
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    #reviewsView dialog::backdrop {
+      background: #1325384f; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+    }
+  }
+}
+#reviewKindDialog .review-bar { color: var(--muted); font-size: 14px; font-weight: 560; margin-bottom: 9px; }
+#reviewKindDialog #reviewKindTitle { font-size: 23px; }
+#reviewsView #reviewKindDialog [data-review-cancel] { display: grid; place-items: center; }
+#reviewKindDialog [data-review-kind] { gap: 13px; grid-template-columns: 36px 1fr 18px; padding: 14px; }
+#reviewsView [data-review-kind] svg:first-child {
+  width: 36px; height: 36px; padding: 8px; border-radius: 50%; background: #ffffffd9;
+}
+#reviewsView [data-review-kind] small { color: #465c6c; }
+#reviewsView #reviewConflict { margin-top: 15px; }
+#reviewsView #reviewConflict #reviewReplace { color: var(--danger); background: #fff0ef; }
+#reviewsView #reviewDeleteNote, #reviewsView #reviewDeleteDetail { color: var(--muted-strong); margin-block: 12px; }
+#reviewAddForm .review-attachment { grid-template-columns: minmax(0,1fr); margin-block: 18px; border-radius: 12px; }
+#reviewsView :is(#reviewAddForm, #reviewDeleteForm) .review-row-actions { justify-content: end; margin-top: 19px; }
+#reviewsView #reviewFilename { flex: 1 1 0; font-size: 16px; font-weight: 610; }
+#reviewDialog .review-bar { margin: 0 0 12px; }
+#reviewDialog .review-zoom { justify-content: center; border-radius: 16px; }
+#reviewDialog .review-zoom button { background: var(--review-fill); border: none; border-radius: 999px; font-size: 18px; font-weight: 500; }
+#reviewDialog #reviewZoomFit { font-size: 14px; }
+#reviewsView #reviewPreview { display: flex; flex-direction: column; background: #e8ecf0; border-radius: 13px; }
+#reviewPreview .review-zoom-stage { margin: auto; flex: none; }
+#reviewDialog .review-row-actions { justify-content: center; }
+#reviewChatPicker :is([role=group],[data-review-filter]) { border-radius: 999px; }
+#reviewChatPicker [data-review-filter][aria-pressed=true] { color: var(--primary); }
+#reviewChatPicker [data-review-size] svg { width: 19px; height: 19px; }
+#reviewChatPicker .review-chat-media { border-radius: 10px; }
+#reviewChatPicker [data-review-pick] { border: 1px solid var(--review-edge); border-radius: 15px; padding: 5px 5px 9px; }
+#reviewChatPicker [data-review-pick][aria-pressed="true"] {
+  background: var(--review-tint); border-color: var(--primary);
+}
+#reviewChatPicker footer { border-top: 1px solid var(--review-edge); padding-top: 12px; }
+#reviewChatPicker .review-chat-direction { font-size: 12px; }
+#reviewChatPicker time { font-size: 12px; }
+#reviewsView #reviewChatPicker p { color: var(--muted); }
+
+@media (hover: hover) and (pointer: fine) {
+  #reviewsView :is(.primary-button, [data-review-chat]):enabled:hover { background: var(--primary-strong); }
+  #reviewsView :is(.secondary-button, .review-local-file, .review-zoom button):not(:disabled):hover {
+    background-color: var(--review-line); color: var(--primary-strong); transform: none;
+  }
+  #reviewsView :is(.review-delete, #reviewClearNote, .review-selected-proofs button[aria-label^="Quitar"]):hover { background: #fff0ef; }
+  #reviewsView .review-mark:has(input:enabled):hover { border-color: var(--review-line); }
+  #reviewsView .review-file-tile:hover:not(:focus-visible) { outline: none; }
+  #reviewsView .review-file-tile:hover .review-file-frame { border-color: var(--primary); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #reviewsView :is(button:enabled, a.secondary-button, .review-local-file, .review-mark:has(input:enabled)):active {
+    transform: scale(.97); transition-duration: 120ms;
+  }
+  #reviewsView .review-tabs-ready::before { transition-duration: 220ms; }
+  #reviewsView dialog[open]:not(.review-handoff) { animation-duration: 230ms; }
+  #reviewsView .review-mark input { transition: background-color 120ms, border-color 120ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-view="reviews"] { transition: none; }
+}
+@media (forced-colors: active) {
+  #reviewsView .review-mark input { appearance: auto; }
+  #reviewsView .review-mark input:checked::after { display: none; }
+  #reviewsView button:is([aria-pressed=true], .primary-button, .secondary-button) { outline: 1px solid ButtonText; }
+}
+@media (max-width: 950px) {
+  #reviewQueues { grid-template-columns: minmax(0,1fr); }
+  #reviewFilters { justify-content: start; }
+  #reviewFilters label { flex: 1 1 0; }
+  #reviewsView #reviewUpload { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  #reviewsView #reviewUpload > button { grid-column: 1 / -1; justify-self: end; margin: 0; }
+}
+@media (max-width: 680px) {
+  #reviewsView #reviewUpload { grid-template-columns: minmax(0,1fr); margin-top: 14px; }
+  #reviewsView #reviewUpload > button { width: 100%; }
+  #reviewsView #reviewUpload .review-attachment { gap: 5px; }
+  #reviewsView #reviewUpload :is(.review-local-file,[data-review-chat]) { min-height: 44px; }
+  #reviewsView :is(.review-tabs, #reviewChatPicker [role=group]) { width: 100%; }
+  #reviewsView :is(.review-tabs button, #reviewChatPicker [data-review-filter]) { flex: 1 1 auto; font-size: 13px; padding-inline: 8px; }
+  #reviewsView .review-row-actions { gap: 6px; }
+  #reviewWorkspace > .review-bar { gap: 8px; }
+  #reviewWorkspace > .review-bar .review-row-actions { width: 100%; justify-content: end; }
+  #reviewsView #reviewWorkspace > .review-bar .secondary-button { flex: 0 1 auto; padding: 6px; min-height: 38px; font-size: 13px; background: transparent; border-color: transparent; }
+  #reviewWorkspace #reviewListPanel > .review-bar { flex-wrap: nowrap; gap: 7px; }
+  #reviewsView #reviewRefresh { flex: none; font-size: 13px; padding-inline: 11px; }
+  #reviewQueues { margin-top: 14px; gap: 13px; }
+  #reviewFilters { gap: 6px; }
+  #reviewFilters label { flex: 1 1 178px; min-width: 0; }
+  #reviewFilters select { min-height: 42px; padding-inline: 10px 28px; }
+  #reviewList .review-checklist { grid-auto-flow: row; gap: 6px; }
+  #reviewsView .review-mark {
+    grid-template-columns: 21px minmax(0,1fr) minmax(0,max-content);
+    grid-template-rows: auto; align-items: center; min-height: 46px;
+  }
+  #reviewsView .review-mark time { grid-column: 2 / -1; }
+  #reviewsView .review-mark .review-step-status { grid-column: 3; text-align: end; max-width: 42vw; }
+  #reviewList .review-files { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  #reviewList .review-files .review-file-tile { width: 100%; }
+  #reviewList .review-file-frame { height: 94px; }
+  #reviewList .review-files .secondary-button { padding-inline: 10px; }
+  #reviewList .review-files .review-delete { margin: 0; }
+  #reviewList .review-files .secondary-button, #reviewList .review-files .review-delete { min-height: 44px; }
+  #reviewList .review-files .review-file-tile:nth-last-child(3):nth-child(odd) { grid-column: 1 / -1; width: calc((100% - 9px) / 2); }
+  #reviewsView dialog { padding: 15px; max-height: 94dvh; border-radius: 21px; }
+  #reviewsView #reviewDialog .review-row-actions { gap: 9px; }
+  #reviewDialog .review-row-actions .secondary-button { font-size: 13px; }
+  #reviewDialog #reviewPreview { height: min(52dvh, 580px); }
+  #reviewsView :is(#reviewAddForm, #reviewDeleteForm) .review-row-actions button { min-height: 44px; flex: 1 1 auto; }
+  #reviewsView #reviewChatPicker footer button { min-height: 44px; font-size: 13px; padding-inline: 11px; }
+}
+@media (max-width: 568px) {
+  #reviewFilters { display: grid; grid-template-columns: minmax(0,1fr); }
+  #reviewFilters label { display: grid; grid-template-columns: 59px minmax(0,1fr); align-items: center; font-size: 13px; }
+  #reviewFilters select { font-size: 14px; }
+  #reviewCopyTeamLink .review-team-detail { display: none; }
+}
+@media (max-width: 380px) {
+  #reviewsView .review-tabs [data-kind] svg { display: none; }
+  #reviewsView #reviewWorkspace > .review-bar .secondary-button { font-size: 13px; padding-inline: 4px; gap: 5px; }
+  #reviewList .review-files .secondary-button { grid-column: 1/-1; }
+  #reviewList .review-files .review-delete { grid-column: 1/-1; }
+  #reviewsView #reviewRefresh { width: 42px; height: 42px; gap: 0; font-size: 0; }
+  #reviewsView #reviewChatPicker[open] { padding: 10px; }
+  #reviewsView #reviewChatPicker [data-review-filter] { padding-inline: 4px; }
+}
+@media (max-height: 480px) {
+  #reviewsView #reviewChatPicker[open] { padding: 9px; gap: 5px; max-height: 98dvh; }
+  #reviewChatPicker footer { padding-top: 5px; }
+  #reviewDialog #reviewPreview { height: 45dvh; }
+}
+
+</style>
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -4858,7 +6337,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
             <span class="brand-mark">BX</span>
             <div>
               <strong>Bormex CRM</strong>
-              <span>Ads + Inbox</span>
+              <span>Centro de trabajo</span>
             </div>
             <button class="sidebar-toggle" type="button" data-close-sidebar aria-label="Cerrar menú" title="Cerrar menú" autofocus>
               <i data-lucide="x"></i>
@@ -5047,6 +6526,11 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
             <div class="crm-list-panel">
               <header class="inbox-heading">
                 <h2>Chats</h2>
+                <div class="crm-filter-row">
+                  <select id="crmChannelFilter" aria-label="Canal">
+                    <option value="all">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="instagram">Instagram</option>
+                  </select>
+                </div>
                 <div class="inbox-heading-actions">
                   <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta o complemento" aria-label="Registrar venta o complemento"><i data-lucide="receipt-text"></i></button>
                   <details class="chat-popover inbox-options">
@@ -5065,17 +6549,12 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                 <i data-lucide="search"></i>
                 <input id="crmSearch" class="crm-search" type="search" aria-label="Buscar chats y mensajes en todos los estatus" placeholder="Buscar chats y mensajes" autocomplete="off" />
               </div>
-              <div class="inbox-read-filters" aria-label="Filtrar por lectura">
+              <div class="inbox-read-filters" role="group" aria-label="Filtrar por lectura">
                 <button class="chat-filter-chip active" data-read-filter="all" aria-pressed="true" type="button">Todos</button>
                 <button class="chat-filter-chip" data-read-filter="unread" aria-pressed="false" type="button">No leídos</button>
                 <button class="chat-filter-chip" data-read-filter="read" aria-pressed="false" type="button">Leídos</button>
                 <select id="crmUnreadFilter" aria-label="Estado de lectura" hidden>
                   <option value="all">Todos</option><option value="unread">No leídos</option><option value="read">Leídos</option>
-                </select>
-              </div>
-              <div class="crm-filter-row">
-                <select id="crmChannelFilter" aria-label="Canal">
-                  <option value="all">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="instagram">Instagram</option>
                 </select>
               </div>
               <div class="conversation-list" id="conversationList" aria-label="Conversaciones">
@@ -5210,7 +6689,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 
         <section class="view" id="reviewsView">
           <dialog id="reviewKindDialog" aria-labelledby="reviewKindTitle" aria-describedby="reviewKindContact">
-            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat">×</button></div>
+            <div class="review-bar"><span>Confirmaciones</span><button type="button" data-review-cancel aria-label="Volver al chat"><i data-lucide="x" aria-hidden="true"></i></button></div>
             <h2 id="reviewKindTitle">¿Qué vas a cargar?</h2>
             <p id="reviewKindContact"></p>
             <button type="button" data-review-kind="sale">
@@ -5226,26 +6705,30 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
             </div>
           </dialog>
           <div id="reviewOrigin" hidden>
-            <button class="secondary-button" type="button" data-review-back>← Volver al chat</button>
+            <button class="secondary-button" type="button" data-review-back><i data-lucide="chevron-left" aria-hidden="true"></i>Volver al chat</button>
             <span><strong id="reviewOriginName"></strong><small id="reviewOriginDetail"></small></span>
           </div>
           <section class="panel review-login" id="reviewGate">
+            <i data-lucide="lock-keyhole" aria-hidden="true"></i>
             <h2>Acceso a confirmaciones</h2>
             <form id="reviewUnlock"><label>Clave de confirmaciones<input name="key" type="password" required autocomplete="current-password"></label>
               <button class="primary-button">Entrar</button></form>
           </section>
           <div id="reviewWorkspace" hidden>
-            <div class="review-bar"><div class="review-tabs" aria-label="Tipo de registro">
-              <button type="button" data-kind="sale" aria-pressed="true">Ventas</button>
-              <button type="button" data-kind="supplement" aria-pressed="false">Complementos de pago</button>
-            </div><div class="review-row-actions"><button class="secondary-button" id="reviewCopyTeamLink" type="button" hidden>Copiar enlace del equipo</button><button class="secondary-button" id="reviewLock" type="button">Cerrar acceso</button></div></div>
+            <div class="review-bar"><div class="review-tabs" role="group" aria-label="Tipo de registro">
+              <button type="button" data-kind="sale" aria-pressed="true"><i data-lucide="receipt-text" aria-hidden="true"></i>Ventas</button>
+              <button type="button" data-kind="supplement" aria-pressed="false"><i data-lucide="wallet" aria-hidden="true"></i>Complementos de pago</button>
+            </div><div class="review-row-actions">
+              <button class="secondary-button" id="reviewCopyTeamLink" type="button" aria-label="Copiar enlace del equipo" hidden><i data-lucide="link-2" aria-hidden="true"></i><span>Copiar enlace<span class="review-team-detail"> del equipo</span></span></button>
+              <button class="secondary-button" id="reviewLock" type="button"><i data-lucide="lock-keyhole" aria-hidden="true"></i>Cerrar acceso</button>
+            </div></div>
             <section class="panel"><h2 id="reviewUploadTitle">Cargar venta</h2>
               <p id="reviewPasteHelp">Elige un archivo o selecciona un recuadro y pega la imagen con Ctrl+V (⌘V en Mac).</p>
-              <form id="reviewUpload">
+              <form id="reviewUpload" aria-labelledby="reviewUploadTitle" aria-describedby="reviewPasteHelp">
                 <div class="review-attachment" data-slot="note" role="group" tabindex="0" aria-labelledby="noteLabel" aria-describedby="reviewPasteHelp">
                   <label id="noteLabel" for="noteFile">Nota del pedido</label>
-                  <button class="secondary-button" type="button" data-review-chat="note" hidden>Elegir nota del chat</button>
-                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                  <button class="secondary-button" type="button" data-review-chat="note" hidden><i data-lucide="messages-square" aria-hidden="true"></i>Elegir nota del chat</button>
+                  <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
                     <input id="noteFile" type="file" name="note" required>
                   </label>
                   <div id="reviewNoteSelection" hidden>
@@ -5255,19 +6738,19 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                 </div>
                 <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="proofLabel" aria-describedby="reviewPasteHelp">
                   <label id="proofLabel" for="proofFile">Comprobantes de pago</label>
-                  <button class="secondary-button" type="button" data-review-chat="proof" hidden>Elegir comprobantes del chat</button>
-                  <label class="review-local-file"><span>Adjuntar desde el dispositivo</span>
+                  <button class="secondary-button" type="button" data-review-chat="proof" hidden><i data-lucide="messages-square" aria-hidden="true"></i>Elegir comprobantes del chat</button>
+                  <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
                     <input id="proofFile" type="file" name="proof" multiple required>
                   </label>
                   <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
                 </div>
-              <button class="primary-button">Enviar a confirmación</button></form>
+              <button class="primary-button">Enviar a confirmación<i data-lucide="arrow-up-circle" aria-hidden="true"></i></button></form>
               <small>Una nota y uno o varios comprobantes. Fotos, PDF u otros archivos de hasta 16 MB cada uno.</small>
               <p id="reviewUploadStatus" role="status"></p>
             </section>
             <section class="panel" id="reviewListPanel" aria-labelledby="reviewListTitle">
               <div class="review-bar"><h2 id="reviewListTitle" tabindex="-1">Siguientes pasos</h2>
-              <button type="button" class="secondary-button" id="reviewRefresh">Actualizar</button></div>
+              <button type="button" class="secondary-button" id="reviewRefresh" aria-label="Actualizar" title="Actualizar"><i data-lucide="refresh-cw" aria-hidden="true"></i>Actualizar</button></div>
               <p id="reviewReceipt" hidden></p>
               <form id="reviewContinue" hidden>
                 <p id="reviewContinueHelp"></p>
@@ -5276,11 +6759,11 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                 <p role="status" id="reviewContinueStatus"></p>
               </form>
               <div id="reviewQueues">
-              <div class="review-tabs" aria-label="Lista de registros">
+              <div class="review-tabs" role="group" aria-label="Lista de registros">
                 <button type="button" data-scope="active" aria-pressed="true">En seguimiento</button>
                 <button type="button" data-scope="archived" aria-pressed="false">Archivados</button>
               </div>
-              <div class="supplement-filters" id="reviewFilters">
+              <div class="supplement-filters" id="reviewFilters" role="group" aria-label="Filtrar por estado">
                 <label>Pago<select id="reviewPaymentFilter">
                   <option value="all">Todos los pagos</option><option value="pending">Por confirmar</option><option value="confirmed">Pago recibido</option>
                 </select></label>
@@ -5313,7 +6796,9 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               <h2 id="reviewAddTitle">Agregar comprobantes</h2>
               <div class="review-attachment" data-slot="proof" role="group" tabindex="0" aria-labelledby="reviewAddLabel">
                 <label id="reviewAddLabel" for="reviewAddFiles">Comprobantes de pago</label>
-                <input type="file" id="reviewAddFiles" multiple required>
+                <label class="review-local-file"><i data-lucide="paperclip" aria-hidden="true"></i><span>Adjuntar desde el dispositivo</span>
+                  <input type="file" id="reviewAddFiles" multiple required>
+                </label>
                 <ol class="review-selected-proofs" aria-label="Comprobantes seleccionados"></ol>
               </div>
               <p id="reviewAddStatus" role="status" aria-live="polite"></p>
@@ -5322,7 +6807,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
             </form>
           </dialog>
           <dialog id="reviewDialog" aria-labelledby="reviewFilename"><div class="review-bar"><strong id="reviewFilename"></strong><button type="button" class="secondary-button" id="reviewClose">Cerrar</button></div>
-            <div id="reviewZoom" class="review-zoom" aria-label="Zoom del documento" hidden>
+            <div id="reviewZoom" class="review-zoom" role="group" aria-label="Zoom del documento" hidden>
               <button type="button" id="reviewZoomOut" aria-label="Alejar">−</button>
               <output id="reviewZoomLevel" aria-live="polite">100%</output>
               <button type="button" id="reviewZoomIn" aria-label="Acercar">+</button>
@@ -5334,8 +6819,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               </span>
             </div>
             <div id="reviewPreview" tabindex="0" aria-label="Vista del documento"></div>
-            <div class="review-row-actions"><a class="secondary-button" id="reviewDownload">Descargar archivo</a>
-            <a class="secondary-button" id="reviewOpenPdf" target="_blank" rel="noopener noreferrer" hidden>Abrir PDF completo</a></div></dialog>
+            <div class="review-row-actions"><a class="secondary-button" id="reviewDownload"><i data-lucide="download" aria-hidden="true"></i>Descargar archivo</a>
+            <a class="secondary-button" id="reviewOpenPdf" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="external-link" aria-hidden="true"></i>Abrir PDF completo</a></div></dialog>
         </section>
         <section class="view" id="salesView">
           <section class="panel">
@@ -6908,6 +8393,9 @@ const messageActions = (() => {
     const { id: messageId, conversationId } = message;
     if (pending.has(messageId) || !capabilities(message).react) return;
     const session = generation;
+    // Capture only what the operator saw. Never take a new snapshot after
+    // awaiting Meta, when the operator or the incoming messages may differ.
+    const read = emoji && chatReadSnapshot(conversationId, messageId);
     pending.add(messageId);
     nodes.get(messageId)?.classList.add("is-reacting");
     try {
@@ -6915,9 +8403,17 @@ const messageActions = (() => {
         method:"POST", body:JSON.stringify({ conversationId, messageId, emoji, previousEmoji:message.reactions?.outbound || "" }),
       });
       if (session !== generation) return;
-      if (delta.messages?.some(row => row.conversationId === conversationId && row.id === messageId)) {
+      const saved = delta.messages?.find(row => row.conversationId === conversationId && row.id === messageId);
+      if (saved) {
         applyRemoteState(delta);
         if (getActiveView() === "crm" && getActiveConversation()?.id === conversationId) renderCrm();
+        if (read && !delta.historyError) {
+          // An inbox update can already have superseded this response.
+          const current = messageTools.history(conversationId).find(row => row.id === messageId);
+          const confirmed = row => row && !row.reactionError && !messageTools.isDeleted(row) &&
+            emojiKey(row.reactions?.outbound) === emojiKey(emoji);
+          if (confirmed(saved) && confirmed(current)) await markChatRead(conversationId, read);
+        }
       } else if (!delta.historyError) {
         toast("No se pudo confirmar la reacción. Revisa el chat.");
       }
@@ -10733,7 +12229,9 @@ const paymentReviews = (() => {
 
     const progress = document.createElement("span");
     progress.className = "review-progress";
-    progress.textContent = steps.filter(step => row[step.column]).length + " de " + steps.length + " completados";
+    const complete = steps.filter(step => row[step.column]).length;
+    progress.style.setProperty("--review-complete", (100 * complete / steps.length) + "%");
+    progress.textContent = complete + " de " + steps.length + " completados";
     header.append(info, progress);
     const marks = document.createElement("div");
     marks.className = "review-checklist";
@@ -11497,7 +12995,7 @@ window.crmMotion = (() => {
     return play(element, [from, { transform: "none", opacity: 1 }], duration, easing, delay);
   }
   function slide(element, x) {
-    enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 265);
+    enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 195);
   }
 
   // Each sliding highlight belongs to the scrollable strip. Counters, window
@@ -11519,7 +13017,7 @@ window.crmMotion = (() => {
       top = offsetTop;
       left = offsetLeft;
       const style = strip.style;
-      style.setProperty("--crm-stage-duration", direction ? "310ms" : "0ms");
+      style.setProperty("--crm-stage-duration", direction ? "215ms" : "0ms");
       style.setProperty("--crm-stage-x", left + "px");
       style.setProperty("--crm-stage-y", offsetTop + "px");
       style.setProperty("--crm-stage-width", offsetWidth + "px");
@@ -11563,7 +13061,7 @@ window.crmMotion = (() => {
     const next = threadNode.dataset.conversationId;
     if (next === conversation) return;
     if (conversation && next && !small.matches) {
-      enter(threadNode, { opacity: .48 }, 215);
+      enter(threadNode, { opacity: .58 }, 175);
       slide(document.getElementById("threadHeader"), 10);
     }
     conversation = next;
@@ -11596,17 +13094,17 @@ window.crmMotion = (() => {
       if (!small.matches && selected?.dataset.conversationId === id) {
         photo = play(selected.querySelector(".conversation-avatar"), [
           { transform: "scale(.91)", easing: ease },
-          { transform: "translateY(-1px) scale(1.082)", offset: .48, easing: settle },
+          { transform: "translateY(-1px) scale(1.064)", offset: .48, easing: settle },
           { transform: "scale(.993)", offset: .83, easing: ease },
           { transform: "none" }
-        ], 385);
-        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 325, spring);
+        ], 285);
+        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 220, spring);
       }
       const profile = play(header.querySelector(".conversation-avatar"), [
-        { transform: "scale(.79)", opacity: .55, easing: ease },
-        { transform: "scale(1.06)", opacity: 1, offset: .58, easing: settle },
+        { transform: "scale(.90)", opacity: .55, easing: ease },
+        { transform: "scale(1.04)", opacity: 1, offset: .58, easing: settle },
         { transform: "none", opacity: 1 }
-      ], 385);
+      ], 285);
       const redraw = new MutationObserver(() => {
         if (choice !== pick || threadNode.dataset.conversationId !== id) return;
         retarget(profile, header.querySelector(".conversation-avatar"));
@@ -11627,14 +13125,14 @@ window.crmMotion = (() => {
     if (message.deleted || message.status === "deleted" || bubble.classList.contains("message-hidden")) return;
     const sent = message.direction === "outbound";
     if (message.attachments?.length) {
-      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 315, ease, delay);
+      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 240, ease, delay);
       return;
     }
     play(bubble, [
-      { opacity: .2, transform: sent ? "translate(6px,11px) scale(.76)" : "translate(-5px,7px) scale(.87)", easing: ease },
+      { opacity: .2, transform: sent ? "translate(6px,10px) scale(.90)" : "translate(-5px,6px) scale(.935)", easing: ease },
       { opacity: 1, transform: "translateY(-1px) scale(1.009)", offset: .56, easing: settle },
       { opacity: 1, transform: "none" }
-    ], sent ? 415 : 365, "linear", delay);
+    ], sent ? 290 : 255, "linear", delay);
   }
 
   let previous;
@@ -11657,7 +13155,7 @@ window.crmMotion = (() => {
       while (bubble?.dataset.threadKey?.startsWith("day:")) bubble = bubble.previousElementSibling;
       const message = messages[messages.length-size+i];
       if (bubble?.dataset.threadKey !== "msg:" + message.id) break;
-      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .55 }, 245, ease, i*21);
+      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .62 }, 185, ease, i*18);
       else arrive(bubble, message, i*34);
       bubble = bubble.previousElementSibling;
     }
@@ -11684,15 +13182,15 @@ window.crmMotion = (() => {
       const old = removed.get(target);
       if (receipt) {
         if (old?.getAttribute("aria-label") !== node.getAttribute("aria-label")) {
-          enter(node, { transform: "translateY(1px) scale(.66)", opacity: .48 }, 255, spring);
+          enter(node, { transform: "translateY(1px) scale(.90)", opacity: .5 }, 195, spring);
         }
       } else if (old?.textContent !== node.textContent) {
         play(node, [
-          { transform: "translateY(-4px) scale(.56)", opacity: .35, easing: ease },
-          { transform: "scale(1.13)", opacity: 1, offset: .51, easing: settle },
+          { transform: "translateY(-3px) scale(.88)", opacity: .35, easing: ease },
+          { transform: "scale(1.09)", opacity: 1, offset: .51, easing: settle },
           { transform: "scale(.97)", opacity: 1, offset: .81, easing: ease },
           { transform: "none", opacity: 1 }
-        ], 395);
+        ], 290);
       }
     }
   }).observe(threadNode, { childList: true, subtree: true });
@@ -14940,11 +16438,11 @@ function showAuthGate() {
   gate.id = "authGate";
   gate.innerHTML = `
     <form class="auth-card" id="authForm">
-      <span class="brand-mark">VA</span>
-      <h2>Acceso al panel</h2>
+      <span class="brand-mark" aria-hidden="true">BX</span>
+      <h2>Bormex CRM</h2>
       <label>
         Código
-        <input name="code" inputmode="numeric" autocomplete="current-password" required autofocus />
+        <input name="code" type="password" inputmode="numeric" autocomplete="current-password" required autofocus />
       </label>
       <button class="primary-button" type="submit">Entrar con código</button>
       <button class="secondary-button" type="button" id="enterGuest">Entrar como usuario normal</button>
@@ -17294,40 +18792,64 @@ document.addEventListener("click", event => {
   if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
-async function markChatRead(id) {
+function chatReadSnapshot(id, reactedId = "") {
   const chat = getActiveConversation();
-  if (!id || id !== chat?.id || markingRead.has(id) || accessRole === "guest") return;
-  if (!getConversationMessageState(id).loaded) return toast("Espera a que cargue el historial.");
-  const session = remoteSession;
+  if (!id || id !== chat?.id || accessRole === "guest") return;
+  if (!getConversationMessageState(id).loaded) {
+    if (!reactedId) toast("Espera a que cargue el historial.");
+    return;
+  }
+  const history = messageTools.history(id);
+  if (reactedId) {
+    // Reacting to an older bubble (including a search hit) must not dismiss
+    // a later question. For equal timestamps keep the displayed thread order.
+    let latest;
+    for (const row of history) {
+      if (!["inbound","in"].includes(row.direction) || row.type === "reaction" || row.reaction ||
+          messageTools.isDeleted(row) || messageTools.isRevoke(row)) continue;
+      if (!latest || Date.parse(row.at) >= Date.parse(latest.at)) latest = row;
+    }
+    if (latest?.id !== reactedId) return;
+  }
   // Include the recent page, including equal-time albums. The server checks
   // it against the stored messages before clearing either counter.
-  const messageIds = messageTools.history(id).slice()
+  const messageIds = history.slice()
     .sort((a,b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
     .slice(0, 200).map(m => m.id);
-  markingRead.add(id);
+  return { conversationId:id, lastAt:chat.lastAt || "", unread:Number(chat.unread || 0), messageIds };
+}
+
+async function markChatRead(id, reactionSnapshot) {
+  const snapshot = reactionSnapshot || chatReadSnapshot(id);
+  if (!snapshot || snapshot.conversationId !== id || accessRole === "guest") return;
+  const session = remoteSession;
+  // Coalesce double clicks, but allow a different snapshot for a new arrival.
+  const body = JSON.stringify(snapshot);
+  if (markingRead.has(body)) return;
+  markingRead.add(body);
   try {
-    const result = await api("/api/inbox/mark-read", {
-      method:"POST", body:JSON.stringify({ conversationId:id, lastAt:chat.lastAt || "", unread:Number(chat.unread || 0), messageIds }),
-    });
+    const result = await api("/api/inbox/mark-read", { method:"POST", body });
     if (session !== remoteSession) return;
     const saved = result.conversations?.find(row => row.id === id);
     if (!result.markedRead || saved?.unread !== 0 || saved.unansweredCount !== 0) throw new Error();
     applyRemoteState({ partial:true, conversations:[saved] });
     window.crmStages?.requestTotals();
     if (getActiveView() === "crm") renderCrm({ listOnly:true });
-    toast("Chat marcado como leído para el equipo", { aboveComposer:true });
+    if (!reactionSnapshot) toast("Chat marcado como leído para el equipo", { aboveComposer:true });
   } catch (error) {
     if (session !== remoteSession) return;
     if (error.status === 409) {
       if (activeConversationId === id) loadConversationMessages(id, { force:true });
-      toast("El chat cambió. Revisa los mensajes antes de marcarlo como leído.", { aboveComposer:true });
+      if (!reactionSnapshot || activeConversationId === id)
+        toast("El chat cambió. Revisa los mensajes antes de marcarlo como leído.", { aboveComposer:true });
     } else {
-      toast("No se confirmó la lectura. Revisa tu conexión e inténtalo de nuevo.", { aboveComposer:true });
+      toast(reactionSnapshot ? "Reacción guardada. No se confirmó la lectura del chat." :
+        "No se confirmó la lectura. Revisa tu conexión e inténtalo de nuevo.", { aboveComposer:true });
     }
     inboxSync.wake();
     scheduleFreshSync(0);
   } finally {
-    if (session === remoteSession) markingRead.delete(id);
+    if (session === remoteSession) markingRead.delete(body);
   }
 }
 
@@ -17433,7 +18955,7 @@ function renderCrm({ listOnly = false } = {}) {
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
       <button class="thread-contact-button" data-toggle-contact-info type="button" title="Información del contacto">
-        <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${getChannelLabel(active.channel)}${active.phone ? ` · ${escapeHtml(active.phone)}` : ""}</small></span>
+        <span><strong>${escapeHtml(getConversationDisplayName(active))}</strong><small>${active.phone ? `<span class="contact-channel">${escapeHtml(getChannelLabel(active.channel))} · </span>${escapeHtml(active.phone)}` : escapeHtml(getChannelLabel(active.channel))}</small></span>
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
