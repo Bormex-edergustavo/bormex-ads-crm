@@ -278,20 +278,26 @@ window.BormexShipping = (() => {
 
   function formInfo(s) {
     const {pending,latest}=s.overview.form || {};
-    const native=s.channel==="whatsapp" && s.overview.form?.nativeAvailable===true;
+    const whatsapp=s.channel==="whatsapp";
+    const native=whatsapp && s.overview.form?.nativeAvailable===true;
+    const unavailable=whatsapp && !native;
     const limited=native && s.overview.form.nativeLimited===true;
     const filled=latest && s.applied===latest.id;
+    const label=pending ? (whatsapp ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat") :
+      latest ? "Pedir nuevos datos" : "Pedir datos por chat";
     return `${latest ? `<div class="ship-row"><div>
         <strong>${filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
         <p>${esc(join([latest.address.name,latest.address.postalCode,latest.address.city]))}</p></div>
         <button type="button" data-ship="form-use">${filled ? "Restaurar datos" : "Usar datos"}</button></div>` : ""}
       <div class="ship-row">
-        <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : ""}>${pending ? native ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat" : latest ? "Pedir nuevos datos" : "Pedir datos por chat"}</button>
-        ${native ? '<button type="button" class="ship-text" data-ship="form-web">Preparar enlace</button>' : ""}
+        <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : unavailable ? "disabled" : ""}>${label}</button>
         <button type="button" class="ship-text" data-ship="form-info">Actualizar</button>
         ${pending ? '<button type="button" class="ship-text" data-ship="form-cancel">Cancelar solicitud</button>' : ""}
-      </div><small>${native ? "El cliente completa sus datos dentro de WhatsApp. " : ""}${pending ? "Esperando respuesta · Vence el "+esc(date(pending.expiresAt)) : "Formulario de un solo uso. Revisa el mensaje y pulsa Enviar."}</small>
-      ${limited ? '<small>Meta limita los envíos hasta verificar el negocio. También puedes usar el enlace.</small>' : ""}`;
+      </div>
+      ${unavailable ? "<small>El formulario de WhatsApp no está disponible. Pulsa Actualizar para volver a comprobarlo.</small>" : ""}
+      ${pending ? "<small>Solicitud vigente · Vence el "+esc(date(pending.expiresAt))+"</small>" : ""}
+      ${!unavailable ? `<small>${native ? "El cliente completa sus datos dentro de WhatsApp." : "Formulario de un solo uso."} Revisa el mensaje y pulsa Enviar.</small>` : ""}
+      ${limited ? '<small>Meta limita los envíos hasta verificar el negocio.</small>' : ""}`;
   }
 
   function newGuide(s) {
@@ -726,16 +732,19 @@ window.BormexShipping = (() => {
         }
       },12000);
     }
-    function stageForm(s,native) {
+    function stageForm(s) {
       return run(s,"Preparando formulario…", async()=>{
         const {token,pending,nativeAvailable,nativeLimited}=await s.api("form-link");
         if (s!==session) return;
         if (!/^[a-f0-9]{64}$/.test(token) || !pending?.id) throw new Error("No se pudo preparar el formulario.");
         showForm(s,{...s.overview.form,pending,nativeAvailable,nativeLimited});
-        if (native) {
-          if (s.channel!=="whatsapp" || nativeAvailable!==true) throw new Error("El formulario de WhatsApp ya no está disponible. Vuelve a pedir los datos para preparar el enlace.");
+        // The channel owns the delivery method, even if Meta's availability
+        // changed while the request was being prepared.
+        if (s.channel==="whatsapp") {
+          if (nativeAvailable!==true) throw new Error("El formulario de WhatsApp ya no está disponible. Conservamos tu solicitud. Pulsa Actualizar para intentarlo de nuevo.");
           return share(s.conversationId,{shippingFlow:{token,id:pending.id,expiresAt:pending.expiresAt}},()=>session===s);
         }
+        if (s.channel!=="messenger" && s.channel!=="instagram") throw new Error("Revisa el canal del chat y vuelve a abrir Guías.");
         const url="https://bormex-edergustavo.github.io/bormex-ads-crm/envio.html#"+token;
         const text="Para preparar tu guía de envío, completa este formulario de Bormex. El enlace es personal y vence el "+
           date(pending.expiresAt)+" (hora del centro de México).\n"+url;
@@ -1122,8 +1131,7 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
-        case "form-link": return stageForm(s,button.dataset.native==="true");
-        case "form-web": return stageForm(s,false);
+        case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
         case "form-cancel":
           if (!s.overview.form?.pending || !window.confirm("¿Cancelar esta solicitud? El cliente ya no podrá enviar sus datos con este formulario.")) return;

@@ -69,8 +69,8 @@ async function formKey(secret) {
 }
 
 // For this WABA only. Resolve the published form on the server; never take
-// an id, target or launch mode from draft text. A failed lookup must leave
-// the existing single-use HTTPS form available.
+// an id, target or launch mode from draft text. Keep the same request when
+// the lookup fails so the operator can refresh without changing transport.
 const nativeName = "Bormex - Datos de envio CRM v1";
 const flowCache = new Map();
 async function nativeForm({env, flowAuth, flowFetch=fetch}) {
@@ -94,7 +94,7 @@ async function nativeForm({env, flowAuth, flowFetch=fetch}) {
       const row=matches[0], health=row.health_status;
       if (!/^\d+$/.test(row.id || "") || row.validation_errors?.length || !Array.isArray(health?.entities)) return null;
       // Meta may permit an existing customer-service conversation while the
-      // business has limited reach. No template or automatic retry on rejection.
+      // business has limited reach. Never retry a rejected delivery automatically.
       const limited=health.can_send_message==="LIMITED";
       const restricted=health.entities.filter(e=>e.can_send_message!=="AVAILABLE");
       if (limited) {
@@ -130,15 +130,21 @@ async function nativeTokens(services,chat,id) {
   const tokenFor=await formKey(services.env("SUPABASE_SERVICE_ROLE_KEY"));
   return {web:await tokenFor(uuid(id)),native:"bmx1."+await tokenFor("wa:"+chat+":"+id)};
 }
-export async function prepareShippingFlow({token,conversationId,to,role}, services) {
+export async function prepareShippingFlow({token,conversationId,to,role,confirmUtility,deviceToken}, services) {
   if (!["ads","sales"].includes(role) || !/^[0-9a-f]{64}$/.test(token || "") ||
       !await flowChat(services,conversationId,to)) fail(403,"Abre el formulario desde el chat del destinatario.");
+  if (confirmUtility && role==="sales" && !services.env("SALES_PANEL_PASSWORD")) {
+    if (typeof deviceToken!=="string" || !/^[a-f0-9]{64}$/.test(deviceToken)) fail(403,"Equipo sin autorizar.");
+    const res=await services.db("/rest/v1/rpc/bormex_shipping_device",{method:"POST",
+      body:JSON.stringify({p_action:"check",p_hash:await digest(deviceToken),p_id:null})});
+    if (!res.ok || (await res.json())?.approved!==true) fail(403,"Equipo sin autorizar.");
+  }
   const {pending}=await formRpc(services.db,{p_action:"read",p_chat:conversationId});
   if (!pending?.id) fail(409,"El formulario ya no está pendiente. Vuelve a abrir Guías.");
   const pair=await nativeTokens(services,conversationId,pending.id);
   if (pair.web!==token) fail(409,"El formulario cambió o corresponde a otra conversación.");
   const flow=await nativeForm(services);
-  if (!flow) fail(503,"Formulario de WhatsApp no disponible. Puedes preparar el enlace desde Guías.");
+  if (!flow) fail(503,"Formulario de WhatsApp no disponible. Pulsa Actualizar en Guías.");
   return {flowId:flow.id,flowToken:pair.native};
 }
 export async function receiveShippingFlow({token,conversationId,from,address:fields},services) {
@@ -236,7 +242,7 @@ export async function shippingRoute(req, role, services) {
     const {action} = body;
     const manage = ["devices","approve-device","revoke-device"].includes(action);
     if ((manage || action==="buy" || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label","form-info","form-link","form-cancel","form-seen"].includes(action)) fail(400,"Acción no disponible.");
+    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
     const needsBrowser = !admin && !env("SALES_PANEL_PASSWORD");
     if (needsBrowser && (typeof body.deviceToken !== "string" || !/^[a-f0-9]{64}$/.test(body.deviceToken))) {
       fail(403,"Actualiza el CRM y abre Guías para autorizar este navegador desde Administración.");
@@ -266,8 +272,7 @@ export async function shippingRoute(req, role, services) {
     // A legacy Sales session alone never unlocks saved addresses or files.
     // Check each operation, including the PDF, against the current grant.
     if (needsBrowser) {
-      const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body.deviceToken));
-      const hash = Array.from(new Uint8Array(digest),n => n.toString(16).padStart(2,"0")).join("");
+      const hash = await digest(body.deviceToken);
       const access = await rpc("device",{p_action:action==="overview" ? "request" : "check",p_hash:hash,p_id:null});
       if (access?.approved !== true) {
         if (access?.full) fail(429,"Hay varias solicitudes pendientes. Pide a Administración revisar Equipos.");
@@ -285,12 +290,21 @@ export async function shippingRoute(req, role, services) {
       const active=await nativeForm(services);
       return {...info,nativeAvailable:!!active,nativeLimited:!!active?.limited};
     }
+    if (action==="flow-status") {
+      const phone=flowPhone(conversation.phone || conversation.contactId);
+      if (!phone || conversation.channel!=="whatsapp" || chat!=="whatsapp_"+phone) fail(403,"Abre el chat de WhatsApp del destinatario.");
+      const {pending}=await form("read");
+      if (!pending?.id || pending.id!==body.id) return json({utilityStatus:"expired"});
+      const flow=await nativeForm(services);
+      const status=flow && await services.flowUtility(flow.id);
+      return json({utilityStatus:["approved","pending","billing"].includes(status) ? status : "unavailable"});
+    }
     if (action==="form-link") {
       const tokenFor = await formKey(env("SUPABASE_SERVICE_ROLE_KEY"));
       const id=crypto.randomUUID();
       const pending=await form("link",{p_id:id,p_hash:await digest(await tokenFor(id))});
       const token=await tokenFor(uuid(pending.id));
-      if (await digest(token)!==pending.hash) fail(409,"Cancela el formulario anterior para generar un enlace nuevo.");
+      if (await digest(token)!==pending.hash) fail(409,"Cancela el formulario anterior para pedir nuevos datos.");
       return json(await delivery({token,pending:{id:pending.id,expiresAt:pending.expiresAt}}));
     }
     if (action==="form-info") return json(await delivery(await form("read")));

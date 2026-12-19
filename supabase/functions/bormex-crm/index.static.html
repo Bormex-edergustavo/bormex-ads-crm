@@ -3147,6 +3147,25 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 #crmView .message-bubble .shipping-flow-cta { margin: 6px 0 2px; padding-bottom: 0; }
 #crmView #replyForm.has-shipping-flow #sendApiButton:disabled { opacity: .48; }
 #crmView #replyForm.has-shipping-flow #removeShippingFlow { flex: none; }
+#crmView #replyForm.has-shipping-flow .composer-pill:has(#shippingFlowWindow:not([hidden])) .shipping-flow-cta { grid-column: 1/-1; }
+#crmView #shippingFlowWindow:not([hidden]) {
+  grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 8px; padding: 8px 0 2px; border-top: 1px solid #09694126;
+}
+#crmView #shippingUtilityConsent:not([hidden]) {
+  flex: 1 1 230px; display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 500;
+  line-height: 1.35; color: var(--bx-text,#1e3039); cursor: pointer;
+}
+#crmView #confirmShippingUtility {
+  flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--bx-tint,#007561);
+}
+#crmView #shippingFlowWindow button {
+  padding: 8px 12px; min-height: 36px; border-radius: 18px; border: 0; box-shadow: none;
+  font-size: 13px; font-weight: 600; background: #e3f5ef; color: var(--bx-deep,#006350);
+}
+#crmView #shippingFlowWindow #sendShippingUtility { background: var(--bx-tint,#007561); color: white; }
+#crmView #shippingFlowWindow button:disabled { opacity: .55; cursor: default; }
+#crmView #shippingFlowWindow button:not(:disabled):hover { filter: brightness(.95); }
 #crmView #replyPreviewBody .reply-text-preview {
   box-sizing: border-box;
   max-width: min(520px, calc(100% - 88px));
@@ -6675,6 +6694,14 @@ body[data-view="reviews"]::before, #reviewsView .panel::after { display: none; }
                   </div>
                   <textarea name="text" rows="1" aria-label="Escribe un mensaje" title="Enter para enviar · Shift + Enter para una nueva línea" placeholder="Escribe un mensaje"></textarea>
                   <span class="shipping-flow-cta" hidden>Completar datos</span>
+                  <div id="shippingFlowWindow" hidden>
+                    <label id="shippingUtilityConsent" hidden>
+                      <input type="checkbox" id="confirmShippingUtility" autocomplete="off" disabled />
+                      Acepto el posible cargo de Meta por este envío.
+                    </label>
+                    <button type="button" id="refreshShippingWindow" data-refresh-shipping-window>Actualizar</button>
+                    <button type="button" id="sendShippingUtility" data-send-shipping-utility hidden disabled>Enviar con plantilla</button>
+                  </div>
                   <button id="recordVoice" data-record-voice class="chat-icon-button" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><i data-lucide="mic"></i></button>
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
@@ -8812,13 +8839,15 @@ function bindReplyKeyboard(input, submit, canEdit) {
 }
 
 function createChatComposer({
-  apiBlob, normalizePhone, toast,
+  apiBlob, normalizePhone, toast, getShippingDevice = () => ({}),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   getConversationDisplayName, previewMessage, onAccepted, onFinished,
 }) {
   const byId = id => document.getElementById(id);
   const form = byId("replyForm"), input = form.elements.text, submit = byId("sendApiButton");
   const flowHeader = form.querySelector(".shipping-flow-preview"), flowButton = form.querySelector(".shipping-flow-cta");
+  const flowWindow = byId("shippingFlowWindow"), refreshWindow = byId("refreshShippingWindow");
+  const consent = byId("confirmShippingUtility"), utilitySend = byId("sendShippingUtility");
   const panel = form.closest(".crm-thread-panel"), picker = form.querySelector(".composer-attachments");
   const feedback = byId("replyFeedback"), thumbs = byId("replyThumbnails"), body = byId("replyPreviewBody");
   const camera = byId("replyCamera"), recording = byId("replyRecording");
@@ -8973,12 +9002,59 @@ function createChatComposer({
     input.style.height = `${Math.min(120, Math.max(38, input.scrollHeight))}px`;
   }
 
+  // A paid delivery is a separate, explicit action. Never store consent on
+  // a draft, or reuse an approval after a change of chat or service window.
+  let utilityCheck = null;
+  const utilityNotes = {
+    checking: "Ya pasaron 24 h. Consultando la plantilla de WhatsApp…",
+    approved: "Ya pasaron 24 h. La plantilla abre el mismo formulario en WhatsApp.",
+    pending: "Ya pasaron 24 h. Meta está revisando la plantilla. Si el cliente escribe, podrás enviar el formulario directamente.",
+    billing: "Revisa la facturación de WhatsApp en Meta o espera a que el cliente escriba.",
+    expired: "Esta solicitud ya terminó. Retira el borrador y abre Guías para revisar los datos.",
+    unavailable: "La plantilla de WhatsApp no está disponible. Pulsa Actualizar o espera a que el cliente escriba.",
+    unauthorized: "Abre Guías para comprobar la autorización de este equipo.",
+  };
+  function clearUtility() {
+    utilityCheck?.controller.abort();
+    utilityCheck = null;
+    consent.checked = false;
+  }
+  async function checkUtility(draft) {
+    const flow = draft.shippingFlow;
+    const controller = new AbortController();
+    const check = utilityCheck = { flow, status:"checking", controller };
+    const timeout = setTimeout(() => controller.abort(), 18000);
+    try {
+      const result = await api("/api/shipping", {method:"POST", redirect:"error", signal:controller.signal, body:JSON.stringify({
+        action:"flow-status", conversationId:draft.conversation.id, id:flow.id, ...getShippingDevice(),
+      })});
+      check.status = ["approved","pending","expired","billing"].includes(result?.utilityStatus) ? result.utilityStatus : "unavailable";
+    } catch (error) {
+      check.status = error.status === 403 ? "unauthorized" : "unavailable";
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (utilityCheck === check && draft === active && draft.shippingFlow === flow && !draft.disposed) updateButtons();
+  }
+  consent.addEventListener("change", updateButtons);
+
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
     const flow = Boolean(draft?.shippingFlow);
-    const flowProblem = flow && (shippingFlowProblem(draft) || (replyWindow.closed &&
-      "El plazo de WhatsApp venció. Retira este borrador y elige Preparar enlace en Guías."));
+    const flowProblem = flow && shippingFlowProblem(draft);
+    const needsWindow = flow && !flowProblem && !replyWindow.open && (replyWindow.closed || !replyWindow.pending);
+    if (!needsWindow || !replyWindow.closed || replyWindow.pending || !whatsappReady || draft.uncertain) clearUtility();
+    else if (!disabled && utilityCheck?.flow !== draft.shippingFlow) {
+      clearUtility();
+      checkUtility(draft);
+    }
+    const approved = utilityCheck?.status === "approved";
+    flowWindow.hidden = !needsWindow;
+    refreshWindow.disabled = disabled || !!replyWindow.pending || utilityCheck?.status === "checking";
+    byId("shippingUtilityConsent").hidden = utilitySend.hidden = !approved;
+    consent.disabled = disabled || !approved;
+    utilitySend.disabled = consent.disabled || !consent.checked;
     const pending = draft && !draft.items.every(replyItemReady);
     const mixed = draft?.items.some(item => item.type === "text");
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
@@ -8988,7 +9064,10 @@ function createChatComposer({
     if (flowButton) flowButton.hidden = !flow;
     if (flow) {
       const hint = byId("shippingFlowHint");
-      const note = flowProblem || (whatsappReady ? "Se abre en WhatsApp · Revisa y pulsa Enviar" : "WhatsApp sin conexión");
+      const note = flowProblem || (!whatsappReady ? "WhatsApp sin conexión" :
+        replyWindow.pending ? "Comprobando el plazo de WhatsApp…" :
+        replyWindow.open ? "Se abre en WhatsApp · Revisa y pulsa Enviar" :
+        utilityNotes[utilityCheck?.status] || "No se pudo comprobar el plazo de WhatsApp. Pulsa Actualizar.");
       if (hint.textContent !== note) hint.textContent = note;
       hint.classList.toggle("is-error", Boolean(flowProblem));
       byId("removeShippingFlow").disabled = disabled;
@@ -9004,10 +9083,10 @@ function createChatComposer({
     byId("openWhatsAppDraft").hidden = !wa || flow;
     byId("recordVoice").hidden = !mic;
     picker.querySelector("[data-record-voice]").hidden = !wa;
-    submit.hidden = !!mic;
+    submit.hidden = !!mic || needsWindow;
     replyWindow.updateShare(disabled || flow ? null : draft, input.value.trim());
     messenger.lock(disabled);
-    submit.disabled = disabled || Boolean(flowProblem) || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
+    submit.disabled = disabled || Boolean(flowProblem) || needsWindow || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
       messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
       flow ? "Enviar formulario de WhatsApp" : wa && replyWindow.closed ? "Continuar en WhatsApp" :
@@ -9278,6 +9357,7 @@ function createChatComposer({
         !/^[a-f0-9]{64}$/.test(token) || !(Date.parse(expiresAt)>Date.now())) return false;
     active.shippingFlow = {id:requestId,token,expiresAt,recipient:shippingFlowRecipient(active.conversation)};
     active.text = shippingFlowText;
+    if (!replyWindow.open && !replyWindow.pending) replyWindow.verify();
     form.querySelectorAll("details").forEach(menu => { menu.open = false; });
     setFeedback(active);
     refresh();
@@ -9390,6 +9470,7 @@ function createChatComposer({
 
   function leave() {
     viewVersion++;
+    clearUtility();
     replyWindow.select(null);
     messenger.select(null);
     // Retain a recording as an unsent draft when the agent switches contacts.
@@ -9838,6 +9919,13 @@ function createChatComposer({
     if (!canEdit()) return;
     if (active.shippingFlow) {
       if ("removeShippingFlow" in data) removeShippingFlow(active);
+      if ("refreshShippingWindow" in data && !refreshWindow.disabled && !flowWindow.hidden) {
+        clearUtility();
+        setFeedback(active);
+        replyWindow.verify();
+        updateButtons();
+      }
+      if ("sendShippingUtility" in data) submitDraft(true);
       return;
     }
     if ("cancelReply" in data) return cancelReply();
@@ -9905,8 +9993,13 @@ function createChatComposer({
     submitDraft();
   });
 
-  async function submitDraft() {
-    if (!canEdit() || submit.disabled || submit.hidden) return;
+  async function submitDraft(utility = false) {
+    if (!canEdit()) return;
+    if (utility) {
+      if (!active.shippingFlow || utilityCheck?.flow !== active.shippingFlow || utilityCheck.status !== "approved" ||
+          !whatsappReady || !replyWindow.closed || replyWindow.pending || messenger.pending || !consent.checked ||
+          utilitySend.hidden || utilitySend.disabled || flowWindow.hidden) return;
+    } else if (submit.disabled || submit.hidden) return;
     const draft = active, view = viewVersion;
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
@@ -9917,17 +10010,17 @@ function createChatComposer({
       draft.checking = true;
       const confirmed = messenger.confirmed;
       try { await pendingCheck; } finally { draft.checking = false; }
-      if (messenger.pending || confirmed !== messenger.confirmed || flow !== draft.shippingFlow) return;
+      if (replyWindow.pending || messenger.pending || confirmed !== messenger.confirmed || flow !== draft.shippingFlow) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
     }
-    if (draft.shippingFlow && (replyWindow.closed || shippingFlowProblem(draft) ||
+    if (draft.shippingFlow && ((!utility && !replyWindow.open) || shippingFlowProblem(draft) ||
         shippingFlowRecipient(getActiveConversation()) !== draft.shippingFlow.recipient)) {
       updateButtons();
       return;
     }
-    if (replyWindow.closed) {
+    if (replyWindow.closed && !utility) {
       if (draft.conversation.channel === "whatsapp") {
         replyWindow.updateShare(draft, input.value.trim());
         return replyWindow.continueInWhatsApp();
@@ -9935,6 +10028,12 @@ function createChatComposer({
       return;
     }
     // This opt-in belongs only to this chat and the manually submitted batch.
+    let shippingDevice;
+    if (utility) {
+      consent.checked = false;
+      try { shippingDevice = getShippingDevice(); }
+      catch (error) { setFeedback(draft,error.message,true); updateButtons(); return; }
+    }
     const agent = draft.conversation.channel === "messenger" && messenger.consume(draft);
     draft.messengerError = false;
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
@@ -9950,6 +10049,7 @@ function createChatComposer({
           }, 4000);
           try {
             if (agent) payload.messengerAgent = true;
+            if (utility) Object.assign(payload.shippingFlow, {confirmUtility:true, ...shippingDevice});
             return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
           } finally {
             clearTimeout(timer);
@@ -9985,6 +10085,12 @@ function createChatComposer({
     } catch (error) {
       const expired = Number(error.code) === 131047;
       if (expired) replyWindow.reject(draft.conversation.id);
+      if ((utility || (draft.shippingFlow && error.status === 409 && !expired)) &&
+          draft === active && viewVersion === view && !draft.uncertain) {
+        clearUtility();
+        replyWindow.verify();
+      }
+      if (expired && draft.shippingFlow && !draft.uncertain) return setFeedback(draft);
       const messengerClosed = draft.conversation.channel === "messenger" && [2018278,2534022].includes(Number(error.code));
       if (messengerClosed) messenger.reject(draft);
       if (agent && error.status === 409) messenger.recheck(draft);
@@ -10042,8 +10148,10 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     const s = session;
     if (!s || s.id !== id) return;
     request?.abort();
+    request = null;
     clearTimeout(expiryTimer);
     s.closed = true;
+    s.confirmedOpen = false;
     s.pending = null;
     check.disabled = false;
     paint(s);
@@ -10055,13 +10163,19 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     request?.abort();
     const current = request = new AbortController();
     const timeout = setTimeout(() => current.abort(), 6000);
+    let checkedInboundAt = 0;
+    let failed = false;
+    s.firstInboundAt = 0;
+    s.confirmedOpen = false;
     check.disabled = true;
     s.pending = api("/api/conversations/" + encodeURIComponent(s.id) + "/window", { signal: current.signal })
       .then(info => {
         if (!active(s) || request !== current || current.signal.aborted) return;
+        checkedInboundAt = Date.parse(info.lastInboundAt) || 0;
         if (typeof info.open !== "boolean") return;
         clearTimeout(expiryTimer);
         s.expiresAt = info.expiresAt;
+        s.confirmedOpen = info.open;
         s.closed = !info.open;
         const ms = Date.parse(info.expiresAt) - Date.parse(info.serverTime);
         if (info.open && Number.isFinite(ms)) {
@@ -10072,20 +10186,26 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
             verify();
           }, Math.min(86460000, Math.max(1000, ms)));
         }
-        paint(s);
       })
       .catch(() => {
         // On an inconclusive read keep any prior rejection. The send endpoint
         // remains the authority when there is no reliable evidence either way.
-        if (active(s) && request === current && s.closed) hint.textContent = "No se pudo comprobar el plazo. Pulsa Actualizar.";
+        failed = true;
       })
       .finally(() => {
         clearTimeout(timeout);
         if (session === s && request === current) {
           check.disabled = false;
           s.pending = null;
+          if (!active(s)) return;
+          // The first history page may arrive while /window is still reading
+          // the prior conversation state. Recheck once, never reopen locally.
+          if (!s.confirmedOpen && s.firstInboundAt > checkedInboundAt) return verify();
+          paint(s);
+          if (failed && s.closed) hint.textContent = "No se pudo comprobar el plazo. Pulsa Actualizar.";
         }
       });
+    return s.pending;
   }
 
   function select(chat) {
@@ -10124,8 +10244,10 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
       // Show a recorded rejection immediately, even if the request is offline.
       s.closed = true;
       paint(s);
+    } else if (first && s.pending) {
+      s.firstInboundAt = Date.parse(event.at) || Infinity;
     }
-    if (!first || (s.closed && !s.pending)) verify();
+    if (!first || (!s.pending && (s.closed || !s.confirmedOpen))) verify();
   }
 
   // A payment rejection concerns a paid send, not the customer's 24h window.
@@ -10306,6 +10428,7 @@ function createReplyWindow({ api, apiBlob, getActiveConversation, refreshButtons
     continueInWhatsApp,
     observe,
     get pending() { return session?.pending; },
+    get open() { return Boolean(active(session) && !session.pending && session.confirmedOpen && !session.closed); },
     get closed() { return !!session?.closed; },
   };
 }
@@ -15100,20 +15223,26 @@ window.BormexShipping = (() => {
 
   function formInfo(s) {
     const {pending,latest}=s.overview.form || {};
-    const native=s.channel==="whatsapp" && s.overview.form?.nativeAvailable===true;
+    const whatsapp=s.channel==="whatsapp";
+    const native=whatsapp && s.overview.form?.nativeAvailable===true;
+    const unavailable=whatsapp && !native;
     const limited=native && s.overview.form.nativeLimited===true;
     const filled=latest && s.applied===latest.id;
+    const label=pending ? (whatsapp ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat") :
+      latest ? "Pedir nuevos datos" : "Pedir datos por chat";
     return `${latest ? `<div class="ship-row"><div>
         <strong>${filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
         <p>${esc(join([latest.address.name,latest.address.postalCode,latest.address.city]))}</p></div>
         <button type="button" data-ship="form-use">${filled ? "Restaurar datos" : "Usar datos"}</button></div>` : ""}
       <div class="ship-row">
-        <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : ""}>${pending ? native ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat" : latest ? "Pedir nuevos datos" : "Pedir datos por chat"}</button>
-        ${native ? '<button type="button" class="ship-text" data-ship="form-web">Preparar enlace</button>' : ""}
+        <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : unavailable ? "disabled" : ""}>${label}</button>
         <button type="button" class="ship-text" data-ship="form-info">Actualizar</button>
         ${pending ? '<button type="button" class="ship-text" data-ship="form-cancel">Cancelar solicitud</button>' : ""}
-      </div><small>${native ? "El cliente completa sus datos dentro de WhatsApp. " : ""}${pending ? "Esperando respuesta · Vence el "+esc(date(pending.expiresAt)) : "Formulario de un solo uso. Revisa el mensaje y pulsa Enviar."}</small>
-      ${limited ? '<small>Meta limita los envíos hasta verificar el negocio. También puedes usar el enlace.</small>' : ""}`;
+      </div>
+      ${unavailable ? "<small>El formulario de WhatsApp no está disponible. Pulsa Actualizar para volver a comprobarlo.</small>" : ""}
+      ${pending ? "<small>Solicitud vigente · Vence el "+esc(date(pending.expiresAt))+"</small>" : ""}
+      ${!unavailable ? `<small>${native ? "El cliente completa sus datos dentro de WhatsApp." : "Formulario de un solo uso."} Revisa el mensaje y pulsa Enviar.</small>` : ""}
+      ${limited ? '<small>Meta limita los envíos hasta verificar el negocio.</small>' : ""}`;
   }
 
   function newGuide(s) {
@@ -15548,16 +15677,19 @@ window.BormexShipping = (() => {
         }
       },12000);
     }
-    function stageForm(s,native) {
+    function stageForm(s) {
       return run(s,"Preparando formulario…", async()=>{
         const {token,pending,nativeAvailable,nativeLimited}=await s.api("form-link");
         if (s!==session) return;
         if (!/^[a-f0-9]{64}$/.test(token) || !pending?.id) throw new Error("No se pudo preparar el formulario.");
         showForm(s,{...s.overview.form,pending,nativeAvailable,nativeLimited});
-        if (native) {
-          if (s.channel!=="whatsapp" || nativeAvailable!==true) throw new Error("El formulario de WhatsApp ya no está disponible. Vuelve a pedir los datos para preparar el enlace.");
+        // The channel owns the delivery method, even if Meta's availability
+        // changed while the request was being prepared.
+        if (s.channel==="whatsapp") {
+          if (nativeAvailable!==true) throw new Error("El formulario de WhatsApp ya no está disponible. Conservamos tu solicitud. Pulsa Actualizar para intentarlo de nuevo.");
           return share(s.conversationId,{shippingFlow:{token,id:pending.id,expiresAt:pending.expiresAt}},()=>session===s);
         }
+        if (s.channel!=="messenger" && s.channel!=="instagram") throw new Error("Revisa el canal del chat y vuelve a abrir Guías.");
         const url="https://bormex-edergustavo.github.io/bormex-ads-crm/envio.html#"+token;
         const text="Para preparar tu guía de envío, completa este formulario de Bormex. El enlace es personal y vence el "+
           date(pending.expiresAt)+" (hora del centro de México).\n"+url;
@@ -15944,8 +16076,7 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
-        case "form-link": return stageForm(s,button.dataset.native==="true");
-        case "form-web": return stageForm(s,false);
+        case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
         case "form-cancel":
           if (!s.overview.form?.pending || !window.confirm("¿Cancelar esta solicitud? El cliente ya no podrá enviar sus datos con este formulario.")) return;
@@ -19664,7 +19795,7 @@ function showSaleAttribution(attribution, manual = false) {
 
 let shippingPanel, shippingScope;
 
-// Only for the protected shipping endpoint. The visible matching code is
+// Only for protected shipping operations. The visible matching code is
 // never accepted as a credential. Browser approval survives a CRM sign-out.
 function shippingBrowser() {
   if (accessRole !== "sales") return {};
@@ -20427,7 +20558,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 
 const chatComposer = createChatComposer({
-  apiBlob, normalizePhone:avatarPhone, toast,
+  apiBlob, normalizePhone:avatarPhone, toast, getShippingDevice:shippingBrowser,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {

@@ -171,7 +171,7 @@ test("Información, lectura y cancelación pertenecen al chat del operador y al 
 test("Ventas requiere un dispositivo autorizado para cada operación con domicilios",async()=>{
   const deviceToken="55".repeat(32);
   const f=fixture([{approved:false},{approved:true},{pending:null,latest:null}]);
-  for(const action of ["form-link","form-info","form-seen","form-cancel"]) {
+  for(const action of ["form-link","form-info","form-seen","form-cancel","flow-status"]) {
     await f.staff(action,{id},403,"guest");
     await f.staff(action,{id},403,"sales");
     await f.staff(action,{id,conversationId:"missing"},404);
@@ -226,17 +226,55 @@ function nativeFixture({status="PUBLISHED",quality="AVAILABLE",errorCode=141010,
       return Response.json({data:[{id:"123",name:"Bormex - Datos de envio CRM v1",status,health_status}]});
     }
   };
-  const make=async(conversationId,action="form-link")=>(await shippingRoute(new Request("https://test/api/shipping",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({conversationId,action})}),"ads",services)).json();
+  const make=async(conversationId,action="form-link",id)=>(await shippingRoute(new Request("https://test/api/shipping",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({conversationId,action,id})}),"ads",services)).json();
   return {services,writes,records,make};
 }
-test("Guías mantiene el enlace si Meta bloquea el envío, falla, o el formulario sigue en borrador",async()=>{
+test("Guías conserva la solicitud sin permitir envío si Meta bloquea el formulario o sigue en borrador",async()=>{
   for(const config of [{status:"DRAFT"},{quality:"BLOCKED"},{quality:"LIMITED",errorCode:141006},{throws:true}]){
     const {make,services}=nativeFixture(config),to="525500000001",conversationId="whatsapp_"+to;
     const form=await make(conversationId);
     assert.equal(form.nativeAvailable,false);
     assert.match(form.token,/^[0-9a-f]{64}$/);
+    assert.deepEqual(await make(conversationId,"flow-status",form.pending.id),{utilityStatus:"unavailable"});
     await assert.rejects(prepareShippingFlow({token:form.token,to,conversationId,role:"sales"},services),{status:503});
   }
+});
+test("El estado de plantilla corresponde sólo a la solicitud vigente y no expone datos ni permisos",async()=>{
+  const {services,make,records}=nativeFixture({quality:"LIMITED"});
+  const conversationId="whatsapp_525500000001";
+  const {pending}=await make(conversationId);
+  const status=id=>make(conversationId,"flow-status",id);
+  let count=0;
+  for(const value of ["pending","approved","billing","unavailable",{token:"unexpected"}]) {
+    services.flowUtility=async flowId=>{count++;assert.equal(flowId,"123");return value;};
+    assert.deepEqual(await status(pending.id),{utilityStatus:typeof value==="string"?value:"unavailable"});
+  }
+  assert.deepEqual(await status(id),{utilityStatus:"expired"});
+  records.clear();
+  assert.deepEqual(await status(pending.id),{utilityStatus:"expired"});
+  assert.equal(count,5);
+});
+test("La plantilla de Ventas revalida el dispositivo en el envío, incluso si antes estaba autorizado",async()=>{
+  const {services,make}=nativeFixture();
+  const to="525500000001",conversationId="whatsapp_"+to,deviceToken="55".repeat(32);
+  const {token}=await make(conversationId);
+  const db=services.db;
+  let approved=true,checks=0;
+  services.db=async(path,params)=>{
+    if(path===formPath)return db(path,params);
+    checks++;
+    assert.equal(path,"/rest/v1/rpc/bormex_shipping_device");
+    assert.deepEqual(JSON.parse(params.body),{p_action:"check",p_hash:digest(deviceToken),p_id:null});
+    return Response.json({approved});
+  };
+  const choice={token,role:"sales",to,conversationId,confirmUtility:true};
+  await assert.rejects(prepareShippingFlow(choice,services),{status:403});
+  const valid=await prepareShippingFlow({...choice,deviceToken},services);
+  assert.equal(valid.flowId,"123");
+  approved=false;
+  await assert.rejects(prepareShippingFlow({...choice,deviceToken},services),{status:403});
+  assert.deepEqual(await prepareShippingFlow({...choice,role:"ads"},services),valid);
+  assert.equal(checks,2);
 });
 test("WhatsApp limitado por verificación permite opción manual con advertencia, sin mezclar solicitudes, tokens ni teléfonos",async()=>{
   const {make,writes,records,services}=nativeFixture({quality:"LIMITED"});

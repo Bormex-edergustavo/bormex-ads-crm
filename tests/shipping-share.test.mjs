@@ -17,42 +17,82 @@ const valid = () => true;
 
 const shipping = readFileSync(new URL("../shipping.js",import.meta.url),"utf8");
 const formInfo = runInNewContext(shipping.slice(shipping.indexOf("  function formInfo("),shipping.indexOf("  function newGuide("))+
-  "\nformInfo",{esc:String,date:String});
+  "\nformInfo",{esc:String,date:String,join:items=>items.join(", ")});
 
-test("Guías solo ofrece la opción nativa en WhatsApp cuando el servidor la habilita, con aviso si Meta limita el envío",()=>{
+function stageFixture(s,sent) {
+  return runInNewContext(shipping.slice(shipping.indexOf("    function stageForm("),shipping.indexOf("    function markSeen("))+
+    "\nstageForm",{session:s,showForm:(chat,info)=>chat.overview.form=info,run:(_s,_notice,fn)=>fn(),
+      share:(_chat,fields)=>sent.push(fields),date:String});
+}
+
+test("Guías en WhatsApp solo ofrece el formulario nativo y permite volver a consultar si Meta falla",()=>{
   for(const channel of ["whatsapp","messenger","instagram"]) {
     for(const nativeAvailable of [true,false,undefined]) for(const nativeLimited of [true,false]){
       const form={nativeAvailable,nativeLimited};
-      const html=formInfo({channel,overview:{form}});
+      const render=()=>formInfo({channel,overview:{form}});
+      const html=render();
       assert.match(html,/Pedir datos por chat/);
-      const native=channel==="whatsapp" && nativeAvailable===true;
+      const whatsapp=channel==="whatsapp", native=whatsapp && nativeAvailable===true;
       assert.equal(html.includes('data-native="true"'),native);
-      assert.equal(html.includes("Preparar enlace"),native);
+      assert.equal(/data-ship="form-link"[^>]*disabled/.test(html),whatsapp && !native);
+      assert.match(html,/data-ship="form-info">Actualizar/);
+      assert.equal(html.includes("Pulsa Actualizar"),whatsapp && !native);
       assert.equal(html.includes("Meta limita los envíos"),native && nativeLimited);
+      form.pending={id:"request",expiresAt:"2030-05-01"};
+      const active=render();
+      assert.match(active,/Cancelar solicitud/);
+      assert.match(active,whatsapp ? /Volver a preparar formulario/ : /Volver a pasar el enlace/);
+      form.latest={id:"previous",submittedAt:"2026-12-19",address:{name:"Ejemplo",postalCode:"06000",city:"Centro"}};
+      form.pending=null;
+      const answered=render();
+      assert.match(answered,/Usar datos/);
+      assert.match(answered,/Pedir nuevos datos/);
+      if(whatsapp) assert.doesNotMatch(html+active+answered,/enlace|form-web|envio\.html/i);
     }
   }
+  const missing=formInfo({channel:"whatsapp",overview:{form:null}});
+  assert.match(missing,/data-ship="form-link" disabled/);
+  assert.match(missing,/Pulsa Actualizar/);
+  assert.doesNotMatch(missing,/enlace|form-web|envio\.html/i);
 });
 
-test("Si cambia la disponibilidad al preparar el borrador se requiere una nueva elección antes de compartir un enlace",async()=>{
+test("Tras un fallo de Meta se conserva la solicitud para reintentar solo como formulario de WhatsApp",async()=>{
   const token="a".repeat(64);
   const pending={id:"request",expiresAt:new Date(Date.now()+10000).toISOString()};
   const sent=[];
   const s={channel:"whatsapp",conversationId:"chat",overview:{form:{nativeAvailable:true}},
     api:async()=>({token,pending,nativeAvailable:false})};
-  const stage=runInNewContext(shipping.slice(shipping.indexOf("    function stageForm("),shipping.indexOf("    function markSeen("))+
-    "\nstageForm",{session:s,showForm:(chat,info)=>chat.overview.form=info,run:(_s,_notice,fn)=>fn(),
-      share:(_chat,fields)=>sent.push(fields),date:String});
-  await assert.rejects(stage(s,true), /ya no está disponible/);
+  const stage=stageFixture(s,sent);
+  await assert.rejects(stage(s), /ya no está disponible.*Actualizar/);
+  s.api=async()=>({token,pending});
+  await assert.rejects(stage(s), /ya no está disponible.*Actualizar/);
   assert.deepEqual(sent,[]);
-  assert.equal(s.overview.form.nativeAvailable,false);
+  assert.equal(s.overview.form.pending.id,pending.id);
   s.api=async()=>({token,pending,nativeAvailable:true,nativeLimited:true});
-  await stage(s,false);
-  assert.match(sent[0].text,/envio\.html#/);
-  assert(!sent[0].shippingFlow);
-  await stage(s,true);
-  assert.equal(sent[1].shippingFlow.token,token);
-  assert.equal(sent[1].text,undefined);
+  await stage(s);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].shippingFlow.token,token);
+  assert.equal(sent[0].shippingFlow.id,pending.id);
+  assert.equal(sent[0].text,undefined);
   assert.equal(s.overview.form.nativeLimited,true);
+});
+
+test("La solicitud web sigue disponible para Messenger e Instagram y nunca para un canal desconocido",async()=>{
+  const token="a".repeat(64),pending={id:"request",expiresAt:new Date(Date.now()+10000).toISOString()};
+  for(const channel of ["messenger","instagram",undefined]){
+    const sent=[];
+    const s={channel,conversationId:"chat",overview:{form:{}},api:async()=>({token,pending,nativeAvailable:true})};
+    const stage=stageFixture(s,sent);
+    if (!channel) {
+      await assert.rejects(stage(s),/canal/);
+      assert.equal(sent.length,0);
+    } else {
+      await stage(s);
+      assert.equal(sent.length,1);
+      assert.ok(sent[0].text.endsWith("envio.html#"+token));
+      assert.equal(sent[0].shippingFlow,undefined);
+    }
+  }
 });
 
 function fixture(channel = "whatsapp") {

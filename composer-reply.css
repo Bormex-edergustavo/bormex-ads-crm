@@ -62,6 +62,25 @@
 #crmView .message-bubble .shipping-flow-cta { margin: 6px 0 2px; padding-bottom: 0; }
 #crmView #replyForm.has-shipping-flow #sendApiButton:disabled { opacity: .48; }
 #crmView #replyForm.has-shipping-flow #removeShippingFlow { flex: none; }
+#crmView #replyForm.has-shipping-flow .composer-pill:has(#shippingFlowWindow:not([hidden])) .shipping-flow-cta { grid-column: 1/-1; }
+#crmView #shippingFlowWindow:not([hidden]) {
+  grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 8px; padding: 8px 0 2px; border-top: 1px solid #09694126;
+}
+#crmView #shippingUtilityConsent:not([hidden]) {
+  flex: 1 1 230px; display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 500;
+  line-height: 1.35; color: var(--bx-text,#1e3039); cursor: pointer;
+}
+#crmView #confirmShippingUtility {
+  flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--bx-tint,#007561);
+}
+#crmView #shippingFlowWindow button {
+  padding: 8px 12px; min-height: 36px; border-radius: 18px; border: 0; box-shadow: none;
+  font-size: 13px; font-weight: 600; background: #e3f5ef; color: var(--bx-deep,#006350);
+}
+#crmView #shippingFlowWindow #sendShippingUtility { background: var(--bx-tint,#007561); color: white; }
+#crmView #shippingFlowWindow button:disabled { opacity: .55; cursor: default; }
+#crmView #shippingFlowWindow button:not(:disabled):hover { filter: brightness(.95); }
 #crmView #replyPreviewBody .reply-text-preview {
   box-sizing: border-box;
   max-width: min(520px, calc(100% - 88px));

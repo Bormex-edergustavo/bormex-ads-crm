@@ -533,11 +533,17 @@ function forwardFixture(overrides = {}) {
 }
 
 const flow = { token:"ab".repeat(32), id:"request", expiresAt:new Date(Date.now()+72*36e5).toISOString() };
-function flowFixture({open=true,send}={}) {
-  const posts=[];
+const afterFlowCheck=()=>new Promise(resolve=>setImmediate(resolve));
+function flowFixture({open=true,send,status="pending",getShippingDevice}={}) {
+  const posts=[],checks=[];
   const ui=forwardFixture({
+    getShippingDevice,
     async api(path, options) {
-      if (path.endsWith("/window")) return {open};
+      if (path.endsWith("/window")) return {open:typeof open==="function"?open():open};
+      if (path==="/api/shipping") {
+        checks.push(JSON.parse(options.body));
+        return {utilityStatus:typeof status==="function"?await status():status};
+      }
       assert.equal(path,"/api/messages");
       const data=JSON.parse(options.body);
       posts.push(data);
@@ -547,7 +553,7 @@ function flowFixture({open=true,send}={}) {
     onAccepted(){},onFinished(){},
   });
   ui.select("target","whatsapp");
-  return {...ui,posts};
+  return {...ui,posts,checks};
 }
 
 test("Un formulario de Guías espera Enviar, sobrevive al cambio de chat y se consume una sola vez",async()=>{
@@ -628,11 +634,97 @@ test("Al vencer la ventana de WhatsApp no se convierte el formulario en texto ni
     await composer.submitDraft();
     assert.equal(posts.length,open?1:0);
     assert.equal(byId("sendApiButton").disabled,true);
-    assert.match(byId("shippingFlowHint").textContent,/Preparar enlace/);
+    await afterFlowCheck();
+    assert.match(byId("shippingFlowHint").textContent,/Meta está revisando/);
+    assert.doesNotMatch(byId("shippingFlowHint").textContent,/enlace|https?:/i);
+    assert.equal(byId("shippingFlowWindow").hidden,false);
+    assert.equal(byId("refreshShippingWindow").disabled,false);
+    assert.equal(byId("sendShippingUtility").hidden,true);
     assert.equal(input.readOnly,true);
     click({removeShippingFlow:""});
     assert.equal(input.value,"");
     assert.equal(input.readOnly,false);
+    composer.reset();
+  }
+});
+
+test("El envío fuera de plazo requiere aprobación y una confirmación por chat, sin reintento con Enter",async()=>{
+  const deviceToken="38".repeat(32);
+  const {composer,select,posts,checks,byId,click,input}=flowFixture({
+    open:false,status:"approved",getShippingDevice:()=>({deviceToken})
+  });
+  const consent=byId("confirmShippingUtility");
+  const agree=()=>{consent.checked=true;consent.dispatchEvent(new Event("change"));};
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  await afterFlowCheck();
+  assert.deepEqual(checks,[{action:"flow-status",id:flow.id,conversationId:"target",deviceToken}]);
+  const button=byId("sendShippingUtility");
+  assert.equal(button.disabled,true);
+  click({sendShippingUtility:""});
+  agree();
+  assert.equal(button.disabled,false);
+  await composer.submitDraft();
+  select("other","whatsapp");
+  select("target","whatsapp");
+  await afterFlowCheck();
+  assert.equal(consent.checked,false);
+  assert.equal(button.disabled,true);
+  agree();
+  click({refreshShippingWindow:""});
+  await afterFlowCheck();
+  assert.equal(consent.checked,false);
+  assert.deepEqual(posts,[]);
+  agree();
+  click({sendShippingUtility:""});
+  click({sendShippingUtility:""});
+  await afterFlowCheck();
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].conversationId,"target");
+  assert.deepEqual(posts[0].shippingFlow,{token:flow.token,confirmUtility:true,deviceToken});
+  assert.doesNotMatch(posts[0].text,/enlace|https?:/i);
+  assert.equal(input.value,"");
+  assert.equal(byId("shippingFlowWindow").hidden,true);
+  composer.reset();
+});
+
+test("Actualizar tras una respuesta vuelve al formulario directo y descarta una aprobación tardía",async()=>{
+  let open=false,done;
+  const {composer,posts,byId,input}=flowFixture({open:()=>open,status:()=>new Promise(resolve=>done=resolve)});
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  await afterFlowCheck();
+  const draft=input.value;
+  open=true;
+  composer.observeWindow([{direction:"inbound",id:"new",at:new Date().toISOString()}]);
+  await afterFlowCheck();
+  done("approved");
+  await afterFlowCheck();
+  assert.equal(input.value,draft);
+  assert.equal(byId("sendShippingUtility").hidden,true);
+  assert.equal(byId("sendApiButton").disabled,false);
+  assert.deepEqual(posts,[]);
+  await composer.submitDraft();
+  assert.deepEqual(posts[0].shippingFlow,{token:flow.token});
+  composer.reset();
+});
+
+test("Un plazo desconocido y una plantilla no disponible nunca sustituyen el formulario por texto",async()=>{
+  for (const status of ["billing","unavailable","expired","pending",null]) {
+    let open=null;
+    const {composer,checks,click,byId,posts}=flowFixture({open:()=>open,status});
+    assert.ok(composer.prepareShippingFlow("target",flow));
+    await afterFlowCheck();
+    assert.deepEqual(checks,[]);
+    assert.equal(byId("sendApiButton").disabled,true);
+    assert.equal(byId("refreshShippingWindow").disabled,false);
+    open=false;
+    click({refreshShippingWindow:""});
+    await afterFlowCheck();
+    assert.equal(checks.length,1);
+    assert.equal(byId("sendShippingUtility").hidden,true);
+    assert.doesNotMatch(byId("shippingFlowHint").textContent,/enlace|https?:/i);
+    await composer.submitDraft();
+    click({sendShippingUtility:""});
+    assert.deepEqual(posts,[]);
     composer.reset();
   }
 });
@@ -971,4 +1063,89 @@ test("A revoke or deleted message does not reopen WhatsApp or trigger a fresh au
   windowGuard.observe([{id:"4",direction:"inbound",type:"text",text:"[revoke]"}]);
   await windowGuard.pending;
   assert.equal(paths.length,2);
+});
+
+test("A first WhatsApp inbound during a stale window check waits for a fresh server decision", async () => {
+  let resolveFirst, resolveNext;
+  const first = new Promise(resolve => { resolveFirst = resolve; });
+  const next = new Promise(resolve => { resolveNext = resolve; });
+  let calls = 0;
+  const { windowGuard, select, notice } = windowFixture(() => ++calls === 1 ? first : next);
+  const inbound = { id: "new", direction: "inbound", type: "text", at: "2026-12-19T14:00:00Z" };
+  select("one");
+  const done = windowGuard.pending;
+  windowGuard.observe([inbound]);
+  resolveFirst({ open: false, lastInboundAt: "2026-12-10T14:00:00Z" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.equal(windowGuard.closed, true);
+  assert.equal(windowGuard.open, false);
+  assert.ok(windowGuard.pending);
+  resolveNext({ open: true, lastInboundAt: inbound.at });
+  await done;
+  assert.equal(windowGuard.pending, null);
+  assert.equal(windowGuard.open, true);
+  assert.equal(windowGuard.closed, false);
+  assert.equal(notice.hidden, true);
+  windowGuard.observe([inbound]);
+  assert.equal(calls, 2);
+});
+
+test("A first inbound never overrides a WhatsApp rejection or causes repeated window checks", async () => {
+  const inbound = { id: "new", direction: "inbound", type: "text", at: "2026-12-19T14:00:00Z" };
+  for (const [lastInboundAt, expected] of [[inbound.at, 1], [null, 2]]) {
+    let calls = 0;
+    const { windowGuard, select } = windowFixture(async () => {
+      calls++;
+      return { open: false, lastInboundAt };
+    });
+    select("one");
+    windowGuard.observe([inbound]);
+    await windowGuard.pending;
+    windowGuard.observe([inbound]);
+    assert.equal(calls, expected);
+    assert.equal(windowGuard.closed, true);
+    assert.equal(windowGuard.open, false);
+    assert.equal(windowGuard.pending, null);
+  }
+});
+
+test("WhatsApp refreshes buttons after pending clears and requires an explicit open result", async () => {
+  const node = { dataset: {}, querySelector() { return this; }, addEventListener() {}, removeAttribute() {} };
+  const create = runInNewContext(source + "\ncreateReplyWindow", {
+    document: { ...node, getElementById: () => node }, AbortController, setTimeout, clearTimeout,
+  });
+  const chat = { id: "one", channel: "whatsapp" };
+  const states = [];
+  let result = { open: true };
+  const guard = create({
+    getActiveConversation: () => chat, normalizePhone: String, api: async () => result,
+    refreshButtons: () => states.push([guard.open, guard.closed, !!guard.pending]),
+  });
+  guard.select(chat);
+  await guard.pending;
+  result = { open: null };
+  const checking = guard.verify();
+  assert.equal(guard.open, false);
+  await checking;
+  result = { open: true };
+  const stale = guard.verify();
+  guard.reject(chat.id);
+  await stale;
+  assert.deepEqual(states, [[true, false, false], [false, false, false], [false, true, false]]);
+  assert.equal(guard.open, false);
+});
+
+test("The first inbound after an inconclusive WhatsApp check asks the server again", async () => {
+  let calls = 0;
+  const { windowGuard, select } = windowFixture(async () => ({ open: ++calls === 1 ? null : true }));
+  select("one");
+  await windowGuard.pending;
+  assert.equal(windowGuard.open, false);
+  assert.equal(windowGuard.closed, false);
+  windowGuard.observe([{ id: "new", direction: "inbound", type: "text" }]);
+  assert.equal(windowGuard.open, false);
+  await windowGuard.pending;
+  assert.equal(windowGuard.open, true);
+  assert.equal(calls, 2);
 });

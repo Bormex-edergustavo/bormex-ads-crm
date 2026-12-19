@@ -3468,7 +3468,7 @@ function showSaleAttribution(attribution, manual = false) {
 
 let shippingPanel, shippingScope;
 
-// Only for the protected shipping endpoint. The visible matching code is
+// Only for protected shipping operations. The visible matching code is
 // never accepted as a credential. Browser approval survives a CRM sign-out.
 function shippingBrowser() {
   if (accessRole !== "sales") return {};
@@ -4231,7 +4231,7 @@ document.getElementById("runFollowups")?.addEventListener("click", runFollowups)
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 
 const chatComposer = createChatComposer({
-  apiBlob, normalizePhone:avatarPhone, toast,
+  apiBlob, normalizePhone:avatarPhone, toast, getShippingDevice:shippingBrowser,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   onAccepted(delta) {
