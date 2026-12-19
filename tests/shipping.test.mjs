@@ -533,3 +533,74 @@ test('La URL y el rastreo provisionales no habilitan el documento y dejan de est
   assert.equal((await f.call('overview')).shipments[0].tracking,'');
   assert.equal((await f.call('label',{id})).status,409);
 });
+
+async function reopenLabel({changes={},offline=false,invalidPdf=false}={}) {
+  const f=fixture();
+  await f.call('quote',{draft});
+  await f.call('buy',buy);
+  assert.equal((await f.call('refresh',{id})).shipment.hasLabel,true);
+  const oldUrl='https://app.skydropx.com/private-pdf';
+  const newUrl='https://app.skydropx.com/private-renewed';
+  const requests=[];
+  f.calls.length=0;
+  f.sky.refresh=async shipmentId=>{
+    requests.push(['refresh',shipmentId]);
+    if(offline) throw new Error('No se pudo consultar el envío.');
+    return {shipmentId,status:'ready',tracking:'track',labelUrl:newUrl,...changes};
+  };
+  f.sky.download=async url=>{
+    requests.push(['download',url]);
+    if(url===oldUrl || invalidPdf) throw new Error('No se pudo obtener un PDF válido de Skydropx.');
+    return new TextEncoder().encode('%PDF-1.7 renewed %%EOF');
+  };
+  const input={id,shipmentId:'foreign',tracking:'foreign',url:'https://example.org/foreign'};
+  assert.equal((await f.call('label',input,'ads','b')).status,404);
+  assert.deepEqual(requests,[]);
+  const response=await f.call('label',input);
+  assert.equal(f.purchases,1);
+  assert.deepEqual(f.calls.map(c=>c.params.p_action).filter(Boolean),changes.status==='failed' ? ['get','get','refresh'] : ['get','get']);
+  const expected=[['refresh','private-id']];
+  if(!offline && !Object.keys(changes).length) expected.push(['download',newUrl]);
+  assert.deepEqual(requests,expected);
+  return response;
+}
+
+test('Al caducar el PDF se recupera el mismo envío con una sola consulta y sin cobrar otra guía',async()=>{
+  assert.deepEqual(await reopenLabel(),{status:200,pdf:'%PDF-1.7 renewed %%EOF'});
+});
+
+test('La renovación no descarga un PDF con otro envío, otro rastreo o una guía sin emitir',async()=>{
+  for(const changes of [{shipmentId:'foreign'},{tracking:'foreign'},{tracking:''},{status:'pending'},{status:'failed'},{labelUrl:''}]) {
+    const response=await reopenLabel({changes});
+    assert.equal(response.status,409);
+    assert.equal(response.pdf,undefined);
+  }
+});
+
+test('Una consulta fallida o un PDF inválido detienen la renovación sin nuevos intentos',async()=>{
+  for(const options of [{offline:true},{invalidPdf:true}]) {
+    const response=await reopenLabel(options);
+    assert.equal(response.status,502);
+    assert.equal(response.pdf,undefined);
+  }
+});
+
+test('El rastreo también se verifica contra Skydropx sin descargar ni compartir una guía reembolsada',async()=>{
+  const f=fixture();
+  await f.call('quote',{draft});
+  await f.call('buy',buy);
+  await f.call('refresh',{id});
+  f.sky.download=async()=>assert.fail('Sólo se solicitó el rastreo');
+  const input={id,trackingOnly:true};
+  assert.equal((await f.call('label',input)).tracking,'track');
+  f.sky.refresh=async shipmentId=>({shipmentId,status:'failed',message:'Guía reembolsada.'});
+  for(const request of [input,{id}]) {
+    const result=await f.call('label',request);
+    assert.equal(result.status,409);
+    assert.equal(result.unavailable,true);
+    assert.match(result.error,/reembolsada/);
+    assert.equal(result.tracking,undefined);
+  }
+  assert.equal((await f.call('overview')).shipments[0].hasLabel,false);
+  assert.equal(f.purchases,1);
+});

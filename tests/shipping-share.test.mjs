@@ -241,7 +241,16 @@ for (const channel of ["whatsapp","messenger"]) {
 test("Instagram prepara únicamente rastreo, avisa y no descarga el PDF",async()=>{
   const s = fixture("instagram");
   await assert.rejects(s.callbacks.share("chat",{labelId:"guia-1"},valid),/rastreo/);
+  let checked = false;
+  s.ctx.fetch=async(url,options)=>{
+    const body=JSON.parse(options.body);
+    assert.equal(body.trackingOnly,true);
+    assert.equal(body.id,label.labelId);
+    checked=true;
+    return Response.json({tracking:label.tracking});
+  };
   await s.callbacks.share("chat",{...label,text:"Adjunto PDF"},valid);
+  assert.equal(checked,true);
   s.nextFrame();
   assert.match(s.received[0].text,/001234/);
   assert.doesNotMatch(s.received[0].text,/PDF/);
@@ -364,4 +373,23 @@ test("Las direcciones de la búsqueda antigua se pueden elegir sin rellenar ni d
   assert.deepEqual(Array.from(s.context.messages,m=>[m.id,m.text,m.manualOnly]),
     [["m1","Texto m1",true],["m2","Versión reciente",false]]);
   assert.equal(s.messages.length,2);
+});
+
+test("Bloquea la impresión, la descarga, el PDF y el rastreo ante un reembolso con la ventana abierta",async()=>{
+  for (const channel of ["whatsapp","instagram","messenger"]) {
+    const s=fixture(channel);
+    s.ctx.fetch=async()=>Response.json({error:"Guía reembolsada.",unavailable:true},{status:409});
+    for (const operation of ["share","download","print"]) {
+      await assert.rejects(s.callbacks[operation]("chat",operation==="share"?label:label.labelId,valid),
+        error=>error.unavailableLabel===label.labelId && /reembolsada/.test(error.message));
+    }
+    assert.equal(s.received.length+s.downloads.length+s.printPages.length,0);
+  }
+});
+
+test("No prepara un rastreo distinto al que confirma Skydropx",async()=>{
+  const s=fixture("instagram");
+  s.ctx.fetch=async()=>Response.json({tracking:"otro"});
+  await assert.rejects(s.callbacks.share("chat",label,valid),/Cambió el número/);
+  assert.equal(s.received.length,0);
 });

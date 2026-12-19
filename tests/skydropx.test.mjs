@@ -436,4 +436,18 @@ test("Un reembolso impide reutilizar una etiqueta que conserva rastreo y PDF", a
   const result=await client.refresh("s1");
   assert.equal(result.status,"failed");
   assert.equal(result.labelUrl,"");
+  assert.match(result.message,/reembolsada/);
+});
+
+test("Distingue una cancelación de un reembolso sin copiar las notas del proveedor", async t => {
+  const {client}=fake(t,["cancelled","canceled","failed"].map(workflow_status=>asJson({data:{id:"s1",attributes:{
+    workflow_status,payment_status:"paid",master_tracking_number:"track",label_url:labelUrl,error_message:"private",
+  }}})));
+  for(const status of [/cancelada/,/cancelada/,/fallo/]) {
+    const result=await client.refresh("s1");
+    assert.equal(result.status,"failed");
+    assert.equal(result.labelUrl,"");
+    assert.match(result.message,status);
+    assert.doesNotMatch(result.message,/private|reembolsada/);
+  }
 });

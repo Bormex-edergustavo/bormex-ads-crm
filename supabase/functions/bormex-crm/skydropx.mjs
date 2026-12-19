@@ -151,10 +151,17 @@ function shipmentResult(body, expectedId) {
   const tracking = field(pkg?.tracking_number) || field(attrs.master_tracking_number) || field(attrs.tracking_number);
   const labelUrl = safeLabel(pkg?.label_url || attrs.label_url);
   const state = field(attrs.workflow_status || attrs.status).toLowerCase();
-  const failed = ["failed", "error", "failure", "rejected", "cancelled", "canceled"].includes(state) ||
-    field(attrs.payment_status).toLowerCase() === "refunded";
+  const refunded = field(attrs.payment_status).toLowerCase() === "refunded";
+  const cancelled = ["cancelled", "canceled"].includes(state);
+  const failed = refunded || cancelled || ["failed", "error", "failure", "rejected"].includes(state);
+  if (failed) {
+    // Only disclose the normalized state, never a raw provider error.
+    const message = refunded ? "Skydropx marcó la guía como reembolsada." :
+      cancelled ? "Skydropx marcó la guía como cancelada." : "Skydropx reportó un fallo al generar la guía.";
+    return { shipmentId, tracking, labelUrl: "", status: "failed", message };
+  }
   const ready = tracking && labelUrl && !["pending", "processing", "queued"].includes(state);
-  return { shipmentId, tracking, labelUrl: failed ? "" : labelUrl, status: failed ? "failed" : ready ? "ready" : "pending" };
+  return { shipmentId, tracking, labelUrl, status: ready ? "ready" : "pending" };
 }
 
 // El número exterior suele venir incluido en street1, pero algunas plantillas

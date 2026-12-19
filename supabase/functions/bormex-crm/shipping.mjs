@@ -463,14 +463,32 @@ export async function shippingRoute(req, role, services) {
     }
     const id = uuid(body.id);
     const {item} = await ledger("get",{id});
-    if (action === "label") {
-      if (!item.label_url || item.status !== "ready") fail(409,"La etiqueta aún no está disponible. Actualiza la guía.");
-      const pdf = await safeProvider(() => sky.download(item.label_url));
+    const pdfRequest = action === "label";
+    if (pdfRequest && (item.status !== "ready" || !item.tracking || !item.label_url)) {
+      if (item.status === "failed") return json({error:item.message || "La guía ya no está disponible.",unavailable:true},409);
+      fail(409,"La etiqueta aún no está disponible. Actualiza la guía.");
+    }
+    if (!item.shipment) fail(409,"Verifica el envío en Skydropx antes de continuar.");
+    // Signed links can outlive a cancellation or expire before the shipment.
+    // Validate against the same paid shipment before serving even a cached PDF.
+    const fresh = await safeProvider(() => sky.refresh(item.shipment));
+    if (fresh.shipmentId !== item.shipment) fail(409,"El identificador de Skydropx no coincide con la guía guardada.");
+    if (item.tracking && fresh.tracking && fresh.tracking !== item.tracking) {
+      fail(409,"El número de rastreo cambió. Verifica el envío en Skydropx antes de compartir el PDF.");
+    }
+    if (pdfRequest) {
+      if (fresh.status === "failed") {
+        await ledger("refresh",{...fresh,id});
+        return json({error:fresh.message || "La guía ya no está disponible.",unavailable:true},409);
+      }
+      if (fresh.status !== "ready" || !fresh.labelUrl || !fresh.tracking) {
+        fail(409,"Skydropx aún no tiene disponible el PDF de este envío. Intenta más tarde desde Historial.");
+      }
+      if (body.trackingOnly === true) return json({tracking:fresh.tracking});
+      const pdf = await safeProvider(() => sky.download(fresh.labelUrl));
       return new Response(pdf,{headers:{...headers,"content-type":"application/pdf",
         "content-disposition":'attachment; filename="Guia-' + id + '.pdf"'}});
     }
-    if (!item.shipment) fail(409,"Verifica el envío en Skydropx antes de continuar.");
-    const fresh = await safeProvider(() => sky.refresh(item.shipment));
     const saved = await ledger("refresh",{...fresh,id});
     return json({shipment:summary(saved.item)});
   } catch (error) {

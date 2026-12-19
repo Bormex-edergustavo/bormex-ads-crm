@@ -15532,7 +15532,7 @@ window.BormexShipping = (() => {
   const trackingReady = item => item?.status === "ready" && item.tracking;
 
   function history(s) {
-    const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"Fallida", uncertain:"Por verificar"};
+    const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"No disponible", uncertain:"Por verificar"};
     return `<div class="ship-row"><h3>Guías de este chat</h3><button type="button" data-ship="reload">Recargar</button></div>
       ${s.overview.shipments.map((item,index) => `<section class="ship-card">
         <div class="ship-row"><span class="ship-tag ${item.status === "ready" ? "ship-ok" : item.status === "pending" ? "" : "ship-attention"}">${states[item.status] || "Por verificar"}</span>
@@ -15754,6 +15754,16 @@ window.BormexShipping = (() => {
           return load(s,"new");
         }
         const message = err?.message || "No se pudo completar la solicitud.";
+        if (err?.unavailableLabel && s.view === "history") {
+          const item = s.overview.shipments.find(row => row.id === err.unavailableLabel);
+          if (item) {
+            Object.assign(item,{status:"failed",hasLabel:false,tracking:"",message});
+            const scroll = $(".ship-scroll").scrollTop;
+            render(s,"history",message,true);
+            $(".ship-scroll").scrollTop = scroll;
+            return;
+          }
+        }
         if (fail) fail(message,err);
         else feedback(message,true);
       }
@@ -20164,16 +20174,29 @@ function openShipping() {
 }
 
 // Fetch the private PDF with the existing session. No login or provider URL in a link.
-async function shippingPdf(conversationId, id, check) {
+async function shippingDocument(conversationId, id, check, trackingOnly = false) {
   check();
   if (!id) throw new Error("Selecciona una guía de este chat.");
   const res = await fetch(API_BASE + "/api/shipping", {
     method:"POST", cache:"no-store", redirect:"error",
     headers:{"content-type":"application/json", authorization:"Basic " + btoa("panel:" + panelCode)},
-    body:JSON.stringify({action:"label",conversationId,id,...shippingBrowser()}),
+    body:JSON.stringify({action:"label",conversationId,id,...(trackingOnly ? {trackingOnly:true} : {}),...shippingBrowser()}),
   });
   check();
   if (res.status === 403) throw Object.assign(new Error("Vuelve a comprobar el acceso de este equipo a Guías."),{status:403});
+  if (res.status === 409) {
+    const detail = await res.json().catch(() => null);
+    check();
+    const error = new Error(detail?.error || "Revisa el estado de la guía en Historial.");
+    if (detail?.unavailable === true) error.unavailableLabel = id;
+    throw error;
+  }
+  if (trackingOnly) {
+    const detail = res.ok && await res.json().catch(() => null);
+    check();
+    if (!detail?.tracking) throw new Error("No se pudo comprobar el rastreo con Skydropx. Actualiza la guía.");
+    return detail.tracking;
+  }
   if (!res.ok || !/^application\/pdf(?:;|$)/i.test(res.headers.get("content-type") || "")) {
     throw new Error("No se pudo descargar la guía. Revisa la sesión y actualiza el envío.");
   }
@@ -20189,7 +20212,7 @@ function shippingFileName(value) {
 
 async function downloadShippingLabel(conversationId, id, valid) {
   const check = shippingGuard(conversationId,valid);
-  const pdf = await shippingPdf(conversationId,id,check);
+  const pdf = await shippingDocument(conversationId,id,check);
   check();
   const url = URL.createObjectURL(pdf);
   const link = document.createElement("a");
@@ -20215,9 +20238,12 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
   const number = String(tracking || "").trim();
   if (textOnly) {
     if (!number) throw new Error("Instagram no admite PDF en el CRM. Actualiza la guía para obtener el rastreo.");
+    const verified = await shippingDocument(conversationId,labelId,check,true);
+    check();
+    if (verified !== number) throw new Error("Cambió el número de rastreo. Actualiza la guía antes de enviarla.");
     text = "Tu número de rastreo es " + number + ".";
   } else if (labelId) {
-    const pdf = await shippingPdf(conversationId,labelId,check);
+    const pdf = await shippingDocument(conversationId,labelId,check);
     check();
     const file = new File([pdf], shippingFileName(number || labelId), {type:"application/pdf"});
     const error = validateMediaUpload(file,"document",scope.channel);
@@ -20251,7 +20277,7 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
 // document containing only the rendered pages, at the size of the source PDF.
 async function printShippingLabel(conversationId,id,valid) {
   const check = shippingGuard(conversationId,valid);
-  const pdf = await shippingPdf(conversationId,id,check);
+  const pdf = await shippingDocument(conversationId,id,check);
   check();
   const dialog = document.querySelector("#shippingDialog[open]");
   const frame = document.createElement("iframe");

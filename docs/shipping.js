@@ -493,7 +493,7 @@ window.BormexShipping = (() => {
   const trackingReady = item => item?.status === "ready" && item.tracking;
 
   function history(s) {
-    const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"Fallida", uncertain:"Por verificar"};
+    const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"No disponible", uncertain:"Por verificar"};
     return `<div class="ship-row"><h3>Guías de este chat</h3><button type="button" data-ship="reload">Recargar</button></div>
       ${s.overview.shipments.map((item,index) => `<section class="ship-card">
         <div class="ship-row"><span class="ship-tag ${item.status === "ready" ? "ship-ok" : item.status === "pending" ? "" : "ship-attention"}">${states[item.status] || "Por verificar"}</span>
@@ -715,6 +715,16 @@ window.BormexShipping = (() => {
           return load(s,"new");
         }
         const message = err?.message || "No se pudo completar la solicitud.";
+        if (err?.unavailableLabel && s.view === "history") {
+          const item = s.overview.shipments.find(row => row.id === err.unavailableLabel);
+          if (item) {
+            Object.assign(item,{status:"failed",hasLabel:false,tracking:"",message});
+            const scroll = $(".ship-scroll").scrollTop;
+            render(s,"history",message,true);
+            $(".ship-scroll").scrollTop = scroll;
+            return;
+          }
+        }
         if (fail) fail(message,err);
         else feedback(message,true);
       }
