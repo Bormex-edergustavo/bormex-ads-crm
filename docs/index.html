@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="message-tools.css?v=20261218-inline-1" />
     <link rel="stylesheet" href="review-chat-picker.css?v=20261218-ticket-1" />
     <link rel="stylesheet" href="message-actions.css?v=20261218-photos-1" />
-    <link rel="stylesheet" href="composer-reply.css?v=20261218-inline-1" />
+    <link rel="stylesheet" href="composer-reply.css?v=20261219-flow-1" />
     <link rel="stylesheet" href="stages.css?v=20261219-search-1" />
     <link rel="stylesheet" href="inbox-search.css?v=20261219-find-1" />
     <link rel="stylesheet" href="crm-motion.css?v=20261219-design-1" />
@@ -341,7 +341,12 @@
                       <button type="button" data-reply-emoji="😀">😀</button><button type="button" data-reply-emoji="😊">😊</button><button type="button" data-reply-emoji="👍">👍</button><button type="button" data-reply-emoji="🙏">🙏</button><button type="button" data-reply-emoji="❤️">❤️</button><button type="button" data-reply-emoji="🙌">🙌</button><button type="button" data-reply-emoji="✅">✅</button><button type="button" data-reply-emoji="🎉">🎉</button><button type="button" data-reply-emoji="👋">👋</button><button type="button" data-reply-emoji="🤝">🤝</button><button type="button" data-reply-emoji="✨">✨</button><button type="button" data-reply-emoji="📦">📦</button>
                     </div>
                   </details>
+                  <div class="shipping-flow-preview" hidden>
+                    <div><strong>Datos de envío</strong><small id="shippingFlowHint" role="status"></small></div>
+                    <button type="button" id="removeShippingFlow" data-remove-shipping-flow class="chat-icon-button" aria-label="Retirar formulario del borrador" title="Retirar del borrador"><i data-lucide="x"></i></button>
+                  </div>
                   <textarea name="text" rows="1" aria-label="Escribe un mensaje" title="Enter para enviar · Shift + Enter para una nueva línea" placeholder="Escribe un mensaje"></textarea>
+                  <span class="shipping-flow-cta" hidden>Completar datos</span>
                   <button id="recordVoice" data-record-voice class="chat-icon-button" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><i data-lucide="mic"></i></button>
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
@@ -773,9 +778,9 @@
       <div role="status"></div>
     </dialog>
     <script src="thread-media.js?v=20261218-profile-1"></script>
-    <script src="message-tools.js?v=20261219-audit-1"></script>
+    <script src="message-tools.js?v=20261219-flow-1"></script>
     <script src="message-actions.js?v=20261219-design-1"></script>
-    <script src="composer.js?v=20261218-inline-1"></script>
+    <script src="composer.js?v=20261219-flow-1"></script>
     <script src="stages.js?v=20261219-search-1"></script>
     <script src="review-chat-picker.js?v=20261219-audit-1"></script>
     <script src="payment-reviews.js?v=20261219-design-1"></script>
@@ -786,9 +791,9 @@
     <script src="shipping-postal.js?v=20261219-envio-1"></script>
     <script src="shipping-address.js?v=20261219-envio-1"></script>
     <script src="shipping-catalog.js?v=20261218-catalog-1"></script>
-    <script src="shipping.js?v=20261219-envio-1"></script>
+    <script src="shipping.js?v=20261219-flow-1"></script>
     <script src="panel-motion.js?v=20261219-fluid-1"></script>
-    <script src="app.js?v=20261219-design-1"></script>
+    <script src="app.js?v=20261219-flow-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

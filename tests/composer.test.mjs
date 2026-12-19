@@ -516,8 +516,8 @@ function forwardFixture(overrides = {}) {
     api: async path => { requests.push(path); return { open: true }; },
     apiForm: async path => { requests.push(path); }, ...overrides,
   });
-  function select(id, channel = "instagram") {
-    chat = { id, channel };
+  function select(id, channel = "instagram", recipient = {}) {
+    chat = { id, channel, ...recipient };
     composer.select(chat, true);
   }
   function type(value) {
@@ -531,6 +531,128 @@ function forwardFixture(overrides = {}) {
   }
   return { composer, byId, input, type, select, click, requests };
 }
+
+const flow = { token:"ab".repeat(32), id:"request", expiresAt:new Date(Date.now()+72*36e5).toISOString() };
+function flowFixture({open=true,send}={}) {
+  const posts=[];
+  const ui=forwardFixture({
+    async api(path, options) {
+      if (path.endsWith("/window")) return {open};
+      assert.equal(path,"/api/messages");
+      const data=JSON.parse(options.body);
+      posts.push(data);
+      if (send) return send();
+      return {messages:[{conversationId:data.conversationId,id:"sent",shippingFlow:true}]};
+    },
+    onAccepted(){},onFinished(){},
+  });
+  ui.select("target","whatsapp");
+  return {...ui,posts};
+}
+
+test("Un formulario de Guías espera Enviar, sobrevive al cambio de chat y se consume una sola vez",async()=>{
+  const {composer,select,input,byId,posts,type}=flowFixture();
+  assert.equal(composer.prepareShippingFlow("otro",flow),false);
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  const body="Para preparar tu guía de envío, completa los datos de quien recibe el paquete.";
+  assert.equal(input.value,body);
+  assert.equal(input.readOnly,true);
+  assert.equal(composer.canForwardTo("target"),false);
+  assert.equal(composer.replyTo({id:"cita",conversationId:"target"}),false);
+  assert.equal(composer.prepareForward("target",{text:"otro"}),false);
+  type("modificado");
+  assert.equal(input.value,body);
+  select("otro","whatsapp");
+  assert.equal(input.value,"");
+  assert.equal(input.readOnly,false);
+  select("target","whatsapp");
+  assert.equal(input.value,body);
+  assert.equal(byId("openWhatsAppDraft").hidden,true);
+  assert.deepEqual(posts,[]);
+  await Promise.all([composer.submitDraft(),composer.submitDraft()]);
+  await composer.submitDraft();
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].text,body);
+  assert.deepEqual(posts[0].shippingFlow,{token:flow.token});
+  assert.equal(posts[0].conversationId,"target");
+  assert.equal(input.value,"");
+  assert.equal(input.readOnly,false);
+  type("Un mensaje normal");
+  await composer.submitDraft();
+  assert.equal(posts.length,2);
+  assert(!Object.hasOwn(posts[1],"shippingFlow"));
+  composer.reset();
+});
+
+test("El formulario requiere solicitud vigente, destinatario original y canal WhatsApp",async()=>{
+  const {composer,select,posts,input,byId,click}=flowFixture();
+  for (const changes of [{id:""},{token:"ABC"},{expiresAt:"2020-01-01"},{expiresAt:""}]) {
+    assert.equal(composer.prepareShippingFlow("target",{...flow,...changes}),false);
+  }
+  select("otro","messenger");
+  assert.equal(composer.prepareShippingFlow("otro",flow),false);
+  const original={phone:"1234",businessAccountId:"B",contactId:"C"};
+  for(const change of [{phone:"456"},{businessAccountId:"distinta"},{contactId:"otro"}]){
+    select("target","whatsapp",original);
+    assert.ok(composer.prepareShippingFlow("target",flow));
+    select("target","whatsapp",{...original,...change});
+    await composer.submitDraft();
+    assert.equal(byId("sendApiButton").disabled,true);
+    click({removeShippingFlow:""});
+    assert.equal(input.value,"");
+  }
+  assert.deepEqual(posts,[]);
+  composer.reset();
+});
+
+test("Una solicitud cancelada o completada retira solo su propio borrador incluso durante la consulta del plazo",async()=>{
+  const {composer,posts,input}=flowFixture();
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  const pending=composer.submitDraft();
+  composer.syncShippingFlow("otro");
+  composer.syncShippingFlow("target",flow.id);
+  assert.equal(input.readOnly,true);
+  composer.syncShippingFlow("target");
+  await pending;
+  assert.deepEqual(posts,[]);
+  assert.equal(input.value,"");
+  assert.equal(input.readOnly,false);
+  composer.reset();
+});
+
+test("Al vencer la ventana de WhatsApp no se convierte el formulario en texto ni se invoca wa.me",async()=>{
+  for(const open of [false,true]){
+    const {composer,posts,byId,input,click}=flowFixture({open,send(){throw Object.assign(Error("Vencido"),{code:131047,status:400});}});
+    assert.ok(composer.prepareShippingFlow("target",flow));
+    await composer.submitDraft();
+    await composer.submitDraft();
+    assert.equal(posts.length,open?1:0);
+    assert.equal(byId("sendApiButton").disabled,true);
+    assert.match(byId("shippingFlowHint").textContent,/Preparar enlace/);
+    assert.equal(input.readOnly,true);
+    click({removeShippingFlow:""});
+    assert.equal(input.value,"");
+    assert.equal(input.readOnly,false);
+    composer.reset();
+  }
+});
+
+test("Un envío incierto de formulario no se reintenta y retirarlo no adjunta el token al siguiente mensaje",async()=>{
+  const {composer,posts,byId,click,type}=flowFixture({send(){throw Error("Sin respuesta");}});
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  await composer.submitDraft();
+  await composer.submitDraft();
+  assert.equal(posts.length,1);
+  const notice=byId("replyFeedback").textContent;
+  assert.match(notice,/no se reenviará/);
+  assert(!notice.includes(flow.token));
+  click({skipUncertain:""});
+  type("siguiente");
+  await composer.submitDraft();
+  assert.equal(posts.length,2);
+  assert(!Object.hasOwn(posts[1],"shippingFlow"));
+  composer.reset();
+});
 
 test("Forwarding checks the active destination twice and preserves drafts, quotes and unsynced input", () => {
   const { composer, input, select, type, requests } = forwardFixture();

@@ -2958,10 +2958,12 @@ function renderCrm({ listOnly = false } = {}) {
       const outbound = message.direction === "outbound";
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
-      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError]));
+      const shippingFlow = outbound && message.channel === "whatsapp" && message.shippingFlow === true;
+      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
         ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
+        ${shippingFlow ? '<span class="shipping-flow-cta">Completar datos</span>' : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
         ${chatComposer.recoveryActions(message)}
         <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${escapeHtml(Number.isFinite(date.getTime()) ? messageTimeFormat.format(date) : "")}</time>${receipt}</div>
@@ -3572,6 +3574,7 @@ function openShipping() {
     },
     download: downloadShippingLabel,
     share: shareShippingDraft,
+    syncRequest: (chat,id) => chatComposer.syncShippingFlow?.(chat,id),
     print: printShippingLabel,
   });
   const name = getConversationDisplayName(chat);
@@ -3623,7 +3626,7 @@ async function downloadShippingLabel(conversationId, id, valid) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function shareShippingDraft(conversationId, {text = "", labelId, tracking = ""}, valid) {
+async function shareShippingDraft(conversationId, {text = "", labelId, tracking = "", shippingFlow}, valid) {
   const check = shippingGuard(conversationId,valid);
   const scope = shippingScope;
   const busy = "Ya hay un borrador, una cita o un envío en curso. Termínalo o retíralo antes de preparar otro.";
@@ -3647,18 +3650,23 @@ async function shareShippingDraft(conversationId, {text = "", labelId, tracking 
     files.push(file);
     if (number && !text.includes(number)) text = [text,"Tu número de rastreo es " + number + "."].filter(Boolean).join("\n");
   }
-  if (!files.length && !text.trim()) throw new Error("Falta el texto para revisar en el chat.");
+  if (!shippingFlow && !files.length && !text.trim()) throw new Error("Falta el texto para revisar en el chat.");
   check();
   // The composer owns all draft, reply, recording and send locks. It only
   // stages the text and local file here, including when a service window expired.
   ready();
-  if (!chatComposer.prepareForward(conversationId,{text,files})) {
+  if (shippingFlow) {
+    if (scope.channel !== "whatsapp" || labelId || text || !chatComposer.prepareShippingFlow?.(conversationId,shippingFlow)) {
+      throw new Error("No se pudo preparar el formulario de WhatsApp. Actualiza Guías y vuelve a intentarlo.");
+    }
+  } else if (!chatComposer.prepareForward(conversationId,{text,files})) {
     throw new Error(busy);
   }
   requestAnimationFrame(() => {
     if (scope !== shippingScope || scope.session !== remoteSession || getActiveView() !== "crm" ||
         getActiveConversation()?.id !== conversationId || document.querySelector("dialog[open]:not(#shippingDialog)")) return;
     document.getElementById("replyForm")?.elements.text?.focus({preventScroll:true});
+    if (shippingFlow) return; // The preview already describes the next step, even if the window closed.
     toast(textOnly ? "Instagram no admite PDF en el CRM. Revisa el rastreo y pulsa Enviar." :
       "Borrador listo. Revísalo y pulsa Enviar en el chat.");
   });

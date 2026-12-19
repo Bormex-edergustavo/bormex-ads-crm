@@ -1,4 +1,4 @@
-import { shippingRoute } from "./shipping.mjs";
+import { prepareShippingFlow, receiveShippingFlow, shippingRoute } from "./shipping.mjs";
 
 type DbState = {
   conversations: any[];
@@ -383,7 +383,7 @@ function extractAdsFaqInputs(payload: any): any[] {
     for (const change of entry.changes || []) {
       if (change.field !== "messages" || String(change.value?.metadata?.phone_number_id) !== phoneId) continue;
       for (const message of change.value?.messages || []) {
-        if (isWhatsAppRevoke(message)) continue;
+        if (isWhatsAppRevoke(message) || isWhatsAppForm(message)) continue;
         const from = String(message.from || "");
         // Preserve international numbers; only strip Mexico's historic mobile 1.
         const phone = /^521\d{10}$/.test(from) ? "52" + from.slice(3) : from;
@@ -484,6 +484,22 @@ async function handleAdsFaqWebhook(body: any, verified: boolean, revoked?: Revok
 }
 
 
+function shippingServices() {
+  return {
+    flowFetch: fetch,
+    flowAuth: async () => {
+      if (dualhookRuntimeEnabled()) return null;
+      const token = whatsappSendAccessToken();
+      const secret = whatsappSendAppSecret();
+      if (!token || !secret) return null;
+      return {token, proof: await metaAppSecretProof(token, secret), version: graphVersion()};
+    },
+    db: supabaseFetch,
+    findChat: (id: string) => readItemById("conversations", id),
+    env: (key: string) => Deno.env.get(key) || (key === "SUPABASE_SERVICE_ROLE_KEY" ? readFirstSecretKey() : undefined),
+  };
+}
+
 Deno.serve(async (req) => {
   try {
     if (req.method === "OPTIONS") return cors(new Response(null, { status: 204 }));
@@ -508,10 +524,7 @@ Deno.serve(async (req) => {
     }
 
     if (pathname === "/api/shipping") {
-      return cors(await shippingRoute(req, accessRole, {
-        db:supabaseFetch, findChat:(id:string) => readItemById("conversations",id),
-        env:(key:string) => Deno.env.get(key) || (key==="SUPABASE_SERVICE_ROLE_KEY" ? readFirstSecretKey() : undefined),
-      }));
+      return cors(await shippingRoute(req, accessRole, shippingServices()));
     }
 
     if (renew) return json({ ticket: await mediaTicket(scope) });
@@ -757,7 +770,7 @@ Deno.serve(async (req) => {
     }
 
     if (pathname === "/api/messages" && req.method === "POST") {
-      const body = await readJson(req);
+      const body = await readJson(req).catch(() => { throw new HttpError(400, "Mensaje incompleto.", false); });
       const message = await sendCrmMessage(body,accessRole);
       // Once the provider accepts the message, never tell the sender to resend
       // because of a later write/read error in the CRM. Keep the provider ID.
@@ -974,14 +987,18 @@ Deno.serve(async (req) => {
     if (pathname === "/webhooks/whatsapp" && req.method === "POST") {
       const rawBody = await req.text();
       await verifyMetaSignature(req, rawBody);
-      const body = rawBody ? JSON.parse(rawBody) : {};
+      let body;
+      try { body = rawBody ? JSON.parse(rawBody) : {}; }
+      catch { throw new HttpError(400, "Notificación de WhatsApp incompleta."); }
       const whatsappSignatureVerified = await verifyWhatsAppReceiptSignature(req, rawBody);
       let payload = extractWhatsAppEvents(body, whatsappSignatureVerified);
       const receipts = whatsappSignatureVerified ? extractWhatsAppReceipts(body) : [];
       // Check once per batch. Only a delayed original requires rebuilding the
       // previews, unread deltas, photo copies and leads without that message.
       const revoked = await readRevokedTargets(payload.messages);
-      if (revoked.size) payload = extractWhatsAppEvents(body, whatsappSignatureVerified, revoked);
+      // Do not ACK a completed form before its one-use submission is durable.
+      const forms = await receiveWhatsAppForms(body, whatsappSignatureVerified, revoked, payload.revokeEvents);
+      if (revoked.size || forms.size) payload = extractWhatsAppEvents(body, whatsappSignatureVerified, revoked, forms);
       for (const event of payload.revokeEvents) addRevokedTarget(revoked, event);
       // Commit each new inbox message and its preview before acknowledging Meta.
       await Promise.all([
@@ -2748,9 +2765,35 @@ async function sendMediaTemplate(to: string, media: any, option: any) {
   return result.messages[0].id;
 }
 
+const SHIPPING_FLOW_TEXT = "Para preparar tu guía de envío, completa los datos de quien recibe el paquete.";
+type ShippingFlow = { flowId: string; flowToken: string };
+
+async function outgoingShippingFlow(token: string, conversationId: string, to: string, role: string): Promise<ShippingFlow> {
+  if (!Deno.env.get("PANEL_PASSWORD") || !["ads","sales"].includes(role) || dualhookRuntimeEnabled()) {
+    throw new HttpError(403, "Abre Guías desde una sesión autorizada de WhatsApp.", false);
+  }
+  try {
+    const flow = await prepareShippingFlow({token, conversationId, to, role}, shippingServices());
+    if (flow && /^\d+$/.test(flow.flowId) && /^bmx1\.[0-9a-f]{64}$/.test(flow.flowToken)) return flow;
+  } catch (error) {
+    const status = (error as {status?: number})?.status;
+    if (status && [400,403,404,409,410].includes(status)) {
+      throw new HttpError(status, "Este formulario ya no está disponible para el chat. Vuelve a abrir Guías.", false);
+    }
+  }
+  throw new HttpError(503, "El formulario de WhatsApp no está disponible. Puedes usar el enlace de Guías.", false);
+}
+
 async function sendCrmMessage(body: any, role = "") {
   const channel = String(body.channel || "").trim();
   const conversationId = String(body.conversationId || "").trim();
+  const useFlow = body.shippingFlow !== undefined;
+  if (useFlow && (channel !== "whatsapp" || !validActionId(conversationId) ||
+      typeof body.shippingFlow?.token !== "string" || !/^[a-f0-9]{64}$/.test(body.shippingFlow.token) ||
+      Object.keys(body.shippingFlow).length !== 1 || body.text !== SHIPPING_FLOW_TEXT ||
+      body.mediaTemplate !== undefined || body.replyToId !== undefined || body.voice || body.shareLink)) {
+    throw new HttpError(400, "Prepara el formulario de nuevo desde Guías sin cita, plantilla ni adjuntos.", false);
+  }
   const agent = body.messengerAgent === true;
   if (body.messengerAgent !== undefined && (!agent || channel !== "messenger")) {
     throw new HttpError(400, "Selecciona una respuesta manual de Messenger.", false);
@@ -2762,6 +2805,9 @@ async function sendCrmMessage(body: any, role = "") {
   const to = messenger?.to || normalizeChannelRecipient(channel, body.to || body.phone || body.contactId || "");
   let textBody = String(body.text || "").trim();
   const media = normalizeOutgoingMedia(body);
+  if (useFlow && (media.type || media.storagePath || !/^\d{7,15}$/.test(to) || conversationId !== "whatsapp_" + to)) {
+    throw new HttpError(400, "Selecciona el chat de WhatsApp correspondiente al formulario.", false);
+  }
   const shareLink = body.shareLink === true;
   if (shareLink && (!media.storagePath || channel !== "whatsapp" || media.id || media.url || body.voice)) {
     throw new HttpError(400, "Selecciona el documento que quieres compartir.");
@@ -2838,9 +2884,12 @@ async function sendCrmMessage(body: any, role = "") {
     providerMessageId = await sendMediaTemplate(to,media,template);
   } else if (channel === "whatsapp") {
     const { inbound,rejected } = await (windowHistory || whatsappWindowHistory(conversationId,to));
-    if (whatsappWindowState(inbound,rejected).open === false) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
+    const {open} = whatsappWindowState(inbound,rejected);
+    if (open === false) throw new HttpError(409, useFlow ? "El cliente debe volver a escribir para recibir el formulario dentro de WhatsApp." : WHATSAPP_WINDOW_ERROR, false, 131047);
+    if (useFlow && !open) throw new HttpError(409, "No se pudo confirmar el plazo de WhatsApp. Revisa el chat o usa el enlace de Guías.", false);
+    const flow = useFlow ? await outgoingShippingFlow(body.shippingFlow.token, conversationId, to, role) : undefined;
     await pauseAdsFaq(conversationId);
-    providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId);
+    providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId, flow);
   }
   else if (messenger) {
     if (media.id || (!media.url && !textBody) || (media.url && textBody)) {
@@ -2873,7 +2922,7 @@ async function sendCrmMessage(body: any, role = "") {
       id: providerMessageId,
       ...(agent ? {messengerAgent:true} : {}),
       ...(template ? {mediaTemplate:{name:template.name,language:template.language,category:template.category}} : {}),
-      ...(channel === "whatsapp" ? { type: media.type || "text" } : {}),
+      ...(useFlow ? { type:"interactive", shippingFlow:true } : channel === "whatsapp" ? { type: media.type || "text" } : {}),
       ...(replyToId ? { replyToId } : {}),
       conversationId,
       channel,
@@ -2946,7 +2995,7 @@ async function sendWhatsAppText(to: string, textBody: string, replyToId = "") {
   return await sendWhatsAppMessage(to, textBody, { type: "", url: "", filename: "" }, replyToId);
 }
 
-async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }, replyToId = "") {
+async function sendWhatsAppMessage(to: string, textBody: string, media: { type: string; url: string; id?: string; filename?: string; mimeType?: string; voice?: boolean }, replyToId = "", flow?: ShippingFlow) {
   const token = whatsappSendAccessToken();
   const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phoneNumberId) {
@@ -2965,9 +3014,20 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
       throw new HttpError(502, "WhatsApp no confirmó el envío. Revisa el chat antes de volver a enviarlo.", true);
     }
   }
-  let {response,payload} = await submit(buildWhatsAppMessageBody(to, textBody, media, replyToId));
+  // Only Meta receives this token. The CRM archive holds the fixed summary
+  // and an indicator, never the provider payload or the separate public URL.
+  let {response,payload} = await submit(flow ? {
+    messaging_product:"whatsapp", recipient_type:"individual", to, type:"interactive",
+    interactive:{
+      type:"flow", header:{ type:"text", text:"Datos de envío" }, body:{ text:SHIPPING_FLOW_TEXT },
+      action:{name:"flow",parameters:{
+        flow_message_version:"3", flow_id:flow.flowId, flow_token:flow.flowToken,
+        flow_cta:"Completar datos", mode:"published", flow_action:"navigate", flow_action_payload:{screen:"CONTACTO"},
+      }},
+    },
+  } : buildWhatsAppMessageBody(to, textBody, media, replyToId));
   // Only an explicit parameter rejection permits resubmitting by URL.
-  if (response.status === 400 && shouldRetryMediaByLink(payload, media)) {
+  if (!flow && response.status === 400 && shouldRetryMediaByLink(payload, media)) {
     const body = buildWhatsAppMessageBody(to, textBody, {
       ...media,
       id: "",
@@ -2979,13 +3039,14 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
     console.error("whatsapp_send_rejected", JSON.stringify({
       status: response.status, code: Number(payload.error?.code) || null,
       subcode: Number(payload.error?.error_subcode) || null,
-      type: String(payload.error?.type || ""), traceId: String(payload.error?.fbtrace_id || ""),
+      ...(flow ? { form:true } : { type: String(payload.error?.type || ""), traceId: String(payload.error?.fbtrace_id || "") }),
     }));
     if (response.status >= 500 || response.status === 408) {
       throw new HttpError(502, "WhatsApp no confirmó el envío. Revisa el chat antes de volver a enviarlo.", true);
     }
-    if (Number(payload.error?.code) === 131047) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
+    if (Number(payload.error?.code) === 131047) throw new HttpError(409, flow ? "El cliente debe volver a escribir para recibir el formulario dentro de WhatsApp." : WHATSAPP_WINDOW_ERROR, false, 131047);
     const denied = [10, 200].includes(Number(payload.error?.code)) || (Number(payload.error?.code) === 100 && Number(payload.error?.error_subcode) === 33) || /necessary permissions/i.test(String(payload.error?.message || ""));
+    if (flow) throw new HttpError(denied ? 403 : 502, "WhatsApp rechazó el formulario. Puedes compartir el enlace desde Guías.", false);
     throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }), false);
   }
   const messageId = payload.messages?.[0]?.id;
@@ -4134,7 +4195,60 @@ function whatsappDeliveryErrorMessage(code: number) {
   return `Meta no entregó el mensaje${code ? ` (código ${code})` : ""}. El contenido se conserva en este chat.`;
 }
 
-function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?: RevokedTargets) {
+function isWhatsAppForm(message: any) {
+  const interaction = message?.interactive;
+  return interaction?.type === "nfm_reply" || Boolean(interaction?.nfm_reply) || interaction?.type === "flow";
+}
+
+// Responses can contain full addresses and a private token. Only signed,
+// live messages from our own number can submit them. Keep plain labels for
+// other forms, historical sync, and responses that need an operator's help.
+async function receiveWhatsAppForms(payload: any, verified: boolean, revoked: RevokedTargets, batchRevokes: MessageActionEvent[]) {
+  const outcomes = new Map<object, string>();
+  const account = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID");
+  const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  if (!verified || !account || !phoneId || payload?.object !== "whatsapp_business_account") return outcomes;
+  for (const entry of payload.entry || []) {
+    if (String(entry.id) !== account) continue;
+    for (const change of entry.changes || []) {
+      const value = change.value;
+      if (change.field !== "messages" || String(value?.metadata?.phone_number_id) !== phoneId || !Array.isArray(value?.messages)) continue;
+      const businessPhone = normalizeWhatsAppEventPhone(value.metadata.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER"));
+      for (const message of value.messages) {
+        const reply = message?.interactive?.nfm_reply;
+        if (message?.type !== "interactive" || message.interactive?.type !== "nfm_reply" || reply?.name !== "flow") continue;
+        const raw = reply.response_json;
+        delete reply.response_json;
+        if (typeof raw !== "string" || raw.length > 16384 || !validActionId(message.id) || !/^\d{7,15}$/.test(message.from || "")) continue;
+        const from = normalizeWhatsAppEventPhone(message.from);
+        const conversationId = "whatsapp_" + from;
+        const sent = Number(message.timestamp) * 1000;
+        if (!Number.isFinite(sent) || sent <= 0 || sent > Date.now() + 60000 ||
+            isWhatsAppEcho(message, change.field, from, businessPhone) ||
+            wasRevoked(revoked, message.id, conversationId, "inbound") ||
+            batchRevokes.some(event => event.actor === "inbound" && event.targetId === message.id && event.conversationId === conversationId)) continue;
+        let data;
+        try { data = JSON.parse(raw); } catch { continue; }
+        const token = data?.flow_token;
+        if (typeof token !== "string" || !/^bmx1\.[a-f0-9]{64}$/.test(token)) continue;
+        const contextId = validActionId(message.context?.id) ? message.context.id : "";
+        const address = Object.fromEntries(["name","phone","email","company","postalCode","colony","city","state","street","interior","reference"]
+          .map(key => [key, data[key]]));
+        try {
+          const result = await receiveShippingFlow({token,conversationId,from,address,messageId:message.id,contextId}, shippingServices());
+          outcomes.set(message, result?.accepted ? "Datos de envío recibidos. Revisa Guías." : "No se guardaron los datos de envío. Revisa Guías.");
+        } catch {
+          // A safe non-2xx prompts a Meta redelivery. The shipping submission
+          // and the inbox message both deduplicate repeat deliveries.
+          throw new HttpError(503, "No se pudo guardar el formulario de envío.");
+        }
+      }
+    }
+  }
+  return outcomes;
+}
+
+function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?: RevokedTargets, forms = new Map<object, string>()) {
   const accountId = Deno.env.get("WHATSAPP_BUSINESS_ACCOUNT_ID");
   const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   const leads = [];
@@ -4181,6 +4295,8 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?
         });
       }
       for (const message of getWhatsAppMessageItems(value)) {
+        const form = isWhatsAppForm(message);
+        if (form && (!trustedBusinessEvent || !validActionId(message.id))) continue;
         const fromPhone = normalizeWhatsAppEventPhone(message.from || message.sender?.wa_id || message.sender?.id || "");
         const toPhone = normalizeWhatsAppEventPhone(message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "");
         const isEcho = isWhatsAppEcho(message, field, fromPhone, businessPhone);
@@ -4216,9 +4332,9 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?
           incomingPhotos.push({ id:String(message.image.id), sha256:String(message.image.sha256 || "") });
         }
         const contact = contacts.get(isEcho ? toPhone : fromPhone) || {};
-        const textBody = extractMessageText(message);
+        const textBody = form ? (forms.get(message) || (isEcho ? "Formulario de WhatsApp" : "Respuesta de formulario de WhatsApp")) : extractMessageText(message);
         const at = timestampToIso(message.timestamp);
-        const referral = message.referral || message.context?.referral || {};
+        const referral = form ? {} : message.referral || message.context?.referral || {};
         const attribution = normalizeReferralAttribution(referral, "whatsapp_referral");
         conversations.push({
           id: conversationId,
@@ -4250,7 +4366,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?
           ...(typeof message.type === "string" ? { type: message.type } : {}),
           ...(!isEcho && (["system","status"].includes(message.type) || !(Number(message.timestamp)>0))
             ? {windowEligible:false} : {}),
-          attachments: extractMessageAttachments(message),
+          attachments: form ? [] : extractMessageAttachments(message),
           ...attribution,
         });
         if (isEcho || !Object.keys(attribution).length) continue;
@@ -4320,7 +4436,7 @@ async function buildWhatsAppLeadCapiEvents(payload: any, revoked?: RevokedTarget
       const businessPhone = normalizePhone(value.metadata?.display_phone_number || Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "");
       const messages = Array.isArray(value.messages) ? value.messages.filter(looksLikeWhatsAppMessage) : [];
       for (const message of messages) {
-        if (isWhatsAppRevoke(message) || message.type === "reaction" || message.reaction) continue;
+        if (isWhatsAppForm(message) || isWhatsAppRevoke(message) || message.type === "reaction" || message.reaction) continue;
         const from = message.from || message.sender?.wa_id || message.sender?.id || "";
         const fromPhone = normalizePhone(from);
         const to = message.to || message.recipient_id || message.recipient?.wa_id || message.recipient?.id || "";

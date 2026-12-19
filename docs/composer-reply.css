@@ -41,6 +41,27 @@
 }
 #crmView .composer-quote button:focus-visible { outline: 2px solid #008069; }
 #crmView .composer-quote button:disabled { opacity: .45; cursor: default; }
+
+/* Keep the form preview in the same composer as a manual message. */
+#crmView #replyForm.has-shipping-flow .composer-pill:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 8px;
+  padding: 8px 10px 8px 14px; border-radius: 20px;
+}
+#crmView #replyForm.has-shipping-flow .chat-popover { display: none; }
+#crmView #replyForm.has-shipping-flow .shipping-flow-preview {
+  grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 14px; color: var(--bx-deep,#006350);
+}
+#crmView #shippingFlowHint { display: block; color: var(--bx-muted,#506772); font-size: 12px; line-height: 1.4; }
+#crmView #shippingFlowHint.is-error { color: #9c381a; }
+#crmView #replyForm.has-shipping-flow textarea { grid-column: 1/-1; width: 100%; padding: 5px 0; }
+#crmView .shipping-flow-cta:not([hidden]) {
+  display: block; border-top: 1px solid #09694126; padding: 8px 5px;
+  color: var(--bx-deep,#006350); font-weight: 600; font-size: 14px; text-align: center;
+}
+#crmView .message-bubble .shipping-flow-cta { margin: 6px 0 2px; padding-bottom: 0; }
+#crmView #replyForm.has-shipping-flow #sendApiButton:disabled { opacity: .48; }
+#crmView #replyForm.has-shipping-flow #removeShippingFlow { flex: none; }
 #crmView #replyPreviewBody .reply-text-preview {
   box-sizing: border-box;
   max-width: min(520px, calc(100% - 88px));

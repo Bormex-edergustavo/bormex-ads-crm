@@ -3,9 +3,9 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { webcrypto } from 'node:crypto';
-import { shippingRoute } from "../supabase/functions/bormex-crm/shipping.mjs";
+import * as shipping from "../supabase/functions/bormex-crm/shipping.mjs";
 const source = fs.readFileSync(new URL('../supabase/functions/bormex-crm/index.ts', import.meta.url),'utf8')
-  .replace('import { shippingRoute } from "./shipping.mjs";','');
+  .replace(/^import \{ [\w, ]+ \} from "\.\/shipping\.mjs";/,'');
 const checks=[];
 async function test(name,fn){try{await fn();checks.push({name,pass:true});}catch(e){checks.push({name,pass:false,error:e.stack});}}
 function fn(source,name){const start=source.indexOf(`function ${name}(`);assert(start>=0,name);return source.slice(start,source.indexOf('\n}',start)+2);}
@@ -216,7 +216,7 @@ function harness(overrides={}) {
     }
     throw new Error('Unexpected network request: '+url);
   };
-  const c=vm.createContext({shippingRoute,Deno:{env:{get:k=>env[k]},serve:f=>handler=f},fetch,setTimeout,clearTimeout,URL,URLSearchParams,Request,Response,Headers,FormData,File,Blob,TextEncoder,TextDecoder,Uint8Array,ReadableStream,AbortSignal,AbortController,crypto:webcrypto,atob,btoa,structuredClone,console:{error:(...args)=>errorLogs.push(args)}});
+  const c=vm.createContext({...shipping,Deno:{env:{get:k=>env[k]},serve:f=>handler=f},fetch,setTimeout,clearTimeout,URL,URLSearchParams,Request,Response,Headers,FormData,File,Blob,TextEncoder,TextDecoder,Uint8Array,ReadableStream,AbortSignal,AbortController,crypto:webcrypto,atob,btoa,structuredClone,console:{error:(...args)=>errorLogs.push(args)}});
   vm.runInContext(stripTypeScriptTypes(source),c);
   const request=(path,method='GET',body,auth=true,extraHeaders={})=>handler(new Request('https://crm.test/bormex-crm'+path,{method,headers:{...(auth?{authorization:'Basic '+btoa('panel:test-password')}:{ }),...extraHeaders},body:body instanceof FormData?body:body?JSON.stringify(body):undefined}));
   const upload=async(channel,type='image/png',name='foto.png',size=10)=>{
@@ -721,6 +721,190 @@ function faqHarness(overrides={}) {
   h.faqSends=()=>h.calls.filter(c=>new URL(c.url).hostname==='graph.facebook.com'&&new URL(c.url).pathname.endsWith('/messages')&&c.method==='POST');
   return h;
 }
+const shippingText='Para preparar tu guía de envío, completa los datos de quien recibe el paquete.';
+const browserKey='a'.repeat(64), nativeKey='bmx1.'+'b'.repeat(64);
+function formHarness(options={}) {
+  const h=faqHarness(options);
+  const chat={id:h.faqCid,channel:'whatsapp',phone:h.faqPhone,name:'Prueba',unread:0};
+  h.tables.bormex_conversations.set(chat.id,chat);
+  h.tables.bormex_messages.set('recent',{id:'recent',channel:'whatsapp',direction:'inbound',
+    conversationId:chat.id,from:chat.phone,text:'Hola',at:new Date(Date.now()-60000).toISOString()});
+  h.prepared=[];h.received=[];
+  h.c.prepareShippingFlow=async (input,services)=>{
+    const auth=await services.flowAuth();
+    assert.equal(auth.token,'wa-send'); assert.match(auth.proof,/^[a-f0-9]{64}$/);
+    assert.equal((await services.findChat(chat.id)).phone,chat.phone);
+    h.prepared.push(input);
+    return {flowId:'1234',flowToken:nativeKey};
+  };
+  h.c.receiveShippingFlow=async input=>{h.received.push(input);return {accepted:true};};
+  h.sendForm=(extra={},headers={})=>h.request('/api/messages','POST',{channel:'whatsapp',conversationId:chat.id,
+    to:chat.phone, name:'Prueba',text:shippingText,shippingFlow:{token:browserKey},...extra},true,headers);
+  const response_json=JSON.stringify({flow_token:nativeKey,email:'ficticio@example.test',phone:'5500000000',
+    postalCode:'06000',street:'Calle de Prueba 123',name:'Nombre privado',city:'Cuauhtémoc',colony:'Centro',
+    state:'Ciudad de México',reference:'Puerta roja',interior:'2',company:'',extra:'ignore'});
+  h.formPayload=(message={},field='messages')=>h.faqPayload({id:'wamid.flow',from:'521'+h.faqPhone.slice(2),
+    context:{id:'wamid.sent'},type:'interactive',text:undefined,interactive:{type:'nfm_reply',
+      nfm_reply:{name:'flow',body:'Sent',response_json}},...message},field);
+  return h;
+}
+
+await test('Guías: solo el servidor prepara la tarjeta nativa y los datos privados no llegan al historial',async()=>{
+  for(const sales of [false,true]){
+    const h=formHarness({SALES_PANEL_PASSWORD:'ventas-prueba'});
+    const res=await h.sendForm({},sales?{authorization:'Basic '+btoa('panel:ventas-prueba')}:{});
+    assert.equal(res.status,200);
+    assert.deepEqual(structuredClone(h.prepared),[{token:browserKey,to:h.faqPhone,conversationId:h.faqCid,role:sales?'sales':'ads'}]);
+    assert.equal(h.faqSends().length,1);
+    const body=JSON.parse(h.faqSends()[0].options.body);
+    assert.equal(body.to,h.faqPhone);assert.equal(body.type,'interactive');
+    assert.equal(body.interactive.type,'flow');assert.equal(body.interactive.body.text,shippingText);
+    assert.deepEqual(body.interactive.action,{name:'flow',parameters:{flow_message_version:'3',flow_id:'1234',
+      flow_token:nativeKey,mode:'published',flow_cta:'Completar datos',flow_action:'navigate',flow_action_payload:{screen:'CONTACTO'}}});
+    assert(!JSON.stringify(body).includes(browserKey));
+    const delta=await res.json();
+    assert.equal(delta.messages[0].type,'interactive');assert.equal(delta.messages[0].shippingFlow,true);
+    const history=JSON.stringify([delta,h.calls.filter(call=>!call.url.includes('graph.facebook.com')),h.errorLogs]);
+    for(const value of [browserKey,nativeKey,'flow_token','envio.html'])assert(!history.includes(value));
+  }
+});
+await test('Guías: chat, ventana, formato, canal y vigencia impiden enviar tarjetas equivocadas o plantillas',async()=>{
+  const h=formHarness();
+  for(const changed of [{to:'525576543210'}, {conversationId:'whatsapp_525576543210'},{text:'otro'},
+    {shippingFlow:{token:browserKey,flow_id:'9'}},{shippingFlow:{token:nativeKey}},{mediaId:'1234'},
+    {replyToId:'recent'},{shareLink:true},{channel:'instagram'},{mediaTemplate:{}}]){
+    assert.equal((await h.sendForm(changed)).status,400);
+  }
+  h.tables.bormex_messages.get('recent').at=new Date(Date.now()-25*3600000).toISOString();
+  const closed=await h.sendForm();
+  assert.equal(closed.status,409);assert.equal((await closed.json()).code,131047);
+  h.tables.bormex_messages.delete('recent');
+  assert.equal((await h.sendForm()).status,409);
+  assert.equal(h.prepared.length,0);assert.equal(h.faqSends().length,0);
+  for(const status of [409,503]){
+    const denied=formHarness();
+    denied.c.prepareShippingFlow=async()=>{throw Object.assign(new Error(browserKey),{status});};
+    const rejection=await denied.sendForm();
+    assert.equal(rejection.status,status);assert.equal(denied.faqSends().length,0);
+    assert(![await rejection.text(),String(denied.errorLogs)].join('').includes(browserKey));
+  }
+});
+await test('Guías: un envío rechazado o no confirmado no dispara reintentos, texto ni enlace alternativo',async()=>{
+  for(const flag of ['TEST_SEND_DENIED','TEST_SEND_EMPTY','TEST_SEND_WINDOW']){
+    const h=formHarness({[flag]:true}),res=await h.sendForm();
+    assert.equal(res.ok,false);assert.equal((await res.json()).uncertain,flag==='TEST_SEND_EMPTY');
+    assert.equal(h.faqSends().length,1);assert.equal(h.tables.bormex_messages.size,1);
+    assert(!String(h.errorLogs).includes(nativeKey));
+  }
+});
+await test('Guías: webhook firmado, códigos postales, privacidad, idempotencia y ninguna automatización',async()=>{
+  const h=formHarness();
+  for(let n=0;n<2;n++) assert.equal((await h.faqPost(h.formPayload())).status,200);
+  const input=h.received[0];
+  assert.equal(input.conversationId,h.faqCid);assert.equal(input.from,h.faqPhone);
+  assert.equal(input.messageId,'wamid.flow');assert.equal(input.contextId,'wamid.sent');
+  assert.equal(input.token,nativeKey);assert.equal(input.address.postalCode,'06000');
+  assert.equal(Object.keys(input.address).length,11);assert(!('extra' in input.address));
+  assert.equal(h.tables.bormex_messages.size,2);assert.equal(h.tables.bormex_conversations.get(h.faqCid).unread,1);
+  assert.match(h.tables.bormex_messages.get('wamid.flow').text,/Datos de envío recibidos/);
+  assert.equal(h.faqSends().length,0);assert.equal(h.faqDispatches.size,0);assert.equal(h.tables.bormex_leads.size,0);
+  const saved=JSON.stringify([h.calls,h.errorLogs]);
+  for(const value of [nativeKey,'Calle de Prueba','Nombre privado','ficticio@example.test','response_json'])assert(!saved.includes(value));
+});
+await test('Guías: sin firma, cuenta equivocada, eco, historial o respuesta ajena no actualizan domicilios',async()=>{
+  for(const mode of ['unsigned','other-phone','other-waba','echo','history','other-flow','malformed','wrong-name','other-object']){
+    const h=formHarness(),body=h.formPayload({},mode==='history'?'history':'messages'),entry=body.entry[0],value=entry.changes[0].value;
+    const message=value.messages[0],reply=message.interactive.nfm_reply;
+    if(mode==='other-phone')value.metadata.phone_number_id='other';
+    if(mode==='other-waba')entry.id='other';
+    if(mode==='other-object')body.object='page';
+    if(mode==='echo')message.from_me=true;
+    if(mode==='other-flow')reply.response_json=reply.response_json.replace(nativeKey,browserKey);
+    if(mode==='malformed')reply.response_json='{'+nativeKey;
+    if(mode==='wrong-name')reply.name='address_message';
+    assert.equal((await h.faqPost(body,mode!=='unsigned')).status,200);
+    assert.equal(h.received.length,0);assert.equal(h.faqSends().length,0);
+    if(['other-flow','wrong-name','malformed'].includes(mode)){
+      assert.match(h.tables.bormex_messages.get('wamid.flow').text,/Respuesta de formulario/);
+    }
+    assert(!JSON.stringify([h.calls,h.errorLogs]).includes(nativeKey));
+  }
+});
+await test('Guías: fallo transitorio pide reintento sin exponer la respuesta, vencido muestra aviso al operador',async()=>{
+  const h=formHarness(),receive=h.c.receiveShippingFlow;
+  h.c.receiveShippingFlow=async()=>{throw new Error(nativeKey);};
+  const retry=await h.faqPost(h.formPayload());
+  assert.equal(retry.status,503);assert(![await retry.text(),String(h.errorLogs)].join('').includes(nativeKey));
+  assert.equal(h.tables.bormex_messages.size,1);
+  h.c.receiveShippingFlow=receive;
+  assert.equal((await h.faqPost(h.formPayload())).status,200);
+  assert.equal(h.tables.bormex_messages.size,2);
+  h.c.receiveShippingFlow=async()=>({accepted:false});
+  assert.equal((await h.faqPost(h.formPayload({id:'wamid.rejected'}))).status,200);
+  assert.match(h.tables.bormex_messages.get('wamid.rejected').text,/No se guardaron.*Guías/);
+});
+
+await test('Guías: una revocación en el lote o anterior a la respuesta protege también el domicilio',async()=>{
+  for(const sameBatch of [false,true]){
+    const h=formHarness(),body=h.formPayload(),messages=body.entry[0].changes[0].value.messages;
+    const remove={type:'revoke',id:'wamid.remove',from:h.faqPhone,timestamp:messages[0].timestamp,revoke:{original_message_id:'wamid.flow'}};
+    if(sameBatch) messages.push(remove);
+    else assert.equal((await h.faqPost(h.faqPayload(remove))).status,200);
+    assert.equal((await h.faqPost(body)).status,200);
+    assert.equal(h.received.length,0);assert.equal(h.faqSends().length,0);
+  }
+});
+
+await test('Guías: del enlace de un uso al botón nativo y al domicilio del chat, simulando solo Graph y Postgres',async()=>{
+  const h=formHarness(),original=h.c.fetch;
+  h.c.prepareShippingFlow=shipping.prepareShippingFlow;
+  h.c.receiveShippingFlow=shipping.receiveShippingFlow;
+  let pending,latest,hash,reads=0,writes=0;
+  h.c.fetch=async(input,options={})=>{
+    const url=new URL(input);
+    if(url.hostname==='graph.facebook.com' && url.pathname.endsWith('/flows')){
+      reads++;
+      assert.equal(options.headers.Authorization,'Bearer wa-send');
+      assert.match(url.searchParams.get('appsecret_proof'),/^[0-9a-f]{64}$/);
+      return Response.json({data:[{name:'Bormex - Datos de envio CRM v1',id:'987',status:'PUBLISHED',
+        validation_errors:[],health_status:{can_send_message:'AVAILABLE',entities:[{entity_type:'FLOW',can_send_message:'AVAILABLE'}]}}]});
+    }
+    if(url.hostname==='storage.test' && url.pathname.endsWith('/rpc/bormex_shipping_form')){
+      const args=JSON.parse(options.body);
+      if(args.p_action==='link'){
+        assert.equal(args.p_chat,h.faqCid);
+        hash=args.p_hash; pending={id:args.p_id,expiresAt:new Date(Date.now()+72*3600000).toISOString()};
+        return Response.json({...pending,hash});
+      }
+      if(args.p_action==='read')return Response.json(args.p_chat===h.faqCid ? {pending,latest} : {});
+      assert.equal(args.p_action,'submit');assert.equal(args.p_hash,hash);assert(pending);
+      writes++;
+      latest={id:pending.id,address:args.p_address};pending=null;
+      return Response.json({status:'submitted'});
+    }
+    return original(input,options);
+  };
+  const query=action=>h.request('/api/shipping','POST',{action,conversationId:h.faqCid},true,{'content-type':'application/json'});
+  const form=await accepted(await query('form-link'));
+  assert(form.nativeAvailable);assert.equal(reads,1);assert.equal(h.faqSends().length,0);
+  const delta=await accepted(await h.sendForm({shippingFlow:{token:form.token}}));
+  const {flow_id,flow_token}=JSON.parse(h.faqSends()[0].options.body).interactive.action.parameters;
+  assert.equal(flow_id,'987');assert.match(flow_token,/^bmx1\.[a-f0-9]{64}$/);
+  assert(!flow_token.includes(form.token));assert(!JSON.stringify(delta).includes(flow_token));
+  const event=h.formPayload(),message=event.entry[0].changes[0].value.messages[0];
+  message.context.id=delta.messages[0].id;
+  message.interactive.nfm_reply.response_json=message.interactive.nfm_reply.response_json.replace(nativeKey,flow_token);
+  for(let n=0;n<2;n++)assert.equal((await h.faqPost(event)).status,200);
+  const saved=await accepted(await query('form-info'));
+  assert.equal(writes,1);assert.equal(saved.latest.address.postalCode,'06000');
+  assert.equal(saved.latest.address.interior,'2');assert(!('extra' in saved.latest.address));
+  assert.equal(saved.pending,null);assert.equal(h.faqSends().length,1);
+  assert.equal(h.tables.bormex_conversations.get(h.faqCid).unread,1);
+  assert.match(h.tables.bormex_messages.get('wamid.flow').text,/Datos de envío recibidos/);
+  assert.equal((await h.sendForm({shippingFlow:{token:form.token}})).status,409);
+  assert.equal(h.faqSends().length,1);
+});
+
 await test('FAQ: all 30 answers and every menu meet WhatsApp interactive limits',()=>{
   const h=faqHarness(),home=h.c.buildAdsFaqReply('home',h.faqPhone);
   const categories=home.interactive.action.sections[0].rows.filter(r=>r.id.includes('cat:'));

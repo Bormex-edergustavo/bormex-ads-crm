@@ -15,6 +15,46 @@ const pdfResponse = () => new Response(pdf,{headers:{"content-type":"application
 const label = {labelId:"guia-1",tracking:"001234"};
 const valid = () => true;
 
+const shipping = readFileSync(new URL("../shipping.js",import.meta.url),"utf8");
+const formInfo = runInNewContext(shipping.slice(shipping.indexOf("  function formInfo("),shipping.indexOf("  function newGuide("))+
+  "\nformInfo",{esc:String,date:String});
+
+test("Guías solo ofrece la opción nativa en WhatsApp cuando el servidor la habilita, con aviso si Meta limita el envío",()=>{
+  for(const channel of ["whatsapp","messenger","instagram"]) {
+    for(const nativeAvailable of [true,false,undefined]) for(const nativeLimited of [true,false]){
+      const form={nativeAvailable,nativeLimited};
+      const html=formInfo({channel,overview:{form}});
+      assert.match(html,/Pedir datos por chat/);
+      const native=channel==="whatsapp" && nativeAvailable===true;
+      assert.equal(html.includes('data-native="true"'),native);
+      assert.equal(html.includes("Preparar enlace"),native);
+      assert.equal(html.includes("Meta limita los envíos"),native && nativeLimited);
+    }
+  }
+});
+
+test("Si cambia la disponibilidad al preparar el borrador se requiere una nueva elección antes de compartir un enlace",async()=>{
+  const token="a".repeat(64);
+  const pending={id:"request",expiresAt:new Date(Date.now()+10000).toISOString()};
+  const sent=[];
+  const s={channel:"whatsapp",conversationId:"chat",overview:{form:{nativeAvailable:true}},
+    api:async()=>({token,pending,nativeAvailable:false})};
+  const stage=runInNewContext(shipping.slice(shipping.indexOf("    function stageForm("),shipping.indexOf("    function markSeen("))+
+    "\nstageForm",{session:s,showForm:(chat,info)=>chat.overview.form=info,run:(_s,_notice,fn)=>fn(),
+      share:(_chat,fields)=>sent.push(fields),date:String});
+  await assert.rejects(stage(s,true), /ya no está disponible/);
+  assert.deepEqual(sent,[]);
+  assert.equal(s.overview.form.nativeAvailable,false);
+  s.api=async()=>({token,pending,nativeAvailable:true,nativeLimited:true});
+  await stage(s,false);
+  assert.match(sent[0].text,/envio\.html#/);
+  assert(!sent[0].shippingFlow);
+  await stage(s,true);
+  assert.equal(sent[1].shippingFlow.token,token);
+  assert.equal(sent[1].text,undefined);
+  assert.equal(s.overview.form.nativeLimited,true);
+});
+
 function fixture(channel = "whatsapp") {
   const frames = [], received = [], requests = [], messages = [], notices = [], downloads = [];
   const chat = {id:"chat",name:"Ejemplo",phone:"5500000000",contactId:"contact",businessAccountId:"cuenta",channel};
@@ -92,6 +132,30 @@ test("La propuesta queda enfocada en el chat de Guías, sin cerrar la guía ni e
   assert.equal(s.focused,true);
   s.close();
   await assert.rejects(s.callbacks.share("chat",{text:"Otro"},valid),/sesión/);
+});
+
+test("Una solicitud nativa nunca pasa al editor de texto cuando falta soporte, cambia de cliente o usa otro canal",async()=>{
+  const fields={shippingFlow:{id:"pending",token:"b".repeat(64),expiresAt:"2035-05-05T00:00Z"}};
+  for(const channel of ["whatsapp","messenger","instagram"]){
+    const s=fixture(channel);
+    await assert.rejects(s.callbacks.share("chat",fields,valid),/formulario/);
+    const native=[];
+    s.ctx.chatComposer.prepareShippingFlow=(id,flow)=>{native.push({id,flow});return true;};
+    if(channel==="whatsapp"){
+      await s.callbacks.share("chat",fields,valid);
+      assert.deepEqual(native,[{id:"chat",flow:fields.shippingFlow}]);
+      s.nextFrame();
+      assert.equal(s.focused,true);
+      assert.deepEqual(s.notices,[]);
+    } else {
+      await assert.rejects(s.callbacks.share("chat",fields,valid),/formulario/);
+      assert.deepEqual(native,[]);
+    }
+    s.chat.contactId="otro";
+    await assert.rejects(s.callbacks.share("chat",fields,valid),/sesión/);
+    assert.deepEqual(s.received,[]);
+    assert.deepEqual(s.requests,[]);
+  }
 });
 
 test("No mueve el foco si se abre un visor encima de Guías",async()=>{

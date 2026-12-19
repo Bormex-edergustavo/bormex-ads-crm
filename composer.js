@@ -2,6 +2,21 @@ function replyItemReady(item) {
   return !item.error && (item.type === "text" ? !!item.text.trim() : !!item.prepared);
 }
 
+const shippingFlowText = "Para preparar tu guía de envío, completa los datos de quien recibe el paquete.";
+function shippingFlowRecipient({id,channel,contactId,phone,businessAccountId}) {
+  return JSON.stringify([id,channel,contactId,phone,businessAccountId]);
+}
+
+function shippingFlowProblem(draft) {
+  const flow = draft.shippingFlow;
+  if (draft.conversation.channel !== "whatsapp" || flow.recipient !== shippingFlowRecipient(draft.conversation) ||
+      !/^[a-f0-9]{64}$/.test(flow.token) || draft.reply || draft.items.length || draft.text !== shippingFlowText) {
+    return "El borrador cambió. Retíralo y vuelve a pedir los datos desde Guías.";
+  }
+  if (!(Date.parse(flow.expiresAt) > Date.now())) return "El formulario venció. Retíralo y prepara otro desde Guías.";
+  return "";
+}
+
 // Each submission owns a fixed recipient and an ordered list. Never retry /messages in
 // the background. Only an explicit rejection or a failed upload is safe to retry.
 async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
@@ -11,8 +26,13 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
     phone, contactId, name, customName: customName || "",
   };
   const total = draft.items.length;
+  const flow = draft.shippingFlow;
   if (draft.sending || draft.disposed || draft.uncertain || (!total && !draft.text.trim()) ||
       !draft.items.every(replyItemReady)) return;
+  if (flow) {
+    const problem = shippingFlowProblem(draft);
+    if (problem) throw new Error(problem);
+  }
   const reply = draft.reply;
   if (reply && (reply.channel !== channel || reply.conversationId !== id || !reply.id)) {
     throw new Error("La cita no pertenece a esta conversación. Selecciona otro mensaje.");
@@ -26,6 +46,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
     try {
       delta = await send({
         ...recipient, text,
+        ...(flow ? { shippingFlow: { token:flow.token } } : {}),
         ...(reply && !draft.accepted ? { replyToId: reply.id } : {}),
         ...(media ? {
           mediaType: media.type || item.type, mediaId: media.mediaId || "",
@@ -55,7 +76,7 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted }) {
   try {
     if (!total) {
       progress("Enviando mensaje…");
-      await post(draft.text.trim(), null, () => { draft.text = ""; });
+      await post(draft.text.trim(), null, () => { draft.text = ""; draft.shippingFlow = null; });
     }
     while (draft.items.length && !draft.disposed) {
       const item = draft.items[0];
@@ -134,6 +155,7 @@ function createChatComposer({
 }) {
   const byId = id => document.getElementById(id);
   const form = byId("replyForm"), input = form.elements.text, submit = byId("sendApiButton");
+  const flowHeader = form.querySelector(".shipping-flow-preview"), flowButton = form.querySelector(".shipping-flow-cta");
   const panel = form.closest(".crm-thread-panel"), picker = form.querySelector(".composer-attachments");
   const feedback = byId("replyFeedback"), thumbs = byId("replyThumbnails"), body = byId("replyPreviewBody");
   const camera = byId("replyCamera"), recording = byId("replyRecording");
@@ -198,7 +220,7 @@ function createChatComposer({
   }
 
   function replyTo(message) {
-    if (!canEdit() || !message?.id || message.status === "failed" ||
+    if (!canEdit() || active.shippingFlow || !message?.id || message.status === "failed" ||
         message.conversationId !== active.conversation.id) return false;
     const { channel } = active.conversation;
     if (!["whatsapp", "messenger", "instagram"].includes(channel) || (message.channel && message.channel !== channel)) return false;
@@ -234,14 +256,20 @@ function createChatComposer({
 
   form.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.isComposing || event.defaultPrevented ||
-        !active?.reply || !canEdit() || form.querySelector("details[open]")) return;
+        (!active?.reply && !active?.shippingFlow) || !canEdit() || form.querySelector("details[open]")) return;
     event.preventDefault();
     event.stopPropagation();
+    if (active.shippingFlow) return removeShippingFlow(active);
     cancelReply();
   });
 
   // The external wa.me link can only prefill the text. Keep the CRM draft intact.
   byId("openWhatsAppDraft").addEventListener("click", event => {
+    if (active?.shippingFlow) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (active?.reply && (input.value.trim() || active.items.length) &&
         !window.confirm("WhatsApp se abrirá sin la cita. Tu borrador se conservará aquí. ¿Continuar?")) {
       event.preventDefault();
@@ -271,6 +299,7 @@ function createChatComposer({
       skip.type = "button";
       skip.dataset.skipUncertain = "";
       skip.textContent = active.uncertain.item?.file ? "Retirar archivo sin reenviarlo" : "Retirar texto sin reenviarlo";
+      if (active.shippingFlow) skip.textContent = "Retirar formulario sin reenviarlo";
       if (active.reply) skip.textContent = "Retirar mensaje y cita sin reenviarlos";
       feedback.append(" ", skip);
     }
@@ -284,25 +313,41 @@ function createChatComposer({
   function updateButtons() {
     const draft = active, count = draft?.items.length || 0;
     const wa = draft?.conversation.channel === "whatsapp", disabled = Boolean(locked(draft));
+    const flow = Boolean(draft?.shippingFlow);
+    const flowProblem = flow && (shippingFlowProblem(draft) || (replyWindow.closed &&
+      "El plazo de WhatsApp venció. Retira este borrador y elige Preparar enlace en Guías."));
     const pending = draft && !draft.items.every(replyItemReady);
     const mixed = draft?.items.some(item => item.type === "text");
     const mic = wa && !count && !input.value.trim() && !draft.sending && !draft.uncertain;
     renderQuote();
+    form.classList.toggle("has-shipping-flow", flow);
+    if (flowHeader) flowHeader.hidden = !flow;
+    if (flowButton) flowButton.hidden = !flow;
+    if (flow) {
+      const hint = byId("shippingFlowHint");
+      const note = flowProblem || (whatsappReady ? "Se abre en WhatsApp · Revisa y pulsa Enviar" : "WhatsApp sin conexión");
+      if (hint.textContent !== note) hint.textContent = note;
+      hint.classList.toggle("is-error", Boolean(flowProblem));
+      byId("removeShippingFlow").disabled = disabled;
+      input.setAttribute("aria-describedby","shippingFlowHint");
+    } else if (input.getAttribute?.("aria-describedby") === "shippingFlowHint") {
+      input.removeAttribute("aria-describedby");
+    }
     form.classList.toggle("is-sending", Boolean(draft?.sending));
     form.querySelector(".composer-pill").hidden = !draft || !!draft.uncertain || capture?.kind === "voice";
-    picker.inert = disabled;
-    form.querySelector(".composer-emojis").inert = disabled;
-    input.readOnly = disabled;
-    byId("openWhatsAppDraft").hidden = !wa;
+    picker.inert = disabled || flow;
+    form.querySelector(".composer-emojis").inert = disabled || flow;
+    input.readOnly = disabled || flow;
+    byId("openWhatsAppDraft").hidden = !wa || flow;
     byId("recordVoice").hidden = !mic;
     picker.querySelector("[data-record-voice]").hidden = !wa;
     submit.hidden = !!mic;
-    replyWindow.updateShare(disabled ? null : draft, input.value.trim());
+    replyWindow.updateShare(disabled || flow ? null : draft, input.value.trim());
     messenger.lock(disabled);
-    submit.disabled = disabled || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
+    submit.disabled = disabled || Boolean(flowProblem) || messenger.blocked || (wa && !whatsappReady) || pending || (!count && !input.value.trim());
     const title = draft?.sending ? "Enviando…" : messenger.blocked ? "Revisa el plazo de Messenger" :
       messenger.confirmed ? "Enviar respuesta de agente" : wa && !whatsappReady ? "WhatsApp sin conexión" :
-      wa && replyWindow.closed ? "Continuar en WhatsApp" :
+      flow ? "Enviar formulario de WhatsApp" : wa && replyWindow.closed ? "Continuar en WhatsApp" :
       pending ? "Revisa los mensajes pendientes" : count > 1 ? `Enviar ${count} ${mixed ? "mensajes" : "archivos"}` : "Enviar mensaje";
     submit.setAttribute("aria-label", title);
     submit.title = title;
@@ -448,7 +493,7 @@ function createChatComposer({
     if (input.value !== text) input.value = text;
     input.placeholder = !item || item.type === "text" ? "Escribe un mensaje" : item.type === "audio" || draft.conversation.channel !== "whatsapp"
       ? "Texto aparte (opcional)" : "Añade un comentario";
-    input.setAttribute("aria-label", input.placeholder);
+    input.setAttribute("aria-label", draft?.shippingFlow ? "Formulario de envío en WhatsApp" : input.placeholder);
     showFeedback();
     updateButtons();
     sizeInput();
@@ -525,7 +570,7 @@ function createChatComposer({
   }
 
   function addFiles(draft, files, voice = false, videoOptions = {}) {
-    if (!draft || draft.disposed || draft.sending || draft.uncertain || !files.length) return;
+    if (!draft || draft.disposed || draft.sending || draft.uncertain || draft.shippingFlow || !files.length) return;
     addEntries(draft, [...files].map((file, index) => ({ file, text: index === 0 ? draft.text : "" })), voice, videoOptions);
   }
 
@@ -558,8 +603,36 @@ function createChatComposer({
     if (typeof id !== "string" || !id.trim() || capture) return false;
     const draft = drafts.get(id);
     if (!draft) return true;
-    if (locked(draft) || draft.checking || draft.stopping || draft.reply || draft.items.length || draft.text) return false;
+    if (locked(draft) || draft.checking || draft.stopping || draft.reply || draft.shippingFlow || draft.items.length || draft.text) return false;
     return draft !== active || (!input.value && !messenger.confirmed);
+  }
+
+  // Keep this capability in the originating chat's in-memory draft only.
+  // Ordinary forwards, clipboard text and wa.me cannot carry an interactive button.
+  function prepareShippingFlow(id, {token,id:requestId,expiresAt}) {
+    if (!canEdit() || active.conversation.id !== id || !canForwardTo(id) || !requestId ||
+        !flowHeader || !flowButton || !byId("shippingFlowHint") || active.conversation.channel !== "whatsapp" ||
+        !/^[a-f0-9]{64}$/.test(token) || !(Date.parse(expiresAt)>Date.now())) return false;
+    active.shippingFlow = {id:requestId,token,expiresAt,recipient:shippingFlowRecipient(active.conversation)};
+    active.text = shippingFlowText;
+    form.querySelectorAll("details").forEach(menu => { menu.open = false; });
+    setFeedback(active);
+    refresh();
+    return true;
+  }
+
+  function removeShippingFlow(draft,focus=true) {
+    draft.shippingFlow = null;
+    draft.text = "";
+    setFeedback(draft);
+    refresh(draft);
+    if (focus && draft === active) input.focus({preventScroll:true});
+  }
+
+  function syncShippingFlow(chat,id) {
+    const draft = drafts.get(chat);
+    if (!draft?.shippingFlow || draft.shippingFlow.id === id || draft.sending || draft.uncertain) return;
+    removeShippingFlow(draft,false);
   }
 
   function prepareForward(id, content) {
@@ -636,7 +709,7 @@ function createChatComposer({
     }
     // A paste or mobile autocomplete can update the control before its
     // input event. Preserve that text on the source chat when switching.
-    if (active && !locked(active) && input.value) (selected(active) || active).text = input.value;
+    if (active && !locked(active) && !active.shippingFlow && input.value) (selected(active) || active).text = input.value;
     leave();
     if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
@@ -704,6 +777,7 @@ function createChatComposer({
 
   input.addEventListener("input", () => {
     if (!canEdit()) return;
+    if (active.shippingFlow) return refresh();
     const item = selected(active) || active;
     const wasEmpty = !item.text.trim();
     item.text = input.value;
@@ -730,7 +804,7 @@ function createChatComposer({
     const data = event.dataTransfer;
     if (!data?.types.includes("Files") && !data?.files.length) return;
     event.preventDefault();
-    const editable = canEdit();
+    const editable = canEdit() && !active.shippingFlow;
     panel.classList.toggle("is-dropping", editable && type !== "drop");
     if (type === "dragover") data.dropEffect = editable ? "copy" : "none";
     if (editable && type === "drop") addFiles(active, [...data.files]);
@@ -1091,6 +1165,7 @@ function createChatComposer({
       if (active.uncertain.item) dispose(active.items.shift());
       else (active.items[0] || active).text = "";
       active.reply = null;
+      active.shippingFlow = null;
       active.uncertain = null;
       active.notice = "";
       active.error = false;
@@ -1098,6 +1173,10 @@ function createChatComposer({
       return;
     }
     if (!canEdit()) return;
+    if (active.shippingFlow) {
+      if ("removeShippingFlow" in data) removeShippingFlow(active);
+      return;
+    }
     if ("cancelReply" in data) return cancelReply();
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
@@ -1171,14 +1250,19 @@ function createChatComposer({
     const pendingCheck = replyWindow.pending || messenger.pending;
     if (pendingCheck) {
       if (draft.checking) return;
-      const value = input.value, items = draft.items.map(item => ({ item, text: item.text })), reply = draft.reply;
+      const value = input.value, items = draft.items.map(item => ({ item, text: item.text })), reply = draft.reply, flow = draft.shippingFlow;
       draft.checking = true;
       const confirmed = messenger.confirmed;
       try { await pendingCheck; } finally { draft.checking = false; }
-      if (messenger.pending || confirmed !== messenger.confirmed) return;
+      if (messenger.pending || confirmed !== messenger.confirmed || flow !== draft.shippingFlow) return;
       if (view !== viewVersion || draft !== active || !canEdit() || submit.disabled || submit.hidden ||
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
+    }
+    if (draft.shippingFlow && (replyWindow.closed || shippingFlowProblem(draft) ||
+        shippingFlowRecipient(getActiveConversation()) !== draft.shippingFlow.recipient)) {
+      updateButtons();
+      return;
     }
     if (replyWindow.closed) {
       if (draft.conversation.channel === "whatsapp") {
@@ -1262,7 +1346,7 @@ function createChatComposer({
     }
   }
 
-  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, hasFiles: () => !!active?.items.some(it => it.file),
+  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, prepareShippingFlow, syncShippingFlow, hasFiles: () => !!active?.items.some(it => it.file),
     observeWindow(messages) {
       replyWindow.observe(messages);
       messenger.observe(messages);

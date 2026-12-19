@@ -126,7 +126,7 @@ const messageTools = (() => {
     return text || files[0]?.caption || "";
   }
   function canForward(m) {
-    return canRemove(m) && m.type !== "reaction" && Boolean(attachments(m).length || bodyText(m).trim());
+    return canRemove(m) && !m.shippingFlow && m.type !== "reaction" && Boolean(attachments(m).length || bodyText(m).trim());
   }
   function current(s) {
     if (s !== session || s.role !== accessRole || getActiveView() !== "crm" || !accessRole || accessRole === "guest") return;

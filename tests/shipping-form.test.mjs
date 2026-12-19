@@ -192,3 +192,71 @@ test("Una interrupción o respuesta inesperada no confirma un domicilio ni expon
   for(let i=0;i<3;i++)await f.customer("status",{},503);
   assert.equal(f.calls.length,5);
 });
+
+const {prepareShippingFlow,receiveShippingFlow} = await import("../supabase/functions/bormex-crm/shipping.mjs");
+let testAccount=6500000;
+function nativeFixture({status="PUBLISHED",quality="AVAILABLE",errorCode=141010,throws=false}={}) {
+  const account=String(++testAccount);
+  const env={PANEL_PASSWORD:"pw",SUPABASE_SERVICE_ROLE_KEY:"service",WHATSAPP_PHONE_NUMBER_ID:"77",WHATSAPP_BUSINESS_ACCOUNT_ID:account};
+  const records=new Map(),writes=[];
+  const services={
+    env:k=>env[k],
+    findChat:async id=>({id,channel:"whatsapp",phone:id.slice(9)}),
+    db:async(path,{body})=>{
+      assert.equal(path,formPath);
+      const {p_chat,p_action,p_hash,p_address,p_id}=JSON.parse(body);
+      if(p_action==="link") {
+        if(!records.has(p_chat))records.set(p_chat,{pending:{id:p_id,expiresAt},hash:p_hash});
+        const r=records.get(p_chat);
+        return Response.json({...r.pending,hash:r.hash});
+      }
+      if(p_action==="read")return Response.json(records.get(p_chat)||{});
+      assert.equal(p_action,"submit");
+      const r=Array.from(records.values()).find(x=>x.hash===p_hash);
+      if(!r?.pending)return Response.json({gone:true});
+      writes.push(p_address);
+      r.latest={id:r.pending.id,address:p_address};r.pending=null;
+      return Response.json({status:"submitted"});
+    },
+    flowAuth:async()=>({token:"wa",proof:"proof",version:"v26.0"}),
+    flowFetch:async url=>{
+      if(throws)throw Error("offline");
+      assert.equal(url.pathname,"/v26.0/"+account+"/flows");
+      const health_status={can_send_message:quality,entities:[{entity_type:"BUSINESS",can_send_message:quality,errors:[{error_code:errorCode}]}]};
+      return Response.json({data:[{id:"123",name:"Bormex - Datos de envio CRM v1",status,health_status}]});
+    }
+  };
+  const make=async(conversationId,action="form-link")=>(await shippingRoute(new Request("https://test/api/shipping",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({conversationId,action})}),"ads",services)).json();
+  return {services,writes,records,make};
+}
+test("Guías mantiene el enlace si Meta bloquea el envío, falla, o el formulario sigue en borrador",async()=>{
+  for(const config of [{status:"DRAFT"},{quality:"BLOCKED"},{quality:"LIMITED",errorCode:141006},{throws:true}]){
+    const {make,services}=nativeFixture(config),to="525500000001",conversationId="whatsapp_"+to;
+    const form=await make(conversationId);
+    assert.equal(form.nativeAvailable,false);
+    assert.match(form.token,/^[0-9a-f]{64}$/);
+    await assert.rejects(prepareShippingFlow({token:form.token,to,conversationId,role:"sales"},services),{status:503});
+  }
+});
+test("WhatsApp limitado por verificación permite opción manual con advertencia, sin mezclar solicitudes, tokens ni teléfonos",async()=>{
+  const {make,writes,records,services}=nativeFixture({quality:"LIMITED"});
+  const to="525500000001",conversationId="whatsapp_"+to,otherId="whatsapp_525500000002";
+  const form=await make(conversationId),another=await make(otherId);
+  assert.equal(form.nativeAvailable,true);assert.equal(form.nativeLimited,true);
+  const input={token:form.token,role:"sales",to,conversationId};
+  for (const invalid of [{role:"recipient"},{to:"525500000002"},{conversationId:otherId}])
+    await assert.rejects(prepareShippingFlow({...input,...invalid},services),{status:403});
+  await assert.rejects(prepareShippingFlow({...input,token:another.token},services),{status:409});
+  const flow=await prepareShippingFlow(input,services);
+  const reply={token:flow.flowToken,from:"5215500000001",conversationId,address:recipient};
+  for(const invalid of [{from:"525500000002"},{token:form.token},{token:"bmx1."+form.token},
+      {from:"525500000002",conversationId:otherId},{address:{...recipient,reference:" "}}]){
+    assert.equal((await receiveShippingFlow({...reply,...invalid},services)).accepted,false);
+  }
+  assert.equal(writes.length,0);
+  assert.deepEqual(await receiveShippingFlow(reply,services),{accepted:true});
+  assert.deepEqual(await receiveShippingFlow(reply,services),{accepted:true,duplicate:true});
+  assert.equal(writes.length,1);assert.equal(writes[0].postalCode,"06000");
+  assert.equal(records.get(otherId).pending.id,another.pending.id);
+  await assert.rejects(prepareShippingFlow(input,services),{status:409});
+});

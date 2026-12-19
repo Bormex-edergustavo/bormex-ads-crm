@@ -68,6 +68,106 @@ async function formKey(secret) {
   return async id => hex(await crypto.subtle.sign("HMAC",key,encode("bormex.shipping.recipient.v1:"+id)));
 }
 
+// For this WABA only. Resolve the published form on the server; never take
+// an id, target or launch mode from draft text. A failed lookup must leave
+// the existing single-use HTTPS form available.
+const nativeName = "Bormex - Datos de envio CRM v1";
+const flowCache = new Map();
+async function nativeForm({env, flowAuth, flowFetch=fetch}) {
+  const account=env("WHATSAPP_BUSINESS_ACCOUNT_ID");
+  if (!flowAuth || !/^\d+$/.test(account || "") || !env("WHATSAPP_PHONE_NUMBER_ID")) return null;
+  const cached=flowCache.get(account);
+  if (cached?.until>Date.now()) return cached.result;
+  const result=(async()=>{
+    try {
+      const auth=await flowAuth();
+      if (!auth?.token || !auth.proof || !/^v\d+\.\d+$/.test(auth.version)) return null;
+      const url=new URL("https://graph.facebook.com/"+auth.version+"/"+account+"/flows");
+      url.searchParams.set("fields","id,name,status,validation_errors,health_status");
+      url.searchParams.set("limit","100");
+      url.searchParams.set("appsecret_proof",auth.proof);
+      const res=await flowFetch(url,{headers:{Authorization:"Bearer "+auth.token},
+        redirect:"error",signal:AbortSignal.timeout(3000)});
+      if (!res.ok) return null;
+      const matches=(await res.json()).data.filter(r=>r.name===nativeName && r.status==="PUBLISHED");
+      if (matches.length!==1) return null;
+      const row=matches[0], health=row.health_status;
+      if (!/^\d+$/.test(row.id || "") || row.validation_errors?.length || !Array.isArray(health?.entities)) return null;
+      // Meta may permit an existing customer-service conversation while the
+      // business has limited reach. No template or automatic retry on rejection.
+      const limited=health.can_send_message==="LIMITED";
+      const restricted=health.entities.filter(e=>e.can_send_message!=="AVAILABLE");
+      if (limited) {
+        if (restricted.length!==1 || restricted[0].entity_type!=="BUSINESS" ||
+            !restricted[0].errors?.length || !restricted[0].errors.every(e=>Number(e.error_code)===141010)) return null;
+      } else if (health.can_send_message!=="AVAILABLE" || restricted.length) return null;
+      return {id:row.id,limited};
+    } catch { return null; }
+  })();
+  flowCache.set(account,{result,until:Date.now()+60000});
+  return result;
+}
+const flowPhone=value=>{
+  const digits=String(value||"").replace(/\D/g,"");
+  if (/^\d{10}$/.test(digits)) return "52"+digits;
+  if (/^521\d{10}$/.test(digits)) return "52"+digits.slice(3);
+  return /^\d{11,15}$/.test(digits) ? digits : "";
+};
+async function flowChat(services,id,phone) {
+  const normalized=flowPhone(phone);
+  if (!normalized || id!=="whatsapp_"+normalized) return false;
+  const chat=await services.findChat(id);
+  return chat?.id===id && chat.channel==="whatsapp" && flowPhone(chat.phone || chat.contactId)===normalized;
+}
+async function formRpc(db,params) {
+  const res=await db("/rest/v1/rpc/bormex_shipping_form",{method:"POST",body:JSON.stringify(params)});
+  if (!res.ok) fail(503,"No se pudo consultar el formulario de envío.");
+  return await res.json();
+}
+// A native reply cannot be submitted on the web, or applied to a second chat.
+// Both transports consume the same database row atomically (one use, 72 h).
+async function nativeTokens(services,chat,id) {
+  const tokenFor=await formKey(services.env("SUPABASE_SERVICE_ROLE_KEY"));
+  return {web:await tokenFor(uuid(id)),native:"bmx1."+await tokenFor("wa:"+chat+":"+id)};
+}
+export async function prepareShippingFlow({token,conversationId,to,role}, services) {
+  if (!["ads","sales"].includes(role) || !/^[0-9a-f]{64}$/.test(token || "") ||
+      !await flowChat(services,conversationId,to)) fail(403,"Abre el formulario desde el chat del destinatario.");
+  const {pending}=await formRpc(services.db,{p_action:"read",p_chat:conversationId});
+  if (!pending?.id) fail(409,"El formulario ya no está pendiente. Vuelve a abrir Guías.");
+  const pair=await nativeTokens(services,conversationId,pending.id);
+  if (pair.web!==token) fail(409,"El formulario cambió o corresponde a otra conversación.");
+  const flow=await nativeForm(services);
+  if (!flow) fail(503,"Formulario de WhatsApp no disponible. Puedes preparar el enlace desde Guías.");
+  return {flowId:flow.id,flowToken:pair.native};
+}
+export async function receiveShippingFlow({token,conversationId,from,address:fields},services) {
+  const rejected={accepted:false};
+  if (typeof token!=="string" || !/^bmx1\.[0-9a-f]{64}$/.test(token) ||
+      !await flowChat(services,conversationId,from)) return rejected;
+  const {pending,latest}=await formRpc(services.db,{p_action:"read",p_chat:conversationId});
+  const pair=pending?.id && await nativeTokens(services,conversationId,pending.id);
+  if (pair?.native!==token) {
+    if (latest?.id && (await nativeTokens(services,conversationId,latest.id)).native===token)
+      return {accepted:true,duplicate:true};
+    return rejected;
+  }
+  let clean;
+  try {
+    // Flow TextInput values normally arrive as strings. Keep a leading zero
+    // in postal codes and tolerate a numeric phone from some clients.
+    const phone=Number.isSafeInteger(fields?.phone) ? String(fields.phone) : fields?.phone;
+    clean=address({...fields,phone},false,true);
+  } catch(err) {
+    if (err instanceof ShippingError && err.status===400) return rejected;
+    throw err;
+  }
+  const data=await formRpc(services.db,{p_action:"submit",p_hash:await digest(pair.web),p_address:clean});
+  if (data?.status==="submitted") return {accepted:true};
+  if (data?.gone || data?.used || data?.invalid) return rejected;
+  fail(503,"No se pudo confirmar el formulario de envío.");
+}
+
 async function recipientRequest(body,db,json) {
   if (!["submit","status"].includes(body?.action) || typeof body.token !== "string" || !/^[a-f0-9]{64}$/.test(body.token)) {
     fail(410,"Este enlace no está disponible. Pide a Bormex otro formulario.");
@@ -109,7 +209,8 @@ function summary(row) {
   };
 }
 
-export async function shippingRoute(req, role, {db, findChat, env, provider=createSkydropx}) {
+export async function shippingRoute(req, role, services) {
+  const {db,findChat,env,provider=createSkydropx}=services;
   const headers = {"cache-control":"private, no-store","x-content-type-options":"nosniff"};
   const json = (v,status=200) => Response.json(v,{status,headers});
   // Only the adapter emits safe provider errors. Never return a database or
@@ -140,7 +241,8 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
     if (needsBrowser && (typeof body.deviceToken !== "string" || !/^[a-f0-9]{64}$/.test(body.deviceToken))) {
       fail(403,"Actualiza el CRM y abre Guías para autorizar este navegador desde Administración.");
     }
-    if ((await findChat(chat))?.id !== chat) fail(404,"El chat ya no está disponible.");
+    const conversation=await findChat(chat);
+    if (conversation?.id !== chat) fail(404,"El chat ya no está disponible.");
 
     async function rpc(kind, params) {
       const res = await db("/rest/v1/rpc/bormex_shipping_" + kind,{method:"POST",body:JSON.stringify(params)});
@@ -177,16 +279,22 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       }
     }
     const form = (p_action,fields={}) => rpc("form",{p_action,p_chat:chat,...fields});
+    async function delivery(info) {
+      if (!info || conversation.channel!=="whatsapp" ||
+          chat!=="whatsapp_"+flowPhone(conversation.phone || conversation.contactId)) return info;
+      const active=await nativeForm(services);
+      return {...info,nativeAvailable:!!active,nativeLimited:!!active?.limited};
+    }
     if (action==="form-link") {
       const tokenFor = await formKey(env("SUPABASE_SERVICE_ROLE_KEY"));
       const id=crypto.randomUUID();
       const pending=await form("link",{p_id:id,p_hash:await digest(await tokenFor(id))});
       const token=await tokenFor(uuid(pending.id));
       if (await digest(token)!==pending.hash) fail(409,"Cancela el formulario anterior para generar un enlace nuevo.");
-      return json({token,pending:{id:pending.id,expiresAt:pending.expiresAt}});
+      return json(await delivery({token,pending:{id:pending.id,expiresAt:pending.expiresAt}}));
     }
-    if (action==="form-info") return json(await form("read"));
-    if (action==="form-seen" || action==="form-cancel") return json(await form(action.slice(5),{p_id:uuid(body.id)}));
+    if (action==="form-info") return json(await delivery(await form("read")));
+    if (action==="form-seen" || action==="form-cancel") return json(await delivery(await form(action.slice(5),{p_id:uuid(body.id)})));
     const ledger = (p_action,p_data={}) => rpc("ledger",{p_action,p_chat:chat,p_data});
     const account = (p_mode,p_credentials=null) => rpc("account",{p_mode,p_credentials});
     const clientId = env("SKYDROPX_CLIENT_ID"), clientSecret = env("SKYDROPX_CLIENT_SECRET");
@@ -194,7 +302,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
     const preset = clientId && clientSecret ? {clientId,clientSecret} : null;
     const connected = async () => Boolean(preset || (await account("check"))?.configured);
     async function overview() {
-      const [configured,history,recipientForm] = await Promise.all([connected(),ledger("history"),form("read").catch(()=>null)]);
+      const [configured,history,recipientForm] = await Promise.all([connected(),ledger("history"),form("read").then(delivery).catch(()=>null)]);
       return json({
         form:recipientForm,
         configured, canBuy:admin && configured, canConfigure:admin && !configured,

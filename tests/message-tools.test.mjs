@@ -31,6 +31,12 @@ function mount() {
 }
 const message = {id:"msg", conversationId:"c", channel:"whatsapp", direction:"inbound", text:"Contenido privado", at:"2026-12-18T12:00:00Z"};
 
+test("Un botón de formulario personal no se reenvía como si fuera texto",()=>{
+  const {actions}=mount();
+  assert.equal(actions.canForward({...message,direction:"outbound",shippingFlow:true,type:"interactive"}),false);
+  assert.equal(actions.canForward({...message,direction:"outbound",type:"text"}),true);
+});
+
 function reactionHarness() {
   const { ctx, ui } = mount();
   const target = { ...message, id:"wamid.reaction", at:new Date().toISOString() };
