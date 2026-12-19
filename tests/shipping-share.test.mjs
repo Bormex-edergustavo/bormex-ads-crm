@@ -16,6 +16,70 @@ const label = {labelId:"guia-1",tracking:"001234"};
 const valid = () => true;
 
 const shipping = readFileSync(new URL("../shipping.js",import.meta.url),"utf8");
+const proposal = runInNewContext(shipping.replace("return {create};",
+  "return {offerText,offerParts,proposalIds,proposalPreview,renewedOptions,oldProposal,rates};") + "\nwindow.BormexShipping",{window:{},TextEncoder});
+const sampleRates = n => Array.from({length:n},(_,i)=>({
+  id:"r"+i,carrier:"Paquetería "+i,service:"Envío exprés nacional",amount:150+i,days:i,insured:true
+}));
+
+test("La propuesta guarda más de tres opciones en el orden elegido y permite marcar o quitar todas",()=>{
+  const q={quoteId:"cotización",rates:sampleRates(8),options:[]};
+  const apply = index => {
+    const ids=Array.from(proposal.proposalIds(q,index));
+    q.options=ids.map(id=>q.rates.find(r=>r.id===id));
+    return ids;
+  };
+  for(const i of [3,0,5,1])apply(i);
+  const html=proposal.rates({quote:q,draft:{from:{},to:{},parcel:{}},overview:{canBuy:true}});
+  assert.equal((html.match(/data-ship="option" aria-pressed="true"/g)||[]).length,4);
+  assert.doesNotMatch(html,/disabled|hasta tres/);
+  assert.match(html,/Proponer todas/);
+  assert.deepEqual(apply(6),["r3","r0","r5","r1","r6"]);
+  assert.deepEqual(apply(0),["r3","r5","r1","r6"]);
+  assert.deepEqual(apply(),["r3","r5","r1","r6","r0","r2","r4","r7"]);
+  assert.deepEqual(Array.from(proposal.renewedOptions({...q,rates:q.rates.map(r=>({...r,id:"new-"+r.id,amount:r.amount+5}))})),
+    q.options.map(r=>"new-"+r.id));
+  assert.deepEqual(apply(),[]);
+});
+
+test("Actualizar tarifas no asigna una opción a un servicio o protección distintos aunque se repita el ID",()=>{
+  const options=sampleRates(8);
+  for(const change of [{carrier:"Otra empresa"},{service:"Otro servicio"},{insured:false},{declaredValue:900}]) {
+    const rates=options.map((r,i)=>i===6 ? {...r,...change} : r);
+    assert.equal(proposal.oldProposal({rates,options}),true);
+    assert.equal(proposal.renewedOptions({rates,options}),null);
+  }
+});
+
+test("Una propuesta que cabe conserva su texto y la protección sin dividir el borrador",()=>{
+  const rates=sampleRates(8);
+  for(const channel of ["whatsapp","messenger","instagram"]) {
+    assert.deepEqual(Array.from(proposal.offerParts(rates,channel)),[proposal.offerText(rates)]);
+  }
+});
+
+test("Los borradores largos respetan el canal sin perder ninguna tarifa ni reiniciar la numeración",()=>{
+  const rates=sampleRates(103);
+  for(const [channel,limit] of Object.entries({whatsapp:4096,messenger:2000,instagram:1000})) {
+    const parts=proposal.offerParts(rates,channel);
+    assert.ok(parts.length>1);
+    parts.forEach((part,i)=>{
+      assert.ok((channel==="instagram" ? Buffer.byteLength(part) : Array.from(part).length)<=limit);
+      assert.ok(part.includes("Parte "+(i+1)+" de "+parts.length));
+      assert.match(part,/con protección incluida/);
+      assert.match(part,/confirma al comprar/);
+    });
+    const lines=parts.join("\n").split("\n").filter(line=>/^\d+\./.test(line));
+    assert.equal(lines.length,rates.length);
+    rates.forEach((rate,i)=>{
+      assert.ok(lines[i].startsWith((i+1)+". "+rate.carrier+" · "+rate.service+" · $"+rate.amount+".00 MXN"));
+    });
+    assert.equal((proposal.proposalPreview(parts).match(/data-ship="share-part"/g)||[]).length,parts.length);
+  }
+  assert.doesNotMatch(proposal.proposalPreview(["<img src=x onerror=alert(1)>"]),/<img/);
+  assert.equal(proposal.offerParts([{...rates[0],service:"ó".repeat(600)}],"instagram").length,0);
+});
+
 const formInfo = runInNewContext(shipping.slice(shipping.indexOf("  function formInfo("),shipping.indexOf("  function newGuide("))+
   "\nformInfo",{esc:String,date:String,join:items=>items.join(", ")});
 

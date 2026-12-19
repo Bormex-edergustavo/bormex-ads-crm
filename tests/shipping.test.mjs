@@ -320,7 +320,7 @@ test('Saved quotes persist per chat with three ordered options, choice and uncha
   assert.equal(quote.revision,0);
   assert.equal(Date.parse(quote.expiresAt)-Date.parse(quote.createdAt),86400000);
   const p={quoteId:id,revision:0,rateIds:['third','rate1','other']};
-  for(const ids of [['other','other'],['1','2','3','4'],null,[1]]){
+  for(const ids of [['other','other'],['other',' other '],null,[1],['']]){
     assert.equal((await f.call('proposal',{...p,rateIds:ids})).status,400);
   }
   assert.equal((await f.call('proposal',{...p,rateIds:['bad']})).status,409);
@@ -350,6 +350,33 @@ test('Saved quotes persist per chat with three ordered options, choice and uncha
   assert.equal((await f.call('buy',{...buy,revision:3})).shipment.status,'pending');
   assert.equal((await f.call('choose',{quoteId:id,revision:3,rateId:'rate1'})).status,409);
   assert.equal((await f.call('overview')).quotes.length,0);
+});
+test('Propuestas de cuatro a todas las tarifas conservan el orden, el precio y la elección entre sesiones',async()=>{
+  const f=fixture();
+  const rates=Array.from({length:8},(_,i)=>({...rate,id:'rate'+(i+1),amount:180+i,service:'Servicio '+i}));
+  f.sky.quote=async()=>({rates,quotationId:'private-reference'});
+  const quote=await f.call('quote',{draft},'sales');
+  const ordered=[7,0,2,1,4,6,5,3].map(i=>rates[i]);
+  const rateIds=ordered.map(r=>r.id);
+  const params={quoteId:quote.quoteId,revision:0,rateIds:rateIds.slice(0,4)};
+  const first=await f.call('proposal',params,'sales');
+  assert.deepEqual(first.options,ordered.slice(0,4));
+  assert.equal((await f.call('proposal',{...params,rateIds},'ads')).status,409);
+  const all={...params,revision:first.revision,rateIds};
+  assert.equal((await f.call('proposal',all,'ads','b')).status,404);
+  assert.equal((await f.call('proposal',{...all,rateIds:[...rateIds,'foreign']})).status,409);
+  const saved=await f.call('proposal',{...all,amount:1,options:[{amount:1}]},'ads');
+  assert.deepEqual(saved.options,ordered);
+  const reopened=(await f.call('overview',{},'sales')).quotes[0];
+  assert.deepEqual(reopened.options,ordered);
+  const choice=await f.call('choose',{quoteId:id,revision:reopened.revision,rateId:reopened.options[6].id},'sales');
+  assert.deepEqual(choice.choice,ordered[6]);
+  assert.deepEqual((await f.call('overview')).quotes[0].choice,ordered[6]);
+  const smaller=await f.call('proposal',{...all,revision:choice.revision,rateIds:rateIds.slice(1)});
+  assert.deepEqual(smaller.options,ordered.slice(1));
+  const cleared=await f.call('proposal',{...all,revision:smaller.revision,rateIds:[]});
+  assert.deepEqual(cleared.options,[]);
+  assert.equal(f.purchases,0);
 });
 for (const [fail,expected] of [['timeout','uncertain'],['rejected','failed'],['finish','buying']]) {
   test('Purchase is never repeated after '+fail,async()=>{

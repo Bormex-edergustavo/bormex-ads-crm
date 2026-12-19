@@ -357,10 +357,9 @@ export async function shippingRoute(req, role, services) {
     if (action === "proposal" || action === "choose") {
       const params = {id:uuid(body.quoteId),revision:revision(body.revision)};
       if (action === "proposal") {
-        if (!Array.isArray(body.rateIds) || body.rateIds.length > 3 || new Set(body.rateIds).size !== body.rateIds.length) {
-          fail(400,"Elige hasta tres tarifas distintas para el cliente.");
-        }
+        if (!Array.isArray(body.rateIds)) fail(400,"Revisa las tarifas de la propuesta.");
         params.rateIds = body.rateIds.map(v => field(v,128,"tarifa"));
+        if (new Set(params.rateIds).size !== params.rateIds.length) fail(400,"No repitas tarifas en la propuesta.");
       } else {
         params.rateId = field(body.rateId,128,"tarifa");
       }

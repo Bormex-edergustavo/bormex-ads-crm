@@ -393,9 +393,14 @@ window.BormexShipping = (() => {
   }
 
   function matchingRate(r,rates) {
-    const exact = rates.findIndex(x => x.id === r.id);
+    // A refreshed quote can reuse an ID. Never carry a customer's selection
+    // over to a different carrier, service or protection.
+    const same = x => x.carrier === r.carrier && x.service === r.service &&
+      x.currency === r.currency && Boolean(x.insured) === Boolean(r.insured) &&
+      (!r.insured || x.declaredValue === r.declaredValue);
+    const exact = rates.findIndex(x => x.id === r.id && same(x));
     if (exact !== -1) return exact;
-    const matches = rates.filter(x => x.carrier === r.carrier && x.service === r.service);
+    const matches = rates.filter(same);
     return matches.length === 1 ? rates.indexOf(matches[0]) : -1;
   }
 
@@ -405,8 +410,66 @@ window.BormexShipping = (() => {
       "¿Cuál prefieres? La tarifa se confirma al comprar la guía."].join("\n");
   }
 
+  // A proposal is stored as one ordered selection, even when the channel
+  // needs several drafts. Keep whole rates, prices and numbering together.
+  function offerParts(options,channel) {
+    if (!options.length) return [];
+    const fits = channel === "instagram"
+      ? text => new TextEncoder().encode(text).length <= 1000
+      : text => Array.from(text).length <= (channel === "whatsapp" ? 4096 : 2000);
+    const full = offerText(options);
+    if (fits(full)) return [full];
+    const heading = "Opciones de envío" + (options[0].insured ? " con protección incluida" : "") + " y plazos estimados";
+    const end = "¿Cuál prefieres? La tarifa se confirma al comprar la guía.";
+    const lines = options.map((r,i) => {
+      const days = r.days == null ? "" : Number(r.days) === 0 ? " · mismo día" :
+        ` · ${r.days} ${Number(r.days) === 1 ? "día" : "días"}`;
+      return `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${days}`;
+    });
+    const compact = [heading,...lines,end].join("\n");
+    if (fits(compact)) return [compact];
+
+    // Reserve room for the widest possible part number before grouping.
+    const part = (rows,i,count) => [`${heading} · Parte ${i} de ${count}`,...rows,end].join("\n");
+    const groups = [];
+    let rows = [];
+    for (const line of lines) {
+      if (!fits(part([...rows,line],lines.length,lines.length))) {
+        if (!rows.length || !fits(part([line],lines.length,lines.length))) return [];
+        groups.push(rows);
+        rows = [];
+      }
+      rows.push(line);
+    }
+    groups.push(rows);
+    return groups.map((group,i) => part(group,i+1,groups.length));
+  }
+
+  function proposalIds(q,index) {
+    const ids = oldProposal(q) ? [] : q.options.map(r => r.id);
+    if (index == null) {
+      if (ids.length === q.rates.length) return [];
+      return [...new Set([...ids,...q.rates.map(r=>r.id)])];
+    }
+    const id = q.rates[index].id;
+    return ids.includes(id) ? ids.filter(x => x !== id) : [...ids,id];
+  }
+
+  function proposalPreview(parts) {
+    return `<section class="ship-card"><h3>Propuesta en ${parts.length} mensajes</h3>
+      <p>Pasa cada parte al chat y pulsa Enviar antes de preparar la siguiente. Las opciones conservan su número.</p></section>
+      ${parts.map((text,index) => `<section class="ship-card">
+        <h4>Parte ${index+1} de ${parts.length}</h4>
+        <p>${esc(text).replaceAll("\n","<br>")}</p>
+        <button type="button" class="ship-primary" data-ship="share-part" data-i="${index}">Pasar parte ${index+1} al chat</button>
+      </section>`).join("")}`;
+  }
+
   function oldProposal(q) {
-    return q.options.some(r => !q.rates.some(x => x.id === r.id && x.amount === r.amount && x.days === r.days));
+    return q.options.some(r => {
+      const live = q.rates[matchingRate(r,q.rates)];
+      return !live || live.id !== r.id || live.amount !== r.amount || live.days !== r.days;
+    });
   }
 
   // Keep the numbering if every option can be matched one-to-one. Similar
@@ -442,8 +505,9 @@ window.BormexShipping = (() => {
           ${renewedOptions(q) ? '<button type="button" data-ship="renew-options">Mantener opciones con tarifas actuales</button>' : ""}` : ""}` : ""}
     </section>
     <section class="ship-card">
-      <h3>Tarifas de Skydropx</h3>
-      <p>${q.rates.length ? "Marca hasta tres opciones. Se guardan en el orden en que las elijas." : s.draft.parcel.insured ?
+      <div class="ship-row"><h3>Tarifas de Skydropx</h3>
+        ${!stale && q.rates.length > 1 ? `<button type="button" data-ship="all-options">${!previous && q.options.length === q.rates.length ? "Quitar todas" : "Proponer todas"}</button>` : ""}</div>
+      <p>${q.rates.length ? "Marca las opciones que quieras. Se guardan en el orden en que las elijas." : s.draft.parcel.insured ?
         "No hay tarifas con protección confirmada. Revisa el valor declarado o desactiva el seguro y vuelve a cotizar." :
         "No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete."}</p>
       ${q.rates.map((r,index) => {
@@ -451,7 +515,7 @@ window.BormexShipping = (() => {
         return `<div class="ship-rate"><div><strong>${rateTitle(r)}</strong>
           <p>${delivery(r.days)}</p>${premium(r)}</div>
           <b>${price(r.amount)}</b>
-          ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}" ${pos<0 && !previous && q.options.length>=3 ? "disabled" : ""}>
+          ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}">
             ${pos>=0 ? "✓ Opción "+(pos+1) : "+ Proponer"}</button>
           <button type="button" data-ship="rate" data-i="${index}">Elegir</button>`}
         </div>`;
@@ -581,13 +645,16 @@ window.BormexShipping = (() => {
       s.balance = null;
       clearTimeout(s.watch);
       s.view = view;
+      const parts = view === "rates" || view === "parts" ? offerParts(s.quote.options,s.channel) : [];
       const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) : view === "quotes" ? quotes(s) :
+        view === "parts" ? proposalPreview(parts) :
         view === "review" ? review(s) : view === "history" ? history(s) :
         view === "devices" ? devices(s) :
         view === "error" ? '<button type="button" data-ship="retry">Volver a consultar</button>' : "";
       const footer = view === "new" ? `<span>Envío nacional · México</span><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
         view === "rates" ? `<button type="button" data-ship="back">Editar datos</button>
-          ${s.quote.quoteId ? `<button type="button" class="ship-primary" data-ship="share" ${!s.quote.options.length || oldProposal(s.quote) || expired(s.quote) ? "disabled" : ""}>Pasar al chat (${s.quote.options.length}/3)</button>` : ""}` :
+          ${s.quote.quoteId ? `<button type="button" class="ship-primary" data-ship="share" ${!s.quote.options.length || oldProposal(s.quote) || expired(s.quote) ? "disabled" : ""}>${parts.length > 1 ? "Ver "+parts.length+" mensajes" : "Pasar al chat ("+s.quote.options.length+")"}</button>` : ""}` :
+        view === "parts" ? '<button type="button" data-ship="rates">Volver a tarifas</button>' :
         view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
           ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy" aria-describedby="shipBalance" disabled>Confirmar compra · ${price(s.rate.amount)}</button>` :
           '<button type="button" class="ship-primary" data-ship="quotes">Ver cotizaciones</button>'}` : "";
@@ -609,7 +676,7 @@ window.BormexShipping = (() => {
         <div class="ship-body">
         ${s.overview && !s.overview.activation ? `<div class="ship-nav${s.overview.canManageDevices?" ship-admin":""}" role="group" aria-label="Guías de Skydropx">
           <button type="button" data-ship="new" aria-pressed="${view === "new"}">Nueva guía</button>
-          <button type="button" data-ship="quotes" aria-pressed="${["rates","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
+          <button type="button" data-ship="quotes" aria-pressed="${["rates","parts","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
           <button type="button" data-ship="history" aria-pressed="${view === "history"}">Historial (${s.overview.shipments.length})</button>
           ${s.overview.canManageDevices ? `<button type="button" data-ship="devices" aria-pressed="${view==="devices"}">Equipos</button>` : ""}
         </div>` : ""}
@@ -1342,17 +1409,17 @@ window.BormexShipping = (() => {
           $(".ship-origin summary small")?.remove();
           $("[data-origins]").replaceChildren();
           return;
+        case "all-options":
         case "option": {
           const q = s.quote;
-          if (s.view!=="rates" || !q?.rates[i]) return;
+          if (s.view!=="rates" || !q?.quoteId || (action==="option" && !q.rates[i])) return;
           if (expired(q)) return render(s,"rates","Actualiza las tarifas.",true);
-          const id = q.rates[i].id, ids = oldProposal(q) ? [] : q.options.map(r => r.id);
-          const rateIds = ids.includes(id) ? ids.filter(r => r!==id) : [...ids,id];
-          if (rateIds.length > 3) return;
+          const rateIds = proposalIds(q,i);
           const top = button.getBoundingClientRect().top;
           return change(s,"proposal",{rateIds},() => {
-            render(s,"rates","Propuesta guardada. Pásala al chat y pulsa Enviar cuando esté lista.");
-            const next = pane.querySelectorAll("[data-ship=option]")[i];
+            const count = s.quote.options.length;
+            render(s,"rates",count ? `Propuesta guardada con ${count} ${count===1 ? "opción" : "opciones"}.` : "Selección vacía. Conservamos la cotización.");
+            const next = action === "all-options" ? $("[data-ship=all-options]") : pane.querySelectorAll("[data-ship=option]")[i];
             if (next) {
               $(".ship-scroll").scrollTop += next.getBoundingClientRect().top - top;
               next.focus({preventScroll:true});
@@ -1368,8 +1435,16 @@ window.BormexShipping = (() => {
           render(s,"rates","Tarifas actualizadas. Verifica el precio y el plazo antes de confirmar.");
         });
         case "share":
+        case "share-part": {
+          if (s.view !== (action === "share" ? "rates" : "parts")) return;
           if (!s.quote.options.length || oldProposal(s.quote) || expired(s.quote)) return render(s,"rates","Actualiza la propuesta antes de compartirla.",true);
-          return stage(s,{text:offerText(s.quote.options)});
+          const parts = offerParts(s.quote.options,s.channel);
+          if (!parts.length) return feedback("Una tarifa es demasiado larga para este canal. Revisa la selección.",true);
+          if (action === "share" && parts.length > 1) return render(s,"parts");
+          const text = parts[action === "share" ? 0 : i];
+          if (text) return stage(s,{text});
+          return;
+        }
         case "rate":
         case "use-option":
           return pick(s,i);
