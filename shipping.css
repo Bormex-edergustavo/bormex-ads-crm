@@ -176,6 +176,18 @@
   border-block: 1px solid var(--ship-border);
 }
 #shippingPane .ship-check :is(p,h4) { margin-block: 3px; }
+#shippingPane .ship-device strong { display: block; margin-top: 4px; color: var(--ship-dark); font-size: 13px; }
+#shippingPane .ship-device [data-ship=revoke-device] { background: #fff0eb; color: #9b301d; }
+#shippingPane .ship-balance {
+  padding: 10px 13px 12px; background: #f3f9f7; border: 1px solid #d4e9e3;
+  border-radius: 13px; font-size: 13px; color: var(--ship-dark);
+}
+#shippingPane .ship-balance .ship-row { gap: 6px; margin-bottom: 7px; }
+#shippingPane .ship-balance button { padding: 7px 10px; min-height: 35px; }
+#shippingPane .ship-balance dl { display: grid; gap: 5px; margin: 0 0 6px; }
+#shippingPane .ship-balance dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; }
+#shippingPane .ship-balance dl div:last-child { border-top: 1px solid #cee3dc; margin-top: 2px; padding-top: 7px; font-weight: 650; }
+#shippingPane .ship-balance dd { margin: 0 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 650; }
 #shippingPane .ship-tag {
   font-size: 12px; font-weight: 650; border-radius: 20px; padding: 5px 10px;
   background: #ebf3ff; color: #12477b;

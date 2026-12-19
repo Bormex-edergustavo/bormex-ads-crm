@@ -223,6 +223,7 @@ export async function shippingRoute(req, role, services) {
   const {db,findChat,env,provider=createSkydropx}=services;
   const headers = {"cache-control":"private, no-store","x-content-type-options":"nosniff"};
   const json = (v,status=200) => Response.json(v,{status,headers});
+  let beforePurchase = false;
   // Only the adapter emits safe provider errors. Never return a database or
   // transport exception, including invalid JSON or a signed URL.
   const safeProvider = async operation => {
@@ -244,11 +245,14 @@ export async function shippingRoute(req, role, services) {
     if (role==="recipient") return await recipientRequest(body,db,json);
     const chat = field(body?.conversationId,512,"chat");
     const {action} = body;
-    const manage = ["devices","approve-device","revoke-device"].includes(action);
-    if ((manage || action==="buy" || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
+    const manage = ["devices","approve-device","revoke-device","grant-buy","revoke-buy"].includes(action);
+    if ((manage || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
+    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","balance","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
+    beforePurchase = action==="buy";
+    const spending = beforePurchase || action==="balance";
     const needsBrowser = !admin && !env("SALES_PANEL_PASSWORD");
-    if (needsBrowser && (typeof body.deviceToken !== "string" || !/^[a-f0-9]{64}$/.test(body.deviceToken))) {
+    const hasToken = typeof body.deviceToken==="string" && /^[a-f0-9]{64}$/.test(body.deviceToken);
+    if (!admin && (needsBrowser || spending) && !hasToken) {
       fail(403,"Actualiza el CRM y abre Guías para autorizar este navegador desde Administración.");
     }
     const conversation=await findChat(chat);
@@ -258,6 +262,7 @@ export async function shippingRoute(req, role, services) {
       const res = await db("/rest/v1/rpc/bormex_shipping_" + kind,{method:"POST",body:JSON.stringify(params)});
       if (!res.ok) fail(503,"No se pudo confirmar la operación en el CRM. Revisa el historial.");
       const data = await res.json();
+      if (data?.purchaseDenied) fail(403,"Este equipo ya no tiene permiso para comprar guías.");
       if (data?.changed) fail(409,"El formulario cambió. Actualiza los datos de este chat.");
       if (data?.protectionChanged) fail(409,"Revisa la protección y el valor declarado en la cotización actual antes de comprar.");
       if (data?.missing) fail(404,"No se encontró la guía o cotización en este chat.");
@@ -270,15 +275,17 @@ export async function shippingRoute(req, role, services) {
     }
     if (manage) {
       const result = await rpc("device",{p_action:action,p_hash:null,p_id:action==="devices" ? null : uuid(body.deviceId)});
-      return json({devices:result.devices.map(({id,code,createdAt,approvedAt,approved}) =>
-        ({id,code,createdAt,approvedAt,approved}))});
+      return json({devices:result.devices.map(({id,code,createdAt,approvedAt,approved,canBuy}) =>
+        ({id,code,createdAt,approvedAt,approved,canBuy:approved===true && canBuy===true}))});
     }
     // A legacy Sales session alone never unlocks saved addresses or files.
     // Check each operation, including the PDF, against the current grant.
-    if (needsBrowser) {
-      const hash = await digest(body.deviceToken);
-      const access = await rpc("device",{p_action:action==="overview" ? "request" : "check",p_hash:hash,p_id:null});
-      if (access?.approved !== true) {
+    let canBuy=admin, browserHash;
+    if (!admin && (needsBrowser || spending || (action==="overview" && hasToken))) {
+      browserHash = await digest(body.deviceToken);
+      const access = await rpc("device",{p_action:needsBrowser && action==="overview" ? "request" : "check",p_hash:browserHash,p_id:null});
+      canBuy = access?.approved===true && access.canBuy===true;
+      if (needsBrowser && access?.approved !== true) {
         if (access?.full) fail(429,"Hay varias solicitudes pendientes. Pide a Administración revisar Equipos.");
         if (action!=="overview" || !/^\d{8}$/.test(access?.code || "")) {
           fail(403,"Este navegador necesita autorización. Cierra Guías y vuelve a abrirla.");
@@ -287,6 +294,7 @@ export async function shippingRoute(req, role, services) {
           activation:{code:access.code,expiresAt:access.expiresAt}});
       }
     }
+    if (spending && !canBuy) fail(403,"Este equipo necesita permiso de compra para consultar el saldo y pagar guías.");
     const form = (p_action,fields={}) => rpc("form",{p_action,p_chat:chat,...fields});
     async function delivery(info) {
       if (!info || conversation.channel!=="whatsapp" ||
@@ -329,8 +337,8 @@ export async function shippingRoute(req, role, services) {
       const [configured,history,recipientForm] = await Promise.all([connected(),ledger("history"),form("read").then(delivery).catch(()=>null)]);
       return json({
         form:recipientForm,
-        configured, canBuy:admin && configured, canConfigure:admin && !configured,
-        canManageDevices:admin && !env("SALES_PANEL_PASSWORD"),
+        configured, canBuy:canBuy && configured, canConfigure:admin && !configured,
+        canManageDevices:admin,
         origin:history.origin, recipient:history.recipient, shipments:history.items.map(summary),
         quotes:(history.quotes || []).map(quoteSummary),
       });
@@ -362,6 +370,20 @@ export async function shippingRoute(req, role, services) {
     const credentials = preset || await account("read");
     if (!credentials?.clientId || !credentials?.clientSecret) fail(409,"Vincula Skydropx para continuar.");
     const sky = provider(credentials);
+    // Read from the linked account. Neither the draft nor a prior UI balance
+    // is authoritative for payment, and no wallet data is saved on a quote.
+    async function balance() {
+      let amount;
+      try { amount=await sky.balance(); }
+      catch { fail(503,"No se pudo consultar el saldo de Skydropx. Actualiza el saldo antes de pagar."); }
+      if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.round(amount*100)) ||
+          Math.round(amount*100)/100!==amount) fail(503,"Skydropx no confirmó el saldo en MXN. Actualiza el saldo.");
+      return amount;
+    }
+    if (action === "balance") {
+      const amount=await balance();
+      return json({balance:amount,currency:"MXN",checkedAt:new Date().toISOString()});
+    }
     if (action === "origins") return json({origins:await safeProvider(() => sky.origins())});
     if (action === "catalog") {
       if (!["package","consignment"].includes(body.kind)) fail(400,"Catálogo no disponible.");
@@ -392,12 +414,18 @@ export async function shippingRoute(req, role, services) {
     if (action === "buy") {
       if (body.confirm !== true || !Number.isFinite(body.amount) || body.amount <= 0) fail(400,"Confirma la tarifa y el total antes de comprar.");
       const id = uuid(body.quoteId), rateId = field(body.rateId,128,"tarifa");
+      const age=Date.now()-Date.parse(typeof body.balanceCheckedAt==="string" ? body.balanceCheckedAt : "");
+      if (!Number.isFinite(age) || age < -30000 || age > 300000) fail(412,"Actualiza el saldo de Skydropx antes de confirmar la compra.");
       // Resolve authentication before claiming a purchase. From reserve
       // through finish no execution path repeats the shipment POST.
-      await safeProvider(() => sky.verify());
+      const available=await balance();
+      if (Math.round(available*100)<Math.round(body.amount*100)) fail(402,"El saldo de Skydropx ya no alcanza para esta guía. Actualiza el saldo.");
       const protection=body.insured===true ? {insured:true,declaredValue:body.declaredValue} : {};
-      const {existing,item} = await ledger("reserve",{id,rateId,amount:body.amount,revision:revision(body.revision ?? 0),...protection});
+      const order={id,rateId,amount:body.amount,revision:revision(body.revision ?? 0),...protection};
+      const {existing,item} = admin ? await ledger("reserve",order) :
+        await rpc("device_reserve",{p_hash:browserHash,p_chat:chat,p_data:order});
       if (existing) return json({shipment:summary(item)});
+      beforePurchase=false;
       let result;
       try {
         result = await sky.buy(item.draft,item.chosen.id);
@@ -421,7 +449,7 @@ export async function shippingRoute(req, role, services) {
     const saved = await ledger("refresh",{...fresh,id});
     return json({shipment:summary(saved.item)});
   } catch (error) {
-    if (error instanceof ShippingError) return json({error:error.message},error.status);
+    if (error instanceof ShippingError) return json({error:error.message,...(beforePurchase ? {beforePurchase:true} : {})},error.status);
     if (role==="recipient") return json({error:"No se pudo confirmar la respuesta. Vuelve a intentarlo."},503);
     return json({error:"No se pudo confirmar la operación. Revisa el historial antes de repetir una compra."},503);
   }

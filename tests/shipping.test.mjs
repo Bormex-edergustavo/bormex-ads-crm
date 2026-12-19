@@ -8,7 +8,7 @@ const to = {...from,name:'Destino',company:'',postalCode:'06000',reference:''};
 const parcel = {length:30,width:20,height:15,weight:1.5,consignmentNote:'53102400',packageType:'4G'};
 const draft = {from,to,parcel,folio:'BM-test'};
 const rate = {id:'rate1',amount:219.84,currency:'MXN',carrier:'Test',service:'Estándar'};
-const buy = {quoteId:id,rateId:rate.id,amount:rate.amount,confirm:true};
+const buy = {quoteId:id,rateId:rate.id,amount:rate.amount,confirm:true,balanceCheckedAt:new Date().toISOString()};
 const credentials = {clientId:'test-id',clientSecret:'fake-credential'};
 const browser = {deviceToken:'ab'.repeat(32)};
 const otherBrowser = {deviceToken:'cd'.repeat(32)};
@@ -21,7 +21,7 @@ function deviceRegistry() {
   let seq=0;
   return ({p_action,p_hash,p_id}) => {
     const now=new Date().toISOString();
-    if(p_action==='check')return {approved:rows.get(p_hash)?.approved===true};
+    if(p_action==='check')return {approved:rows.get(p_hash)?.approved===true,canBuy:rows.get(p_hash)?.canBuy===true};
     if(p_action==='request'){
       if(!rows.has(p_hash)){
         seq++;
@@ -29,10 +29,14 @@ function deviceRegistry() {
           code:String(12345677+seq),createdAt:now,approved:false,approvedAt:null});
       }
       const row=rows.get(p_hash);
-      if(row.approved)return {approved:true};
+      if(row.approved)return {approved:true,canBuy:row.canBuy===true};
       return {approved:false,code:row.code,expiresAt:new Date(Date.parse(row.createdAt)+15*60000).toISOString()};
     }
-    if(p_action==='approve-device'||p_action==='revoke-device'){
+    if(p_action==='grant-buy'||p_action==='revoke-buy'){
+      const row=[...rows.values()].find(d=>d.id===p_id);
+      if(!row?.approved || !!row.canBuy===(p_action==='grant-buy'))return {stale:true};
+      row.canBuy=p_action==='grant-buy';
+    } else if(p_action==='approve-device'||p_action==='revoke-device'){
       const entry=[...rows].find(([,row])=>row.id===p_id);
       if(!entry||(p_action==='approve-device'&&entry[1].approved))return {stale:true};
       if(p_action==='approve-device') Object.assign(entry[1],{approved:true,approvedAt:now});
@@ -53,6 +57,10 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
       if(fail==='device')return new Response('private-internal',{status:503});
       if(fail==='device-full'&&params.p_action==='request')return ok({full:true});
       return ok(devices(params));
+    }
+    if(url==='/rest/v1/rpc/bormex_shipping_device_reserve'){
+      if(!devices({p_hash:params.p_hash,p_action:'check'}).canBuy)return ok({purchaseDenied:true});
+      params.p_action='reserve';
     }
     const {p_mode,p_credentials,p_action,p_chat,p_data:p}=params;
     if(p_mode) {
@@ -95,6 +103,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     return ok({item:row});
   };
   const sky = {
+    async balance(){return 2000;},
     async verify(){ verified++; if(denied)throw new Error("Credenciales rechazadas."); },
     async quote(){return {rates:[rate],quotationId:'external-quote'};},
     async buy(original,r) {
@@ -123,7 +132,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
   }
   return {call,sky,calls,get purchases(){return purchases;}, get verified(){return verified;}};
 }
-test('Only an authenticated administrator can link or buy. No fallback password.',async()=>{
+test('Only an authenticated administrator can link the account. Sales without a device grant cannot spend.',async()=>{
   const f=fixture({linked:false});
   assert.equal((await f.call('overview',{},'guest')).status,403);
   assert.equal((await fixture({env:{}}).call('overview')).status,403);
@@ -206,7 +215,7 @@ test('Approval applies to one browser only. Sales can quote and read the chat PD
   const pending=await f.call('overview',browser,'sales');
   const [request]=(await f.call('devices')).devices;
   const deviceId=request.id;
-  const adminActions={devices:{},'approve-device':{deviceId},'revoke-device':{deviceId},connect:credentials,buy};
+  const adminActions={devices:{},'approve-device':{deviceId},'revoke-device':{deviceId},'grant-buy':{deviceId},'revoke-buy':{deviceId},connect:credentials,buy,balance:{}};
   async function denyAdmin() {
     for(const [action,body] of Object.entries(adminActions)){
       assert.equal((await f.call(action,{...browser,...body},'sales')).status,403,action);
@@ -385,4 +394,88 @@ test("Una vista previa de administración no crea registros de compra ni expone 
   assert.equal(preview.rates[0].id,undefined);
   assert.equal(f.calls.some(c=>c.params.p_action==="quote"),false);
   assert.equal(f.purchases,0);
+});
+async function pairedBuyer() {
+  const f=fixture({env:legacy});
+  const sales=(action,body={},device=browser)=>f.call(action,{...body,...device},'sales');
+  await sales('overview');
+  const deviceId=(await f.call('devices')).devices[0].id;
+  assert.equal((await f.call('grant-buy',{deviceId})).status,409);
+  await f.call('approve-device',{deviceId});
+  assert.equal((await sales('balance',{canBuy:true,deviceId})).status,403);
+  assert.equal((await sales('grant-buy',{deviceId})).status,403);
+  const result=await f.call('grant-buy',{deviceId});
+  assert.equal(result.devices[0].canBuy,true);
+  assert.equal((await sales('overview')).canBuy,true);
+  assert.equal((await sales('overview')).canManageDevices,false);
+  assert.equal((await sales('quote',{draft})).status,200);
+  return {f,sales,deviceId};
+}
+
+test('Solo el navegador con compra concedida puede ver saldo y pagar la tarifa guardada',async()=>{
+  const {f,sales,deviceId}=await pairedBuyer();
+  await sales('overview',{},otherBrowser);
+  const other=(await f.call('devices')).devices.find(d=>d.id!==deviceId);
+  await f.call('approve-device',{deviceId:other.id});
+  assert.equal((await sales('overview',{},otherBrowser)).canBuy,false);
+  for(const action of ['balance','buy']){
+    assert.equal((await sales(action,{...buy,deviceId,canBuy:true},otherBrowser)).status,403);
+    assert.equal((await sales(action,{...buy,deviceId,deviceToken:'12345678'},{})).status,403);
+  }
+  const b=await sales('balance');
+  assert.equal(b.status,200);
+  assert.equal(b.currency,'MXN');
+  assert.equal(b.balance,2000);
+  assert.ok(Date.parse(b.checkedAt));
+  assert.equal(f.purchases,0);
+  assert.equal((await sales('buy',{...buy,confirm:false})).status,400);
+  assert.equal((await sales('buy',{...buy,amount:10})).status,409);
+  assert.equal(f.purchases,0);
+  f.sky.balance=async()=>rate.amount;
+  await Promise.all([sales('buy',buy),sales('buy',buy)]);
+  assert.equal(f.purchases,1);
+  assert.ok(f.calls.some(c=>c.url.endsWith('device_reserve')));
+  assert.ok(!JSON.stringify(f.calls).includes(browser.deviceToken));
+  assert.equal((await f.call('revoke-buy',{deviceId})).devices[0].canBuy,false);
+  assert.equal((await sales('balance')).status,403);
+  assert.equal((await sales('overview')).canBuy,false);
+  assert.equal((await sales('origins')).status,200);
+});
+
+test('Revocar mientras Skydropx consulta saldo detiene la compra antes del cargo',async()=>{
+  for(const action of ['revoke-buy','revoke-device']){
+    const {f,sales,deviceId}=await pairedBuyer();
+    f.sky.balance=async()=>{await f.call(action,{deviceId});return 500;};
+    const result=await sales('buy',buy);
+    assert.equal(result.status,403);
+    assert.equal(result.beforePurchase,true);
+    assert.equal(f.purchases,0);
+    assert.equal((await f.call('overview')).quotes.length,1);
+  }
+});
+
+test('El saldo se relee antes del cobro y un fallo o saldo insuficiente conserva la cotización',async()=>{
+  const f=fixture();
+  await f.call('quote',{draft});
+  const b=await f.call('balance');
+  assert.equal(b.balance,2000);
+  for(const balanceCheckedAt of [null,'invalid',new Date(Date.now()-310000).toISOString()]){
+    const result=await f.call('buy',{...buy,balanceCheckedAt});
+    assert.equal(result.status,412);
+    assert.equal(result.beforePurchase,true);
+  }
+  for(const amount of [0,-1,rate.amount-0.01,undefined,NaN,Infinity,0.001,'500',null]){
+    f.sky.balance=async()=>amount;
+    const result=await f.call('buy',{...buy,balanceCheckedAt:b.checkedAt,balance:6000});
+    assert.equal(result.status,[0,-1,rate.amount-0.01].includes(amount)?402:503);
+    assert.equal(result.beforePurchase,true);
+  }
+  f.sky.balance=async()=>{throw new Error('private-provider-details');};
+  assert.equal((await f.call('balance')).status,503);
+  assert.equal((await f.call('buy',buy)).status,503);
+  assert.equal(f.purchases,0);
+  assert.ok(!f.calls.some(c=>c.params.p_action==='reserve'));
+  f.sky.balance=async()=>rate.amount;
+  assert.equal((await f.call('buy',buy)).shipment.status,'pending');
+  assert.equal(f.purchases,1);
 });

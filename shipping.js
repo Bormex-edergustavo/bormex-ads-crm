@@ -231,12 +231,17 @@ window.BormexShipping = (() => {
     return ()=>lookup(true);
   }
 
-  const deviceCode = code => esc(String(code).replace(/^(\d{4})(\d{4})$/,"$1 $2"));
+  const formatDevice = code => String(code).replace(/^(\d{4})(\d{4})$/,"$1 $2");
+  const deviceCode = code => esc(formatDevice(code));
 
   function devices(s) {
     const list = approved => s.devices.filter(d=>d.approved===approved).map(d =>
-      `<div class="ship-rate"><div><b class="ship-code">${deviceCode(d.code)}</b>
-        <p>${approved ? "Autorizado" : "Solicitado"} · ${esc(date(d.approvedAt || d.createdAt))}</p></div>
+      `<div class="ship-rate ship-device" role="group" aria-label="Equipo ${deviceCode(d.code)}">
+        <div><b class="ship-code">${deviceCode(d.code)}</b>
+          <p>${approved ? "Autorizado" : "Solicitado"} · ${esc(date(d.approvedAt || d.createdAt))}</p>
+          ${approved ? `<strong>${d.canBuy===true ? "Puede comprar guías" : "Sin permiso de compra"}</strong>` : ""}</div>
+        ${approved && typeof d.canBuy==="boolean" ?
+          `<button type="button" data-ship="${d.canBuy ? "revoke-buy" : "grant-buy"}" data-device="${esc(d.id)}">${d.canBuy ? "Retirar permiso de compra" : "Permitir compras"}</button>` : ""}
         <button type="button" data-ship="${approved ? "revoke-device" : "approve-device"}"
           data-device="${esc(d.id)}" class="${approved ? "" : "ship-primary"}">${approved ? "Retirar acceso" : "Autorizar"}</button></div>`
     ).join("");
@@ -244,7 +249,7 @@ window.BormexShipping = (() => {
       <div class="ship-row"><h3>Equipos de Ventas</h3>
         <button type="button" data-ship="devices">Actualizar</button></div>
       <p>En el otro equipo, abre Guías desde cualquier chat. Autoriza solo si el número coincide con el de su pantalla.</p>
-      <div class="ship-note">El permiso aplica a todos los chats en ese navegador. Ventas podrá cotizar y consultar guías y PDF. Solo Administración puede comprar.</div>
+      <div class="ship-note">Autorizar permite cotizar y consultar guías y PDF en todos los chats de ese navegador. El permiso de compra se da por separado y permite usar el saldo de Skydropx.</div>
       <h4>Solicitudes pendientes</h4>
       ${list(false) || "<p>Sin solicitudes. Cuando abran Guías, pulsa Actualizar.</p>"}
     </section>
@@ -309,7 +314,7 @@ window.BormexShipping = (() => {
       "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
     const originReady = from.street && from.name && from.postalCode;
     return `${connection(s)}
-      ${configured && !canBuy ? '<div class="ship-note">Tu perfil permite cotizar. La compra requiere un perfil autorizado.</div>' : ""}
+      ${configured && !canBuy ? '<div class="ship-note">Puedes cotizar. Para comprar, pide a Administración el permiso de compra en Guías → Equipos.</div>' : ""}
       <form id="shippingDraft" method="dialog" autocomplete="off" novalidate>
         ${s.overview.quotes?.length ? `<div class="ship-note ship-row"><span>Última cotización · ${esc(date(s.overview.quotes[0].createdAt))}</span>
           <button type="button" data-ship="resume" data-i="0" class="ship-primary">Retomar cotización</button></div>` : ""}
@@ -438,7 +443,7 @@ window.BormexShipping = (() => {
           <button type="button" data-ship="rate" data-i="${index}">Elegir</button>`}
         </div>`;
       }).join("")}
-      ${s.overview.canBuy ? "" : "<p>Puedes guardar la elección para que administración compre la guía.</p>"}
+      ${s.overview.canBuy ? "" : "<p>Puedes guardar la elección para que alguien con permiso de compra genere la guía.</p>"}
     </section>`;
   }
 
@@ -456,8 +461,13 @@ window.BormexShipping = (() => {
         <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
       ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
       <p><strong>${cover(parcel)}</strong></p>${premium(r)}
+      ${s.overview.canBuy ? `<section class="ship-balance" aria-labelledby="shipBalanceTitle">
+        <div class="ship-row"><h4 id="shipBalanceTitle">Saldo de Skydropx</h4>
+          <button type="button" data-ship="balance">Actualizar saldo</button></div>
+        <div data-ship-balance id="shipBalance" aria-live="polite" aria-atomic="true"></div>
+      </section>` : ""}
       <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía " +
-        (parcel.insured ? "con la protección incluida en el total." : "sin protección adicional.") : "Elección guardada. Administración podrá comprar la guía cuando reciban el pago."}</p>
+        (parcel.insured ? "con la protección incluida en el total." : "sin protección adicional.") : "Elección guardada. Un equipo con permiso de compra podrá generar la guía cuando reciban el pago."}</p>
       <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
       <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
       <p>Producto · <strong data-description="consignment"></strong>Clave SAT ${esc(parcel.consignmentNote)}</p>
@@ -533,6 +543,7 @@ window.BormexShipping = (() => {
 
     function close() {
       if (session) {
+        clearTimeout(session.balanceTimer);
         clearTimeout(session.watch);
         readDraft(session);
         disposeFields(session);
@@ -550,6 +561,8 @@ window.BormexShipping = (() => {
 
     function render(s,view,notice="",error=false) {
       disposeFields(s);
+      clearTimeout(s.balanceTimer);
+      s.balance = null;
       clearTimeout(s.watch);
       s.view = view;
       const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) : view === "quotes" ? quotes(s) :
@@ -560,7 +573,7 @@ window.BormexShipping = (() => {
         view === "rates" ? `<button type="button" data-ship="back">Editar datos</button>
           ${s.quote.quoteId ? `<button type="button" class="ship-primary" data-ship="share" ${!s.quote.options.length || oldProposal(s.quote) || expired(s.quote) ? "disabled" : ""}>Pasar al chat (${s.quote.options.length}/3)</button>` : ""}` :
         view === "review" ? `<button type="button" data-ship="rates">Tarifas</button>
-          ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy">Confirmar compra · ${price(s.rate.amount)}</button>` :
+          ${s.overview.canBuy ? `<button type="button" class="ship-primary" data-ship="buy" aria-describedby="shipBalance" disabled>Confirmar compra · ${price(s.rate.amount)}</button>` :
           '<button type="button" class="ship-primary" data-ship="quotes">Ver cotizaciones</button>'}` : "";
       const inChat = dialog.open && !pane.contains(document.activeElement) && dialog.contains(document.activeElement);
       if (dialog.open && dialog.dataset.shipView !== view) {
@@ -591,6 +604,7 @@ window.BormexShipping = (() => {
       feedback(notice,error);
       if (dialog.open && !inChat) $("#shippingTitle").focus({preventScroll:true});
       if (view === "review") {
+        if (s.overview.canBuy) loadBalance(s);
         for (const label of pane.querySelectorAll("[data-description]")) {
           const kind = label.dataset.description;
           const code = s.draft.parcel[catalog.keys[kind]];
@@ -674,7 +688,7 @@ window.BormexShipping = (() => {
           return load(s,"new");
         }
         const message = err?.message || "No se pudo completar la solicitud.";
-        if (fail) fail(message);
+        if (fail) fail(message,err);
         else feedback(message,true);
       }
     }
@@ -851,12 +865,25 @@ window.BormexShipping = (() => {
 
     function manage(s,action,deviceId) {
       if (!s.overview?.canManageDevices) return;
-      if (action==="revoke-device" && !window.confirm("¿Retirar a este equipo el acceso a las guías de todos los chats?")) return;
+      if (action!=="devices") {
+        const device=s.devices?.find(d=>d.id===deviceId);
+        if (s.view!=="devices" || !device || device.approved!==(action!=="approve-device")) return;
+        const code=formatDevice(device.code);
+        if (action==="grant-buy" && (device.canBuy!==false || !window.confirm(
+          "¿Permitir compras en el equipo "+code+"? Podrá ver el saldo de Skydropx y comprar guías con cargo a ese saldo desde todos los chats."))) return;
+        if (action==="revoke-buy" && (device.canBuy!==true || !window.confirm(
+          "¿Retirar al equipo "+code+" el permiso de comprar con cargo al saldo de Skydropx? Podrá seguir cotizando y consultando guías."))) return;
+        if (action==="revoke-device" && !window.confirm("¿Retirar al equipo "+code+" todo el acceso a Guías, incluidas las compras, en todos los chats?")) return;
+      }
       readDraft(s);
       return run(s,"Consultando equipos…",()=>s.api(action,{deviceId}),result=>{
         s.devices = result.devices;
-        render(s,"devices",action==="devices" ? "" : action==="approve-device" ?
-          "Equipo autorizado. Guías se activará en el otro navegador." : "Acceso retirado.");
+        render(s,"devices",({
+          "approve-device":"Equipo autorizado para cotizar y consultar guías.",
+          "revoke-device":"Acceso retirado.",
+          "grant-buy":"Permiso de compra concedido. En ese equipo, vuelve a abrir Guías.",
+          "revoke-buy":"Permiso de compra retirado. El equipo conserva el acceso a Guías."
+        })[action]);
       });
     }
 
@@ -1014,8 +1041,54 @@ window.BormexShipping = (() => {
       });
     }
 
+    function blockPurchase(s,message) {
+      clearTimeout(s.balanceTimer);
+      s.balance=null;
+      $("[data-ship=buy]").disabled=true;
+      $("[data-ship=balance]").textContent="Reintentar consulta";
+      $("[data-ship-balance]").innerHTML=`<p class="ship-warn">${esc(message)}</p>`;
+    }
+
+    function loadBalance(s) {
+      if (session!==s || s.busy || s.view!=="review" || !s.overview.canBuy || !s.rate || buying.has(s.key)) return;
+      clearTimeout(s.balanceTimer);
+      s.balance=null;
+      const box=$("[data-ship-balance]"), pay=$("[data-ship=buy]");
+      const {amount}=s.rate;
+      // Count elapsed time, not the offset between this PC and Skydropx.
+      // The server validates checkedAt and rechecks the account at purchase.
+      const until=Date.now()+5*60_000;
+      pay.disabled=true;
+      box.textContent="Consultando saldo…";
+      return run(s,"",()=>s.api("balance"), data=>{
+        const {balance,currency,checkedAt}=data || {};
+        const available=Math.round(balance*100), cost=Math.round(amount*100);
+        if (currency!=="MXN" || !Number.isSafeInteger(available) || available/100!==balance ||
+            !Number.isSafeInteger(cost) || cost<=0 || cost/100!==amount ||
+            typeof checkedAt!=="string" || !Number.isFinite(Date.parse(checkedAt))) {
+          return blockPurchase(s,"Skydropx no devolvió un saldo válido. Vuelve a consultarlo.");
+        }
+        const rest=available-cost;
+        $("[data-ship=balance]").textContent="Actualizar saldo";
+        box.innerHTML=`<dl>
+          <div><dt>Saldo disponible</dt><dd>${price(available/100)}</dd></div>
+          <div><dt>Importe de la guía</dt><dd>${price(cost/100)}</dd></div>
+          <div class="${rest<0 ? "ship-warn" : ""}"><dt>${rest<0 ? "Faltan" : "Saldo estimado después de comprar"}</dt><dd>${price(Math.abs(rest)/100)}</dd></div>
+        </dl><small>Consultado el ${esc(date(checkedAt))}</small>`;
+        if (rest<0) return;
+        const check=s.balance={checkedAt,until,amount,rate:s.rate,quote:s.quote};
+        s.balanceTimer=setTimeout(()=>{
+          if (session===s && s.balance===check) blockPurchase(s,"Actualiza el saldo para confirmar la compra.");
+        },Math.max(0,until-Date.now()));
+        pay.disabled=false;
+      }, message=>blockPurchase(s,message+" Vuelve a consultar el saldo."));
+    }
+
     function purchase(s) {
-      if (s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
+      if (s!==session || s.busy || s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
+      const check=s.balance;
+      if (!check || s.quote!==check.quote || s.rate!==check.rate || check.amount!==s.rate.amount) return;
+      if (Date.now()>=check.until) return blockPurchase(s,"Actualiza el saldo para confirmar la compra.");
       if (expired(s.quote)) return render(s,"rates","Actualiza las tarifas antes de comprar.",true);
       const {quoteId,revision} = s.quote;
       const {id:rateId,amount} = s.rate;
@@ -1023,11 +1096,13 @@ window.BormexShipping = (() => {
       // Even if the dialog closes before a response, never offer the same
       // package as a fresh draft unless the provider rejected it explicitly.
       drafts.delete(s.key);
+      clearTimeout(s.balanceTimer);
+      s.balance=null;
       s.quote = s.rate = null;
-      run(s,"Procesando la compra. Consulta el historial si cierras esta ventana.",async () => {
+      return run(s,"Procesando la compra. Consulta el historial si cierras esta ventana.",async () => {
         try {
           const protection=s.draft.parcel.insured ? {insured:true,declaredValue:s.draft.parcel.declaredValue} : {};
-          return await s.api("buy",{quoteId,revision,rateId,amount,confirm:true,...protection});
+          return await s.api("buy",{quoteId,revision,rateId,amount,confirm:true,balanceCheckedAt:check.checkedAt,...protection});
         } finally {
           buying.delete(s.key);
         }
@@ -1044,7 +1119,14 @@ window.BormexShipping = (() => {
           s.dirty = s.restored = false;
         }
         render(s,"history");
-      }, message => {
+      }, (message,error) => {
+        if (error?.beforePurchase===true && [402,403,412,503].includes(error.status)) {
+          s.quote=check.quote;
+          s.rate=check.rate;
+          blockPurchase(s,message);
+          feedback("La compra no se inició. Consulta el saldo antes de volver a confirmar.",true);
+          return;
+        }
         s.unverified = true;
         s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
         s.dirty = s.restored = false;
@@ -1147,6 +1229,8 @@ window.BormexShipping = (() => {
         }
         case "check-device": return checkDevice(s);
         case "devices":
+        case "grant-buy":
+        case "revoke-buy":
         case "approve-device":
         case "revoke-device": return manage(s,action,button.dataset.device);
         case "locate": {
@@ -1235,6 +1319,7 @@ window.BormexShipping = (() => {
           return pick(s,i);
         case "back": return render(s,"new");
         case "rates": return render(s,"rates");
+        case "balance": return loadBalance(s);
         case "buy": if (event.detail < 2) purchase(s); return;
         case "refresh":
           return run(s,"Actualizando guía…",() => s.api("refresh",{id:item.id}), ({shipment}) => {

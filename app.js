@@ -258,6 +258,7 @@ async function api(path, options = {}) {
     const error = new Error(payload.error || "No se pudo conectar");
     error.status = response.status;
     error.uncertain = payload.uncertain;
+    if (path === "/api/shipping" && payload.beforePurchase === true) error.beforePurchase = true;
     error.code = payload.code;
     throw error;
   }

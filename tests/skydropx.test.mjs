@@ -53,6 +53,54 @@ test("OAuth en servidor, sin exponer el token, con una sola autenticación por c
   await assert.rejects(createSkydropx({ fetchImpl: () => assert.fail() }).verify(), { definitive: true });
 });
 
+test("El saldo es una lectura actual en pesos, incluso con cero o deuda", async t => {
+  const { client, calls } = fake(t, [
+    asJson({ data: { balance: 1500.5, currency: "MXN" }, meta: { country_code: "MX" } }),
+    asJson({ data: { balance: 0, currency: "MXN" }, meta: { country_code: null } }),
+    asJson({ data: { balance: -45.01, currency: "MXN" } }),
+    asJson({ data: { balance: 0.29, currency: "MXN" } }),
+  ]);
+  for (const amount of [1500.5, 0, -45.01, 0.29]) assert.equal(await client.balance(), amount);
+  assert.equal(calls.length, 5);
+  for (const call of calls.slice(1)) {
+    assert.equal(call.url, "https://api-pro.skydropx.com/api/v1/finance/credits");
+    assert.equal(call.method, "GET");
+    assert.equal(call.headers.Authorization, "Bearer token-prueba");
+    assert.equal(call.body, undefined);
+    assert.equal(call.redirect, "error");
+    assert.equal(call.cache, "no-store");
+    assert.ok(call.signal);
+  }
+});
+
+test("No presume saldo si la moneda, el país o el importe son inválidos", async t => {
+  const invalid = [
+    {}, { data: null }, { data: { balance: 100 } }, { data: { balance: 100, currency: "USD" } },
+    { data: { balance: 100, currency: "MXN" }, meta: { country_code: "CO" } },
+    ...[null, undefined, false, "", "100", [100], 0.001, Number.MAX_SAFE_INTEGER]
+      .map(balance => ({ data: { balance, currency: "MXN" } })),
+  ];
+  const { client } = fake(t, invalid.map(value => asJson(value)));
+  for (const _ of invalid) await assert.rejects(client.balance(), /saldo válido en MXN/);
+});
+
+test("Los errores de saldo no exponen detalles de la cuenta ni disparan reintentos", async t => {
+  const { client, calls } = fake(t, [
+    ...[401, 403, 409, 422, 429, 500].map(status => asJson({ errors: "dato-privado" }, status)),
+    new Response("<html>dato-privado</html>"),
+    () => { throw new Error("dato-privado"); },
+  ]);
+  for (let i = 0; i < 8; i++) {
+    await assert.rejects(client.balance(), error => {
+      assert.match(error.message, /Skydropx/);
+      assert.doesNotMatch(error.message, /dato-privado|token-prueba|secreto-prueba|compra/);
+      return true;
+    });
+    assert.equal(calls.length, i + 2);
+  }
+  assert.ok(calls.slice(1).every(call => call.method === "GET" && call.pathname === "/api/v1/finance/credits"));
+});
+
 test("La cotización envía sólo zona y medidas, espera precios finales y usa el total en pesos", async t => {
   const { client, calls, waits } = fake(t, [
     asJson({ quotation_id: "q1" }, 201),

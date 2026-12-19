@@ -1,6 +1,7 @@
 // Sólo para servidor. API v1, envíos nacionales MX de un paquete.
 // Contrato: https://app.skydropx.com/es-MX/api-docs.json
 const API = "https://api-pro.skydropx.com/api/v1";
+const CREDITS = "/finance/credits";
 const MAX_PDF = 16 * 1024 * 1024;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const field = value => typeof value === "string" ? value.trim() : Number.isSafeInteger(value) ? String(value) : "";
@@ -16,8 +17,9 @@ function apiError(status, body, path) {
     return rejected("Skydropx rechazó las credenciales. Revisa el ID y el secreto de la aplicación.");
   }
   if (status === 403) return rejected("La aplicación de Skydropx no tiene permiso para esta operación.");
-  if (status === 409) return new Error("Skydropx ya está procesando una solicitud. Revisa el envío antes de volver a comprar.");
   if (status === 429) return new Error("Skydropx alcanzó el límite de solicitudes. Espera antes de consultar de nuevo.");
+  if (path === CREDITS) return new Error("Skydropx no confirmó el saldo disponible. Vuelve a consultar.");
+  if (status === 409) return new Error("Skydropx ya está procesando una solicitud. Revisa el envío antes de volver a comprar.");
   if (status === 400 || status === 422) {
     const errors = body?.errors;
     if (body?.error_code === "DEBT_LIMIT_REACHED") return rejected("Skydropx bloqueó la compra por cargos extra pendientes.");
@@ -206,6 +208,7 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
     try {
       response = await fetchImpl(API + path, {
         method: data ? "POST" : "GET", headers, body: data ? JSON.stringify(data) : undefined,
+        ...(path === CREDITS ? { cache: "no-store" } : {}),
         signal: AbortSignal.timeout(timeout), redirect: "error",
       });
       payload = await response.json().catch(error => {
@@ -213,6 +216,7 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
         throw error;
       });
     } catch {
+      if (path === CREDITS) throw new Error("No se pudo consultar el saldo de Skydropx. Inténtalo de nuevo.");
       throw new Error("No se pudo confirmar la respuesta de Skydropx. Revisa tu cuenta antes de repetir una compra.");
     }
     if (!response.ok) throw apiError(response.status, payload, path);
@@ -245,6 +249,19 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
     nextCall = start + 525;
     if (start > now) await wait(start - now);
     return request(path, data, token, timeout);
+  }
+
+  async function balance() {
+    const { data, meta } = await api(CREDITS);
+    // El saldo ya está en pesos. Una deuda o un saldo cero son válidos.
+    // Una respuesta incompleta o imprecisa no debe autorizar una compra.
+    const amount = data?.balance;
+    const cents = Number.isFinite(amount) ? Math.round(amount * 100) : NaN;
+    if (data?.currency !== "MXN" || (meta?.country_code != null && meta.country_code !== "MX") ||
+        !Number.isSafeInteger(cents) || cents / 100 !== amount) {
+      throw new Error("Skydropx no devolvió un saldo válido en MXN.");
+    }
+    return cents / 100;
   }
 
   async function quote(draft) {
@@ -346,5 +363,5 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
     })).filter(item => item.code && item.name);
   }
 
-  return { verify, quote, buy, refresh, download, origins, catalog };
+  return { verify, balance, quote, buy, refresh, download, origins, catalog };
 }

@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+
+// Start at a selected quote, leaving the production renderer, events, session
+// guards and purchase logic in place. No network or real purchase is involved.
+const source=readFileSync(new URL("../shipping.js",import.meta.url),"utf8")
+  .replace("return {open,close,sync,clear()", "return {show(s,view){session=s;render(s,view)},open,close,sync,clear()");
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const wallet=(balance=100)=>({balance,currency:"MXN",checkedAt:new Date().toISOString()});
+const failure=(status,beforePurchase)=>Object.assign(new Error("No disponible "+status),{status,beforePurchase});
+
+function fixture() {
+  const calls=[], confirmations=[], timers=new Map();
+  const buy={}, refresh={}, box={}, note={classList:{toggle(){}}};
+  const ui={
+    "[data-ship=buy]":buy,"[data-ship=balance]":refresh,"[data-ship-balance]":box,
+    "[role=status]":note,"[data-ship=chat]":{setAttribute(){}}
+  };
+  const element=()=>({
+    classList:{toggle(){},contains(){return false}},dataset:{},
+    addEventListener(key,listener){this[key]=listener},
+    setAttribute(){},removeAttribute(){},append(){},closest(){return this},
+    querySelector:key=>ui[key],
+    querySelectorAll:key=>key.includes(":enabled")?[buy,refresh].filter(x=>!x.disabled):[],
+  });
+  const pane=element();
+  const env={
+    window:{confirm:message=>{confirmations.push(message);return env.accept}},
+    document:{getElementById:element,createElement:tag=>tag==="div"?pane:element()},
+    setTimeout(fn,ms){timers.set(fn,ms);return fn},
+    clearTimeout(fn){timers.delete(fn)}
+  };
+  runInNewContext(source,env);
+  const panel=env.window.BormexShipping.create({});
+  const s={
+    key:"chat",role:"sales",contact:{name:"Ejemplo"},
+    overview:{canBuy:true,shipments:[],quotes:[]},
+    quote:{quoteId:"cotización",revision:3,expiresAt:new Date(Date.now()+600000).toISOString()},
+    rate:{id:"r1",amount:99.99},draft:{from:{},to:{},parcel:{insured:true,declaredValue:900}},
+    api(action,data){calls.push({action,...data});return env.handle(action,data)}
+  };
+  const show=(chat=s,view="review")=>panel.show(chat,view);
+  const click=(ship,device)=>pane.click({detail:1,target:{closest:()=>({dataset:{ship,device}})}});
+  return {show,click,s,env,pane,buy,box,refresh,note,calls,confirmations,timers};
+}
+
+test("Solo los equipos autorizados pueden recibir un permiso de compra separado y confirmado",async()=>{
+  const {show,click,s,env,pane,calls,confirmations}=fixture();
+  s.overview.canManageDevices=true;
+  s.devices=[
+    {id:"pendiente",approved:false,code:"12345678",canBuy:false},
+    {id:"equipo",approved:true,code:"87654321",canBuy:false}
+  ];
+  env.handle=action=>({devices:[s.devices[0],{...s.devices[1],canBuy:action==="grant-buy"}]});
+  show(s,"devices");
+  assert.match(pane.innerHTML,/data-ship="approve-device"\s+data-device="pendiente"/);
+  assert.doesNotMatch(pane.innerHTML,/data-ship="(?:grant|revoke)-buy" data-device="pendiente"/);
+  assert.match(pane.innerHTML,/data-ship="grant-buy" data-device="equipo"/);
+  await click("grant-buy","pendiente");
+  await click("revoke-buy","equipo");
+  assert.equal(confirmations.length,0);
+  for(const action of ["grant-buy","revoke-buy"]){
+    const count=calls.length;
+    env.accept=false;
+    await click(action,"equipo");
+    assert.equal(calls.length,count);
+    assert.match(confirmations.at(-1),/8765 4321.*saldo de Skydropx/);
+    env.accept=true;
+    await click(action,"equipo");
+    assert.deepEqual(calls.at(-1),{action,deviceId:"equipo"});
+    assert.equal(s.devices[1].canBuy,action==="grant-buy");
+    assert.match(pane.innerHTML,/data-ship="revoke-device"/);
+  }
+  s.overview.canManageDevices=false;
+  await click("grant-buy","equipo");
+  assert.equal(calls.length,2);
+});
+
+test("Sin permiso no se pide el saldo y una consulta tardía no se aplica a otro chat",async()=>{
+  const {show,click,s,env,pane,calls,box,buy}=fixture();
+  let resolve;
+  env.handle=()=>new Promise(done=>resolve=done);
+  show();
+  assert.equal(buy.disabled,true);
+  await click("buy");
+  show({...s,key:"otro",busy:false,overview:{canBuy:false,shipments:[]}});
+  assert.doesNotMatch(pane.innerHTML,/data-ship="(?:balance|buy)"/);
+  resolve(wallet());
+  await tick();
+  await click("balance");
+  await click("buy");
+  assert.deepEqual(calls,[{action:"balance"}]);
+  assert.equal(box.innerHTML,undefined);
+});
+
+test("Calcula centavos, permite actualizar y exige confirmar incluso con saldo exacto",async()=>{
+  const {show,click,s,env,buy,box,calls}=fixture();
+  const checked=wallet(99.99);
+  env.handle=()=>wallet(100);
+  show();
+  await tick();
+  assert.match(box.innerHTML,/Saldo disponible.*100\.00[\s\S]*Importe de la guía.*99\.99[\s\S]*Saldo estimado.*0\.01/);
+  assert.equal(buy.disabled,false);
+  env.handle=()=>wallet(99.98);
+  await click("balance");
+  assert.match(box.innerHTML,/Faltan.*0\.01/);
+  assert.equal(buy.disabled,true);
+  await click("buy");
+  assert.equal(calls.length,2);
+  env.handle=()=>checked;
+  await click("balance");
+  assert.equal(buy.disabled,false);
+  assert.match(box.innerHTML,/Saldo estimado.*0\.00/);
+  assert.equal(calls.length,3);
+  env.handle=()=>({shipment:{id:"guía",status:"ready",amount:99.99}});
+  click("buy");
+  click("buy");
+  await tick();
+  assert.equal(calls.length,4);
+  assert.deepEqual(calls.at(-1),{action:"buy",quoteId:"cotización",revision:3,rateId:"r1",
+    amount:99.99,confirm:true,balanceCheckedAt:checked.checkedAt,insured:true,declaredValue:900});
+  assert.equal(s.view,"history");
+});
+
+test("Perder el permiso, cambiar tarifa, perder conexión o vencer la consulta bloquea el cargo",async()=>{
+  const {show,click,s,env,buy,box,calls,timers}=fixture();
+  env.handle=()=>wallet();
+  show();
+  await tick();
+  s.overview.canBuy=false;
+  await click("buy");
+  s.overview.canBuy=true;
+  s.rate.amount=88;
+  await click("buy");
+  const [[expire,ms]]=timers;
+  assert.ok(ms>290000&&ms<=300000);
+  expire();
+  assert.equal(buy.disabled,true);
+  assert.match(box.innerHTML,/Actualiza el saldo/);
+  for(const data of [null,wallet("100"),wallet(NaN),wallet(100.001),{...wallet(),currency:"USD"},{...wallet(),checkedAt:"sin fecha"},
+      failure(403),failure(503)]){
+    env.handle=()=>{if(data instanceof Error)throw data;return data};
+    await click("balance");
+    assert.equal(buy.disabled,true);
+    assert.equal(s.balance,null);
+    await click("buy");
+  }
+  assert.ok(calls.every(c=>c.action==="balance"));
+});
+
+test("Solo los rechazos expresos previos al cargo permiten consultar otra vez sin repetir la compra",async()=>{
+  for(const status of [402,403,412,503]){
+    const {show,click,s,env,box,buy,calls}=fixture();
+    env.handle=()=>wallet();
+    show();
+    await tick();
+    env.handle=()=>{throw failure(status,true)};
+    click("buy");
+    await tick();
+    assert.equal(s.view,"review");
+    assert.match(box.innerHTML,new RegExp("No disponible "+status));
+    assert.equal(buy.disabled,true);
+    await click("buy");
+    assert.deepEqual(calls.map(c=>c.action),["balance","buy"]);
+    env.handle=()=>wallet();
+    await click("balance");
+    assert.equal(buy.disabled,false);
+    assert.deepEqual(calls.map(c=>c.action),["balance","buy","balance"]);
+  }
+});
+
+test("Sin certeza de rechazo se mantiene la revisión del historial",async()=>{
+  const {show,click,s,env,note,calls}=fixture();
+  env.handle=()=>wallet();
+  show();
+  await tick();
+  env.handle=()=>{throw failure(503)};
+  await click("buy");
+  await tick();
+  assert.equal(s.view,"history");
+  assert.equal(s.unverified,true);
+  assert.match(note.textContent,/verifica el envío en Skydropx/);
+  await click("balance");
+  await click("buy");
+  assert.deepEqual(calls.map(c=>c.action),["balance","buy"]);
+});
