@@ -532,9 +532,10 @@ function forwardFixture(overrides = {}) {
   return { composer, byId, input, type, select, click, requests };
 }
 
-const flow = { token:"ab".repeat(32), id:"request", expiresAt:new Date(Date.now()+72*36e5).toISOString() };
+const flow = { token:"ab".repeat(32), id:"8d723a65-2222-4333-8444-555555555555", expiresAt:new Date(Date.now()+72*36e5).toISOString() };
+const utilityPreview="Para generar la guía de tu solicitud de envío BMX-8D723A65 de Bormex, completa la dirección de entrega y los datos de quien recibe el paquete.";
 const afterFlowCheck=()=>new Promise(resolve=>setImmediate(resolve));
-function flowFixture({open=true,send,status="pending",getShippingDevice}={}) {
+function flowFixture({open=true,send,status="pending",getShippingDevice,utilityText=utilityPreview}={}) {
   const posts=[],checks=[];
   const ui=forwardFixture({
     getShippingDevice,
@@ -542,7 +543,7 @@ function flowFixture({open=true,send,status="pending",getShippingDevice}={}) {
       if (path.endsWith("/window")) return {open:typeof open==="function"?open():open};
       if (path==="/api/shipping") {
         checks.push(JSON.parse(options.body));
-        return {utilityStatus:typeof status==="function"?await status():status};
+        return {utilityStatus:typeof status==="function"?await status():status,utilityText};
       }
       assert.equal(path,"/api/messages");
       const data=JSON.parse(options.body);
@@ -658,6 +659,7 @@ test("El envío fuera de plazo requiere aprobación y una confirmación por chat
   assert.ok(composer.prepareShippingFlow("target",flow));
   await afterFlowCheck();
   assert.deepEqual(checks,[{action:"flow-status",id:flow.id,conversationId:"target",deviceToken}]);
+  assert.equal(input.value,utilityPreview);
   const button=byId("sendShippingUtility");
   assert.equal(button.disabled,true);
   click({sendShippingUtility:""});
@@ -685,6 +687,19 @@ test("El envío fuera de plazo requiere aprobación y una confirmación por chat
   assert.equal(input.value,"");
   assert.equal(byId("shippingFlowWindow").hidden,true);
   composer.reset();
+});
+
+test("Un texto sin el folio correcto o con una URL no habilita la plantilla",async()=>{
+  for(const utilityText of [null,utilityPreview.replace("8D723A65","ABCDEF12"),utilityPreview+" https://example.test/"]) {
+    const {composer,byId,click,posts,input}=flowFixture({open:false,status:"approved",utilityText});
+    assert.ok(composer.prepareShippingFlow("target",flow));
+    await afterFlowCheck();
+    assert.equal(byId("sendShippingUtility").hidden,true);
+    assert.doesNotMatch(input.value,/https?:|ABCDEF12/);
+    click({sendShippingUtility:""});
+    assert.deepEqual(posts,[]);
+    composer.reset();
+  }
 });
 
 test("Actualizar tras una respuesta vuelve al formulario directo y descarta una aprobación tardía",async()=>{

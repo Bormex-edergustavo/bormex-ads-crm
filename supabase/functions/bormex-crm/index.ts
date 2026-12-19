@@ -488,6 +488,7 @@ function shippingServices() {
   return {
     flowFetch: fetch,
     flowUtility: shippingFlowUtility,
+    flowPreview: shippingUtilityPreview,
     flowAuth: async () => {
       if (dualhookRuntimeEnabled()) return null;
       const token = whatsappSendAccessToken();
@@ -2772,16 +2773,21 @@ const SHIPPING_FLOW_TEXT = "Para preparar tu guía de envío, completa los datos
 const SHIPPING_FLOW_HEADER = "Datos de envío";
 const SHIPPING_FLOW_BUTTON = "Completar datos";
 const SHIPPING_FLOW_SCREEN = "CONTACTO";
-const SHIPPING_UTILITY_NAME = "bormex_datos_envio_v1";
+const SHIPPING_UTILITY_NAME = "bormex_solicitud_envio_folio_v1";
+const SHIPPING_UTILITY_TEXT = "Para generar la guía de tu solicitud de envío {{1}} de Bormex, completa la dirección de entrega y los datos de quien recibe el paquete.";
 const SHIPPING_UTILITY_LANGUAGE = "es_MX";
-type ShippingFlow = { flowId: string; flowToken: string; utility?: true };
+type ShippingFlow = { flowId: string; flowToken: string } & ({utility?:false} | {utility:true; reference:string});
 type ShippingChoice = { token:string; confirmUtility?:true; deviceToken?:string };
 type ShippingUtilityStatus = "approved" | "pending" | "unavailable" | "billing";
+
+function shippingUtilityPreview(reference: string) {
+  return SHIPPING_UTILITY_TEXT.replace("{{1}}", reference);
+}
 
 // Only this fixed, single-button utility template can be offered. Never use
 // a candidate supplied by the browser or reuse an approval from an earlier read.
 async function shippingFlowUtility(flowId: string): Promise<ShippingUtilityStatus> {
-  if (!/^\d+$/.test(flowId)) return "unavailable";
+  if (typeof flowId !== "string" || !/^\d+$/.test(flowId)) return "unavailable";
   try {
     const [rows, entities] = await Promise.all([
       readTemplateAccount("templates", SHIPPING_UTILITY_NAME), readTemplateAccount("health"),
@@ -2793,8 +2799,12 @@ async function shippingFlowUtility(flowId: string): Promise<ShippingUtilityStatu
     const part = (type:string) => template.components.find((c:any) => c?.type === type);
     const header = part("HEADER"), body = part("BODY"), buttons = part("BUTTONS")?.buttons;
     const button = Array.isArray(buttons) && buttons.length === 1 ? buttons[0] : null;
-    if (header?.format !== "TEXT" || header.text !== SHIPPING_FLOW_HEADER || body?.text !== SHIPPING_FLOW_TEXT ||
-        button?.type !== "FLOW" || button.text !== SHIPPING_FLOW_BUTTON || button.flow_id !== flowId ||
+    // Meta returns /flows IDs as text and may serialize the same template
+    // button ID as a number. Never round a large ID or coerce an array.
+    const buttonId = button?.flow_id;
+    if (header?.format !== "TEXT" || header.text !== SHIPPING_FLOW_HEADER || body?.text !== SHIPPING_UTILITY_TEXT ||
+        button?.type !== "FLOW" || button.text !== SHIPPING_FLOW_BUTTON ||
+        (typeof buttonId !== "string" && !Number.isSafeInteger(buttonId)) || String(buttonId) !== flowId ||
         button.flow_action !== "NAVIGATE" || button.navigate_screen !== SHIPPING_FLOW_SCREEN) return "unavailable";
     if (template.status === "PENDING") return "pending";
     if (template.status !== "APPROVED") return "unavailable";
@@ -2833,16 +2843,20 @@ async function outgoingShippingFlow(choice: ShippingChoice, conversationId: stri
       throw new HttpError(status, "Este formulario ya no está disponible para el chat. Vuelve a abrir Guías.", false);
     }
   }
-  if (!flow || !/^\d+$/.test(flow.flowId) || !/^bmx1\.[0-9a-f]{64}$/.test(flow.flowToken)) {
+  if (!flow || typeof flow.flowId !== "string" || !/^\d+$/.test(flow.flowId) || !/^bmx1\.[0-9a-f]{64}$/.test(flow.flowToken)) {
     throw new HttpError(503, "El formulario de WhatsApp no está disponible. Pulsa Actualizar en Guías.", false);
   }
   if (choice.confirmUtility) {
+    if (typeof flow.reference !== "string" || !/^BMX-[A-F0-9]{8}$/.test(flow.reference)) {
+      throw new HttpError(409, "No se pudo verificar el folio de la solicitud. Pulsa Actualizar en Guías.", false);
+    }
     const status = await shippingFlowUtility(flow.flowId);
     if (status === "pending") throw new HttpError(409, "Meta todavía revisa la plantilla del formulario. Inténtalo cuando esté aprobada.", false);
     if (status === "billing") throw new HttpError(409, "Revisa la facturación de WhatsApp Business antes de enviar el formulario.", false, 141006);
     if (status !== "approved") throw new HttpError(409, "No se pudo validar la plantilla de servicio de este formulario. Pulsa Actualizar.", false);
+    return {flowId:flow.flowId, flowToken:flow.flowToken, utility:true, reference:flow.reference};
   }
-  return {flowId:flow.flowId, flowToken:flow.flowToken, ...(choice.confirmUtility ? {utility:true} : {})};
+  return {flowId:flow.flowId, flowToken:flow.flowToken};
 }
 
 async function sendCrmMessage(body: any, role = "") {
@@ -2959,11 +2973,12 @@ async function sendCrmMessage(body: any, role = "") {
     else if (open === false) throw new HttpError(409, useFlow ? "Terminó el plazo de 24 horas. Pulsa Actualizar para revisar las opciones de envío del formulario." : WHATSAPP_WINDOW_ERROR, false, 131047);
     else if (useFlow && !open) throw new HttpError(409, "No se pudo confirmar el plazo de WhatsApp. Pulsa Actualizar antes de enviar.", false);
     const flow = useFlow ? await outgoingShippingFlow(body.shippingFlow, conversationId, to, role) : undefined;
-    if (utility) {
+    if (flow?.utility) {
       // The customer may have replied during the live approval and billing
       // checks. Never switch modes or start a paid send on stale history.
       const latest = await whatsappWindowHistory(conversationId,to);
       requireClosedShippingWindow(whatsappWindowState(latest.inbound, latest.rejected).open);
+      textBody = shippingUtilityPreview(flow.reference);
     }
     await pauseAdsFaq(conversationId);
     providerMessageId = shareLink ? await sendWhatsAppText(to, linkText, replyToId) : await sendWhatsAppMessage(to, textBody, media, replyToId, flow);
@@ -3080,8 +3095,10 @@ function shippingFlowMessage(to: string, flow: ShippingFlow) {
     // static button receives just the chat-specific one-use token.
     return {...recipient, type:"template", template:{
       name:SHIPPING_UTILITY_NAME, language:{code:SHIPPING_UTILITY_LANGUAGE},
-      components:[{type:"button",sub_type:"flow",index:"0",
-        parameters:[{type:"action",action:{flow_token:flow.flowToken}}]}],
+      components:[
+        {type:"body",parameters:[{type:"text",text:flow.reference}]},
+        {type:"button",sub_type:"flow",index:"0",parameters:[{type:"action",action:{flow_token:flow.flowToken}}]},
+      ],
     }};
   }
   return {...recipient, type:"interactive", interactive:{

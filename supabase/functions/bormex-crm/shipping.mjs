@@ -130,6 +130,9 @@ async function nativeTokens(services,chat,id) {
   const tokenFor=await formKey(services.env("SUPABASE_SERVICE_ROLE_KEY"));
   return {web:await tokenFor(uuid(id)),native:"bmx1."+await tokenFor("wa:"+chat+":"+id)};
 }
+// A short display reference only. Authorization still requires the full
+// chat-bound request and its single-use token.
+const formReference = id => "BMX-"+uuid(id).slice(0,8).toUpperCase();
 export async function prepareShippingFlow({token,conversationId,to,role,confirmUtility,deviceToken}, services) {
   if (!["ads","sales"].includes(role) || !/^[0-9a-f]{64}$/.test(token || "") ||
       !await flowChat(services,conversationId,to)) fail(403,"Abre el formulario desde el chat del destinatario.");
@@ -145,7 +148,7 @@ export async function prepareShippingFlow({token,conversationId,to,role,confirmU
   if (pair.web!==token) fail(409,"El formulario cambió o corresponde a otra conversación.");
   const flow=await nativeForm(services);
   if (!flow) fail(503,"Formulario de WhatsApp no disponible. Pulsa Actualizar en Guías.");
-  return {flowId:flow.id,flowToken:pair.native};
+  return {flowId:flow.id,flowToken:pair.native,...(confirmUtility ? {reference:formReference(pending.id)} : {})};
 }
 export async function receiveShippingFlow({token,conversationId,from,address:fields},services) {
   const rejected={accepted:false};
@@ -297,7 +300,8 @@ export async function shippingRoute(req, role, services) {
       if (!pending?.id || pending.id!==body.id) return json({utilityStatus:"expired"});
       const flow=await nativeForm(services);
       const status=flow && await services.flowUtility(flow.id);
-      return json({utilityStatus:["approved","pending","billing"].includes(status) ? status : "unavailable"});
+      if (status==="approved") return json({utilityStatus:status,utilityText:services.flowPreview(formReference(pending.id))});
+      return json({utilityStatus:["pending","billing"].includes(status) ? status : "unavailable"});
     }
     if (action==="form-link") {
       const tokenFor = await formKey(env("SUPABASE_SERVICE_ROLE_KEY"));

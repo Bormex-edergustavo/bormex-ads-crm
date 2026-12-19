@@ -245,9 +245,12 @@ test("El estado de plantilla corresponde sólo a la solicitud vigente y no expon
   const {pending}=await make(conversationId);
   const status=id=>make(conversationId,"flow-status",id);
   let count=0;
+  services.flowPreview=reference=>"Entrega de "+reference;
   for(const value of ["pending","approved","billing","unavailable",{token:"unexpected"}]) {
     services.flowUtility=async flowId=>{count++;assert.equal(flowId,"123");return value;};
-    assert.deepEqual(await status(pending.id),{utilityStatus:typeof value==="string"?value:"unavailable"});
+    const expected={utilityStatus:typeof value==="string"?value:"unavailable"};
+    if(value==="approved")expected.utilityText="Entrega de BMX-"+pending.id.slice(0,8).toUpperCase();
+    assert.deepEqual(await status(pending.id),expected);
   }
   assert.deepEqual(await status(id),{utilityStatus:"expired"});
   records.clear();
@@ -271,6 +274,7 @@ test("La plantilla de Ventas revalida el dispositivo en el envío, incluso si an
   await assert.rejects(prepareShippingFlow(choice,services),{status:403});
   const valid=await prepareShippingFlow({...choice,deviceToken},services);
   assert.equal(valid.flowId,"123");
+  assert.match(valid.reference,/^BMX-[A-F0-9]{8}$/);
   approved=false;
   await assert.rejects(prepareShippingFlow({...choice,deviceToken},services),{status:403});
   assert.deepEqual(await prepareShippingFlow({...choice,role:"ads"},services),valid);

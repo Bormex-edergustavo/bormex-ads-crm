@@ -735,7 +735,7 @@ function formHarness(options={}) {
     assert.equal(auth.token,'wa-send'); assert.match(auth.proof,/^[a-f0-9]{64}$/);
     assert.equal((await services.findChat(chat.id)).phone,chat.phone);
     h.prepared.push(input);
-    return {flowId:'1234',flowToken:nativeKey};
+    return {flowId:'1234',flowToken:nativeKey,...(input.confirmUtility?{reference:utilityReference}:{})};
   };
   h.c.receiveShippingFlow=async input=>{h.received.push(input);return {accepted:true};};
   h.sendForm=(extra={},headers={})=>h.request('/api/messages','POST',{channel:'whatsapp',conversationId:chat.id,
@@ -749,14 +749,16 @@ function formHarness(options={}) {
   return h;
 }
 
-const utilityName='bormex_datos_envio_v1';
+const utilityName='bormex_solicitud_envio_folio_v1';
+const utilityReference='BMX-8D723A65';
+const utilityText='Para generar la guía de tu solicitud de envío {{1}} de Bormex, completa la dirección de entrega y los datos de quien recibe el paquete.';
 const paidForm={shippingFlow:{token:browserKey,confirmUtility:true}};
 function utilityFixture(h,flowId='1234') {
   const fetch=h.c.fetch,account=h.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
   const fixture={
     rows:[{name:utilityName,language:'es_MX',category:'UTILITY',status:'APPROVED',components:[
       {type:'HEADER',format:'TEXT',text:'Datos de envío'},
-      {type:'BODY',text:shippingText},
+      {type:'BODY',text:utilityText},
       {type:'BUTTONS',buttons:[{type:'FLOW',text:'Completar datos',flow_id:flowId,flow_action:'NAVIGATE',navigate_screen:'CONTACTO'}]},
     ]}],
     health:{id:account,health_status:{entities:[{entity_type:'WABA',can_send_message:'AVAILABLE',errors:[]}]}},
@@ -797,15 +799,29 @@ await test('Guías: tras 28 horas solo permite la plantilla de servicio confirma
     assert.equal(h.faqSends().length,1);
     assert.deepEqual(JSON.parse(h.faqSends()[0].options.body),{
       messaging_account_id:h.env.WHATSAPP_BUSINESS_ACCOUNT_ID,messaging_product:'whatsapp',recipient_type:'individual',to:h.faqPhone,
-      type:'template',template:{name:utilityName,language:{code:'es_MX'},components:[{
-        type:'button',sub_type:'flow',index:'0',parameters:[{type:'action',action:{flow_token:nativeKey}}],
-      }]},
+      type:'template',template:{name:utilityName,language:{code:'es_MX'},components:[
+        {type:'body',parameters:[{type:'text',text:utilityReference}]},
+        {type:'button',sub_type:'flow',index:'0',parameters:[{type:'action',action:{flow_token:nativeKey}}]},
+      ]},
     });
-    const sent=data.messages[0];assert.equal(sent.text,shippingText);assert.equal(sent.type,'interactive');
+    const sent=data.messages[0];assert.equal(sent.text,utilityText.replace('{{1}}',utilityReference));assert.equal(sent.type,'interactive');
+    assert.equal(data.conversations[0].lastMessage,sent.text);
     assert.equal(sent.shippingFlow,true);assert.equal(sent.shippingFlowUtility,true);
     const history=JSON.stringify([data,h.calls.filter(c=>!c.url.includes('graph.facebook.com')).map(c=>c.options.body),h.errorLogs]);
     for(const value of [nativeKey,browserKey,'flow_token','envio.html','d'.repeat(64)])assert(!history.includes(value));
   }
+});
+
+await test('Guías: la plantilla usa únicamente el folio de la solicitud verificado por el servidor',async()=>{
+  const h=closedFormHarness();
+  assert.equal((await h.sendForm({shippingFlow:{...paidForm.shippingFlow,reference:utilityReference}})).status,400);
+  for(const reference of [undefined,null,'','BMX-123','BMX-123456789','BMX-abcdef11','BMX-1234567Z',[utilityReference]]){
+    h.c.prepareShippingFlow=async()=>({flowId:'1234',flowToken:nativeKey,reference});
+    const response=await h.sendForm(paidForm);
+    assert.equal(response.status,409);
+    assert.match((await response.json()).error,/folio/);
+  }
+  assert.equal(h.faqSends().length,0);assert.equal(h.utility.templateChecks,0);
 });
 
 await test('Guías: sin consentimiento exacto o sin sesión autorizada no hay cargo ni consulta de plantillas',async()=>{
@@ -826,6 +842,22 @@ await test('Guías: sin consentimiento exacto o sin sesión autorizada no hay ca
   assert.equal(h.faqSends().length,0);assert.equal(h.prepared.length,0);assert.equal(h.utility.templateChecks,0);
 });
 
+await test('Guías: el ID de Meta puede venir en texto o entero seguro y debe coincidir exactamente',async()=>{
+  const h=closedFormHarness(),button=h.utility.rows[0].components[2].buttons[0],services=h.c.shippingServices();
+  for(const id of ['7283676012345678',7283676012345678,Number.MAX_SAFE_INTEGER,'9007199254740993']){
+    button.flow_id=id;
+    assert.equal(await services.flowUtility(String(id)),'approved');
+    assert.equal(await services.flowUtility('0'+id),'unavailable');
+  }
+  for(const id of [Number.MAX_SAFE_INTEGER+1,['1234'],1234.5]){
+    button.flow_id=id;
+    assert.equal(await services.flowUtility(String(id)),'unavailable');
+  }
+  button.flow_id='1234';
+  assert.equal(await services.flowUtility(['1234']),'unavailable');
+  assert.equal(h.faqSends().length,0);
+});
+
 await test('Guías: cambios de estado, categoría, textos, botón, facturación y flujo se vuelven a comprobar al enviar',async()=>{
   for(const [expected,mutate] of [
     ['pending',row=>row.status='PENDING'],
@@ -836,6 +868,8 @@ await test('Guías: cambios de estado, categoría, textos, botón, facturación 
     ['unavailable',row=>row.components[0].text='Otro encabezado'],
     ['unavailable',row=>row.components[0].format='IMAGE'],
     ['unavailable',row=>row.components[1].text='Texto diferente'],
+    ['unavailable',row=>row.components[1].text=shippingText],
+    ['unavailable',row=>row.components[1].text=utilityText.replace('{{1}}','{{2}}')],
     ['unavailable',row=>row.components.push({type:'FOOTER',text:'Extra'})],
     ['unavailable',(row,button)=>button.text='Otro texto'],
     ['unavailable',(row,button)=>button.type='URL'],
@@ -1025,7 +1059,7 @@ for (const utility of [false,true]) await test('Guías: de la solicitud al domic
   const h=formHarness({WHATSAPP_BUSINESS_ACCOUNT_ID:utility?'432200019':'432200018'});
   if(utility) {
     h.tables.bormex_messages.get('recent').at=new Date(Date.now()-28*3600000).toISOString();
-    utilityFixture(h,'987');
+    utilityFixture(h,7283676012345678);
   }
   const original=h.c.fetch;
   h.c.prepareShippingFlow=shipping.prepareShippingFlow;
@@ -1037,7 +1071,7 @@ for (const utility of [false,true]) await test('Guías: de la solicitud al domic
       reads++;
       assert.equal(options.headers.Authorization,'Bearer wa-send');
       assert.match(url.searchParams.get('appsecret_proof'),/^[0-9a-f]{64}$/);
-      return Response.json({data:[{name:'Bormex - Datos de envio CRM v1',id:'987',status:'PUBLISHED',
+      return Response.json({data:[{name:'Bormex - Datos de envio CRM v1',id:'7283676012345678',status:'PUBLISHED',
         validation_errors:[],health_status:{can_send_message:'AVAILABLE',entities:[{entity_type:'FLOW',can_send_message:'AVAILABLE'}]}}]});
     }
     if(url.hostname==='storage.test' && url.pathname.endsWith('/rpc/bormex_shipping_form')){
@@ -1058,11 +1092,16 @@ for (const utility of [false,true]) await test('Guías: de la solicitud al domic
   const query=(action,id)=>h.request('/api/shipping','POST',{action,id,conversationId:h.faqCid},true,{'content-type':'application/json'});
   const form=await accepted(await query('form-link'));
   assert(form.nativeAvailable);assert.equal(reads,1);assert.equal(h.faqSends().length,0);
-  if(utility) assert.deepEqual(await accepted(await query('flow-status',form.pending.id)),{utilityStatus:'approved'});
+  const reference='BMX-'+form.pending.id.slice(0,8).toUpperCase();
+  const preview=utilityText.replace('{{1}}',reference);
+  if(utility) assert.deepEqual(await accepted(await query('flow-status',form.pending.id)),{utilityStatus:'approved',utilityText:preview});
   const delta=await accepted(await h.sendForm({shippingFlow:{token:form.token,...(utility?{confirmUtility:true}:{})}}));
   const payload=JSON.parse(h.faqSends()[0].options.body);
-  const {flow_token}=utility?payload.template.components[0].parameters[0].action:payload.interactive.action.parameters;
-  if(!utility)assert.equal(payload.interactive.action.parameters.flow_id,'987');
+  const {flow_token}=utility?payload.template.components[1].parameters[0].action:payload.interactive.action.parameters;
+  if(utility)assert.deepEqual(payload.template.components[0],{type:'body',parameters:[{type:'text',text:reference}]});
+  assert.equal(delta.messages[0].text,utility?preview:shippingText);
+  assert.equal(delta.conversations[0].lastMessage,delta.messages[0].text);
+  if(!utility)assert.equal(payload.interactive.action.parameters.flow_id,'7283676012345678');
   assert.match(flow_token,/^bmx1\.[a-f0-9]{64}$/);
   assert(!flow_token.includes(form.token));assert(!JSON.stringify(delta).includes(flow_token));
   const event=h.formPayload(),message=event.entry[0].changes[0].value.messages[0];

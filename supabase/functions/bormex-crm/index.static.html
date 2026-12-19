@@ -9029,6 +9029,12 @@ function createChatComposer({
         action:"flow-status", conversationId:draft.conversation.id, id:flow.id, ...getShippingDevice(),
       })});
       check.status = ["approved","pending","expired","billing"].includes(result?.utilityStatus) ? result.utilityStatus : "unavailable";
+      if (check.status === "approved") {
+        const reference = "BMX-" + flow.id.slice(0,8).toUpperCase();
+        if (typeof result.utilityText === "string" && result.utilityText.includes(reference) &&
+            !/https?:|www\./i.test(result.utilityText)) check.preview = result.utilityText;
+        else check.status = "unavailable";
+      }
     } catch (error) {
       check.status = error.status === 403 ? "unauthorized" : "unavailable";
     } finally {
@@ -9064,6 +9070,11 @@ function createChatComposer({
     if (flowButton) flowButton.hidden = !flow;
     if (flow) {
       const hint = byId("shippingFlowHint");
+      const preview = approved ? utilityCheck.preview : draft.text;
+      if (input.value !== preview) {
+        input.value = preview;
+        sizeInput();
+      }
       const note = flowProblem || (!whatsappReady ? "WhatsApp sin conexión" :
         replyWindow.pending ? "Comprobando el plazo de WhatsApp…" :
         replyWindow.open ? "Se abre en WhatsApp · Revisa y pulsa Enviar" :
