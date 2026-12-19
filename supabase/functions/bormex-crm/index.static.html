@@ -15599,14 +15599,7 @@ window.BormexShipping = (() => {
       if (dialog.open && !inChat) $("#shippingTitle").focus({preventScroll:true});
       if (view === "review") {
         if (s.overview.canBuy) loadBalance(s);
-        for (const label of pane.querySelectorAll("[data-description]")) {
-          const kind = label.dataset.description;
-          const code = s.draft.parcel[catalog.keys[kind]];
-          const active = () => session===s && s.view==="review" && label.isConnected;
-          s.search.description(kind,code,active).then(name=>{
-            if (active() && name) label.textContent = name+" · ";
-          }).catch(()=>{}); // A saved quote remains usable if the catalog is offline.
-        }
+        else describeParcel(s);
       }
       if (view === "new") {
         chat.locate(s);
@@ -15630,6 +15623,24 @@ window.BormexShipping = (() => {
         loadOrigins(s,true);
       }
       if (view==="new" && s.overview.activation) watchApproval(s);
+    }
+
+    // Saved quotes may need two catalog requests. Give the balance priority
+    // and resolve the optional names one by one without blocking payment.
+    async function describeParcel(s) {
+      for (const label of pane.querySelectorAll("[data-description]")) {
+        const active = () => session===s && s.view==="review" && label.isConnected;
+        if (!active() || s.busy || label.dataset.loading) return;
+        if (label.textContent) continue;
+        const kind = label.dataset.description;
+        const code = s.draft.parcel[catalog.keys[kind]];
+        label.dataset.loading = "true";
+        try {
+          const name = await s.search.description(kind,code,active);
+          if (active() && name) label.textContent = name+" · ";
+        } catch { /* The codes are still shown when the catalog is offline. */ }
+        finally { delete label.dataset.loading; }
+      }
     }
 
     // Suggest the business addresses without defaulting to the first sender
@@ -16049,12 +16060,24 @@ window.BormexShipping = (() => {
       s.balance=null;
       const box=$("[data-ship-balance]"), pay=$("[data-ship=buy]");
       const {amount}=s.rate;
+      const quoteId=s.quote?.quoteId;
       // Count elapsed time, not the offset between this PC and Skydropx.
       // The server validates checkedAt and rechecks the account at purchase.
       const until=Date.now()+5*60_000;
       pay.disabled=true;
       box.textContent="Consultando saldo…";
-      return run(s,"",()=>s.api("balance"), data=>{
+      return run(s,"",()=>s.api("balance",quoteId ? {quoteId,revision:s.quote.revision ?? 0} : {}), data=>{
+        if (data?.shipment) {
+          const item=data.shipment;
+          if (!quoteId || s.quote?.quoteId!==quoteId || item.id!==quoteId ||
+              !["buying","pending","ready","failed","uncertain"].includes(item.status)) {
+            return blockPurchase(s,"No se pudo verificar la guía de esta cotización. Revisa el Historial antes de pagar.");
+          }
+          drafts.delete(s.key);
+          return showShipment(s,quoteId,item,item.status==="ready" && item.hasLabel && s.channel!=="instagram" ?
+            "Esta guía ya está comprada. Pulsa «Enviar guía» para preparar el PDF en el chat." :
+            "Esta cotización ya está en el Historial. Revisa el estado de la guía.");
+        }
         const {balance,currency,checkedAt}=data || {};
         const available=Math.round(balance*100), cost=Math.round(amount*100);
         if (currency!=="MXN" || !Number.isSafeInteger(available) || available/100!==balance ||
@@ -16069,13 +16092,30 @@ window.BormexShipping = (() => {
           <div><dt>Importe de la guía</dt><dd>${price(cost/100)}</dd></div>
           <div class="${rest<0 ? "ship-warn" : ""}"><dt>${rest<0 ? "Faltan" : "Saldo estimado después de comprar"}</dt><dd>${price(Math.abs(rest)/100)}</dd></div>
         </dl><small>Consultado el ${esc(date(checkedAt))}</small>`;
+        describeParcel(s);
         if (rest<0) return;
         const check=s.balance={checkedAt,until,amount,rate:s.rate,quote:s.quote};
         s.balanceTimer=setTimeout(()=>{
           if (session===s && s.balance===check) blockPurchase(s,"Actualiza el saldo para confirmar la compra.");
         },Math.max(0,until-Date.now()));
         pay.disabled=false;
-      }, message=>blockPurchase(s,message+" Vuelve a consultar el saldo."));
+      }, message=>blockPurchase(s,message+" Si ya pagaste, busca la guía en Historial."));
+    }
+
+    function showShipment(s,quoteId,shipment,notice="") {
+      s.quote = s.rate = null;
+      s.overview.quotes = s.overview.quotes.filter(q => q.quoteId !== quoteId);
+      s.autoFilled = false;
+      s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
+      if (shipment.status === "failed") {
+        drafts.set(s.key,s.draft);
+      } else {
+        s.overview.origin = s.draft.from;
+        s.overview.recipient = s.draft.to;
+        s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
+        s.dirty = s.restored = false;
+      }
+      render(s,"history",notice);
     }
 
     function purchase(s) {
@@ -16100,20 +16140,7 @@ window.BormexShipping = (() => {
         } finally {
           buying.delete(s.key);
         }
-      }, ({shipment}) => {
-        s.overview.quotes = s.overview.quotes.filter(q => q.quoteId !== quoteId);
-        s.autoFilled = false;
-        s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
-        if (shipment.status === "failed") {
-          drafts.set(s.key,s.draft);
-        } else {
-          s.overview.origin = s.draft.from;
-          s.overview.recipient = s.draft.to;
-          s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
-          s.dirty = s.restored = false;
-        }
-        render(s,"history");
-      }, (message,error) => {
+      }, ({shipment}) => showShipment(s,quoteId,shipment), (message,error) => {
         if (error?.beforePurchase===true && [402,403,412,503].includes(error.status)) {
           s.quote=check.quote;
           s.rate=check.rate;

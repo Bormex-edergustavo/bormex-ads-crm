@@ -216,10 +216,21 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
         throw error;
       });
     } catch {
-      if (path === CREDITS) throw new Error("No se pudo consultar el saldo de Skydropx. Inténtalo de nuevo.");
+      if (path === CREDITS || path === "/oauth/token") {
+        throw Object.assign(new Error("No se pudo conectar con Skydropx. Inténtalo de nuevo."), { transient:true });
+      }
       throw new Error("No se pudo confirmar la respuesta de Skydropx. Revisa tu cuenta antes de repetir una compra.");
     }
-    if (!response.ok) throw apiError(response.status, payload, path);
+    if (!response.ok) {
+      const error=apiError(response.status,payload,path);
+      if (path === CREDITS || path === "/oauth/token") {
+        error.providerStatus=response.status;
+        error.transient=[408,429,500,502,503,504].includes(response.status);
+        const after=response.headers.get("retry-after");
+        if (after) error.retryMs=/^\d+$/.test(after) ? Number(after)*1000 : Date.parse(after)-Date.now();
+      }
+      throw error;
+    }
     if (!payload || typeof payload !== "object") throw new Error("Skydropx devolvió una respuesta incompleta. Comprueba el estado en tu cuenta.");
     return payload;
   }
@@ -252,16 +263,28 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
   }
 
   async function balance() {
-    const { data, meta } = await api(CREDITS);
+    // Retry only this read, once, after a short interruption or rate limit.
+    // Never wrap a purchase, a quotation or an invalid wallet in this retry.
+    const read = () => api(CREDITS,undefined,6000);
+    const { data, meta } = await read().catch(async error=>{
+      const delay=Math.max(1100,error.retryMs ?? 0);
+      if (!error.transient || !Number.isFinite(delay) || delay>3000) throw error;
+      await wait(delay);
+      return read();
+    });
     // El saldo ya está en pesos. Una deuda o un saldo cero son válidos.
     // Una respuesta incompleta o imprecisa no debe autorizar una compra.
     const amount = data?.balance;
     const cents = Number.isFinite(amount) ? Math.round(amount * 100) : NaN;
+    const rounded = cents / 100;
+    // Al restar un cargo pueden quedar unas unidades de precisión binaria.
+    // Acotar también en pesos evita ampliar el margen para saldos grandes.
+    const tolerance = Math.min(1e-9, 4 * Number.EPSILON * Math.max(1, Math.abs(rounded)));
     if (data?.currency !== "MXN" || (meta?.country_code != null && meta.country_code !== "MX") ||
-        !Number.isSafeInteger(cents) || cents / 100 !== amount) {
+        !Number.isSafeInteger(cents) || Math.abs(rounded - amount) > tolerance) {
       throw new Error("Skydropx no devolvió un saldo válido en MXN.");
     }
-    return cents / 100;
+    return rounded;
   }
 
   async function quote(draft) {

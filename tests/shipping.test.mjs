@@ -75,6 +75,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
       return ok({id,item:row});
     }
     if(row?.chat!==p_chat||row.id!==p.id)return ok({missing:true});
+    if(p_action==='get' && row.status==='quoted')return ok({missing:true});
     if(['proposal','choose','read_quote','requote'].includes(p_action)){
       if(row.revision!==p.revision||row.status!=='quoted')return ok({stale:true});
       if(p_action==='proposal') {
@@ -477,5 +478,38 @@ test('El saldo se relee antes del cobro y un fallo o saldo insuficiente conserva
   assert.ok(!f.calls.some(c=>c.params.p_action==='reserve'));
   f.sky.balance=async()=>rate.amount;
   assert.equal((await f.call('buy',buy)).shipment.status,'pending');
+  assert.equal(f.purchases,1);
+});
+
+test('Una guía ya comprada se recupera aun si falla el saldo, sin repetir compra ni cruzar chats',async()=>{
+  const f=fixture();
+  await f.call('quote',{draft});
+  const check={quoteId:id,revision:0};
+  assert.equal((await f.call('balance',check)).balance,2000);
+  assert.equal((await f.call('balance',{...check,revision:2})).status,409);
+  assert.equal((await f.call('buy',buy)).shipment.status,'pending');
+  await f.call('refresh',{id});
+  let reads=0;
+  f.sky.balance=async()=>{reads++;throw new Error('private-offline');};
+  for(const [action,input] of [['balance',check],['buy',buy]]){
+    const r=await f.call(action,input);
+    assert.equal(r.shipment.id,id);
+    assert.equal(r.shipment.hasLabel,true);
+    assert.equal(r.shipment.tracking,'track');
+    assert.equal(r.balance,undefined);
+    assert.equal((await f.call(action,input,'ads','b')).status,404);
+    assert.equal((await f.call(action,input,'sales')).status,403);
+  }
+  assert.equal(reads,0);
+  assert.equal(f.purchases,1);
+  assert.equal(f.calls.filter(c=>c.params.p_action==='reserve').length,1);
+});
+
+test('Una reserva incierta permanece bloqueada al reabrir la cotización',async()=>{
+  const f=fixture({fail:'timeout'});
+  await f.call('quote',{draft});
+  assert.equal((await f.call('buy',buy)).shipment.status,'uncertain');
+  assert.equal((await f.call('balance',{quoteId:id})).shipment.status,'uncertain');
+  assert.equal((await f.call('buy',buy)).shipment.status,'uncertain');
   assert.equal(f.purchases,1);
 });

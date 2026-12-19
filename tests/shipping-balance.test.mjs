@@ -27,7 +27,8 @@ function fixture() {
   });
   const pane=element();
   const env={
-    window:{confirm:message=>{confirmations.push(message);return env.accept}},
+    window:{confirm:message=>{confirmations.push(message);return env.accept},
+      BormexShippingCatalog:{keys:{consignment:"consignmentNote",package:"packageType"}}},
     document:{getElementById:element,createElement:tag=>tag==="div"?pane:element()},
     setTimeout(fn,ms){timers.set(fn,ms);return fn},
     clearTimeout(fn){timers.delete(fn)}
@@ -91,8 +92,90 @@ test("Sin permiso no se pide el saldo y una consulta tardía no se aplica a otro
   await tick();
   await click("balance");
   await click("buy");
-  assert.deepEqual(calls,[{action:"balance"}]);
+  assert.deepEqual(calls,[{action:"balance",quoteId:"cotización",revision:3}]);
   assert.equal(box.innerHTML,undefined);
+});
+
+test("Al retomar, primero se verifica el saldo y luego se consultan las descripciones de una en una",async()=>{
+  const {show,click,s,env,pane,calls,buy}=fixture();
+  const labels=["consignment","package"].map(description=>({dataset:{description},isConnected:true}));
+  const original=pane.querySelectorAll;
+  pane.querySelectorAll=key=>key==="[data-description]" ? labels : original(key);
+  const requests=[];
+  s.search={description:kind=>new Promise(resolve=>requests.push({kind,resolve}))};
+  let resolve;
+  env.handle=()=>new Promise(done=>resolve=done);
+  delete s.quote.revision;
+  show();
+  assert.deepEqual(calls,[{action:"balance",quoteId:"cotización",revision:0}]);
+  assert.equal(requests.length,0);
+  resolve(wallet());
+  await tick();
+  assert.equal(buy.disabled,false);
+  assert.equal(s.busy,false);
+  assert.deepEqual(requests.map(r=>r.kind),["consignment"]);
+  requests[0].resolve("Recuerdos");
+  await tick();
+  assert.equal(labels[0].textContent,"Recuerdos · ");
+  assert.deepEqual(requests.map(r=>r.kind),["consignment","package"]);
+  env.handle=()=>({shipment:{id:s.quote?.quoteId || "cotización",status:"ready",amount:99.99}});
+  await click("buy");
+  await tick();
+  requests[1].resolve("Caja");
+  await tick();
+  assert.equal(s.view,"history");
+  assert.equal(labels[1].textContent,undefined);
+});
+
+test("Revisar una guía ya comprada muestra el PDF en Historial sin pagar ni enviar otra vez",async()=>{
+  const {show,click,s,env,pane,calls,note,buy}=fixture();
+  const shipment={id:s.quote.quoteId,status:"ready",amount:99.99,hasLabel:true,tracking:"1234"};
+  s.overview.quotes=[s.quote,{quoteId:"otra"}];
+  s.overview.shipments=[{id:"anterior"},{id:shipment.id,status:"pending"}];
+  env.handle=()=>({shipment});
+  show();
+  await tick();
+  assert.equal(s.view,"history");
+  assert.deepEqual(Array.from(s.overview.quotes,q=>q.quoteId),["otra"]);
+  assert.deepEqual(Array.from(s.overview.shipments,row=>row.id),["cotización","anterior"]);
+  assert.match(pane.innerHTML,/data-ship="send-label" data-i="0"/);
+  assert.doesNotMatch(pane.innerHTML,/data-ship="buy"/);
+  assert.match(note.textContent,/ya está comprada/);
+  assert.equal(s.quote,null);
+  assert.equal(s.balance,null);
+  assert.equal(buy.disabled,true);
+  await click("buy");
+  await click("balance");
+  assert.deepEqual(calls,[{action:"balance",quoteId:"cotización",revision:3}]);
+});
+
+test("El saldo no habilita pago ni muestra un PDF si la guía devuelta no corresponde",async()=>{
+  const {show,click,s,env,pane,calls,buy,box}=fixture();
+  env.handle=()=>({...wallet(),shipment:{id:"otra",status:"ready",hasLabel:true}});
+  show();
+  await tick();
+  assert.equal(s.view,"review");
+  assert.equal(buy.disabled,true);
+  assert.match(box.innerHTML,/Historial/);
+  assert.doesNotMatch(pane.innerHTML,/data-ship="send-label"/);
+  await click("buy");
+  assert.equal(calls.length,1);
+});
+
+test("Una consulta fallida orienta al historial y el reintento recupera una compra en proceso",async()=>{
+  const {show,click,s,env,pane,calls,box,buy}=fixture();
+  env.handle=()=>{throw new Error("No se pudo consultar el saldo de Skydropx. Actualiza el saldo antes de pagar.")};
+  show();
+  await tick();
+  assert.equal(buy.disabled,true);
+  assert.match(box.innerHTML,/Si ya pagaste.*Historial/);
+  assert.doesNotMatch(box.innerHTML,/Vuelve a consultar el saldo/);
+  env.handle=()=>({shipment:{id:s.quote.quoteId,status:"pending",amount:99.99,canRefresh:true}});
+  await click("balance");
+  assert.equal(s.view,"history");
+  assert.match(pane.innerHTML,/data-ship="refresh"/);
+  assert.doesNotMatch(pane.innerHTML,/data-ship="(?:buy|send-label)"/);
+  assert.deepEqual(calls.map(c=>c.action),["balance","balance"]);
 });
 
 test("Calcula centavos, permite actualizar y exige confirmar incluso con saldo exacto",async()=>{

@@ -73,6 +73,22 @@ test("El saldo es una lectura actual en pesos, incluso con cero o deuda", async 
   }
 });
 
+test("Normaliza el residuo binario del saldo después de un cargo sin redondear fracciones reales de centavo", async t => {
+  const valid = [
+    [1700.23 - 110.11, 1590.12],
+    [1200.12 - 120.13, 1079.99],
+    [0.1 - 0.3, -0.20],
+  ];
+  const invalid = ["1590.12", 1590.121, 1590.119, -1590.121, 1590.120000001, 1e10 + 0.000005];
+  const { client } = fake(t, [...valid.map(([raw]) => raw), ...invalid]
+    .map(balance => asJson({ data: { balance, currency: "MXN" } })));
+  for (const [raw, expected] of valid) {
+    assert.notEqual(raw, expected);
+    assert.equal(await client.balance(), expected);
+  }
+  for (const _ of invalid) await assert.rejects(client.balance(), /saldo válido en MXN/);
+});
+
 test("No presume saldo si la moneda, el país o el importe son inválidos", async t => {
   const invalid = [
     {}, { data: null }, { data: { balance: 100 } }, { data: { balance: 100, currency: "USD" } },
@@ -84,13 +100,13 @@ test("No presume saldo si la moneda, el país o el importe son inválidos", asyn
   for (const _ of invalid) await assert.rejects(client.balance(), /saldo válido en MXN/);
 });
 
-test("Los errores de saldo no exponen detalles de la cuenta ni disparan reintentos", async t => {
+test("Errores permanentes y respuestas inválidas no filtran datos ni disparan reintentos", async t => {
   const { client, calls } = fake(t, [
-    ...[401, 403, 409, 422, 429, 500].map(status => asJson({ errors: "dato-privado" }, status)),
+    ...[401, 403, 409, 422].map(status => asJson({ errors: "dato-privado" }, status)),
     new Response("<html>dato-privado</html>"),
-    () => { throw new Error("dato-privado"); },
+    new Response("{}", {status:429,headers:{"retry-after":"60"}}),
   ]);
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 6; i++) {
     await assert.rejects(client.balance(), error => {
       assert.match(error.message, /Skydropx/);
       assert.doesNotMatch(error.message, /dato-privado|token-prueba|secreto-prueba|compra/);
@@ -99,6 +115,29 @@ test("Los errores de saldo no exponen detalles de la cuenta ni disparan reintent
     assert.equal(calls.length, i + 2);
   }
   assert.ok(calls.slice(1).every(call => call.method === "GET" && call.pathname === "/api/v1/finance/credits"));
+});
+
+test("Reintenta solo el saldo una vez tras un fallo temporal y respeta Retry-After",async t=>{
+  const ok=()=>asJson({data:{balance:198.01,currency:"MXN"}});
+  const {client,calls,waits}=fake(t,[
+    new Response("{}", {status:429,headers:{"retry-after":"2"}}),ok(),
+    asJson({},503),ok(),
+    ()=>{throw new DOMException("sin red","TimeoutError");},ok(),
+    asJson({},500),asJson({secret:"dato-privado"},500),
+  ]);
+  for(let i=0;i<3;i++)assert.equal(await client.balance(),198.01);
+  await assert.rejects(client.balance(),err=>err.providerStatus===500 && !err.message.includes("dato-privado"));
+  assert.ok(waits.includes(2000));
+  assert.equal(calls.length,9);
+  assert.ok(calls.slice(1).every(c=>c.method==="GET" && c.pathname.endsWith("/finance/credits")));
+});
+
+test("Reintenta autenticación temporal únicamente al consultar el saldo",async t=>{
+  let auths=0;
+  const {client,calls}=fake(t,[asJson({data:{balance:1,currency:"MXN"}})],
+    ()=>++auths===1 ? asJson({},503) : asJson({access_token:"test"}));
+  assert.equal(await client.balance(),1);
+  assert.deepEqual(calls.map(x=>x.pathname),["/api/v1/oauth/token","/api/v1/oauth/token","/api/v1/finance/credits"]);
 });
 
 test("La cotización envía sólo zona y medidas, espera precios finales y usa el total en pesos", async t => {

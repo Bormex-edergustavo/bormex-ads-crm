@@ -367,6 +367,25 @@ export async function shippingRoute(req, role, services) {
       const {item} = await ledger(action,params);
       return json(quoteSummary(item));
     }
+    // Another tab may already have ordered this exact quote. Recover its
+    // private history entry before touching the wallet, even if it is down.
+    // reserve still serializes concurrent orders after this read.
+    if (spending && body.quoteId != null) {
+      const id=uuid(body.quoteId);
+      try {
+        await ledger("read_quote",{id,revision:revision(body.revision ?? 0)});
+      } catch (error) {
+        if (!(error instanceof ShippingError) || error.status!==409) throw error;
+        // A stale revision can mean either an edited quote or a purchase.
+        // get is scoped to this chat and returns 404 for unpurchased quotes.
+        const {item}=await ledger("get",{id}).catch(lookup=>{
+          if (lookup instanceof ShippingError && lookup.status===404) throw error;
+          throw lookup;
+        });
+        if (!item?.ordered_at || item.status==="quoted") throw error;
+        return json({shipment:summary(item)});
+      }
+    }
     const credentials = preset || await account("read");
     if (!credentials?.clientId || !credentials?.clientSecret) fail(409,"Vincula Skydropx para continuar.");
     const sky = provider(credentials);
@@ -375,7 +394,13 @@ export async function shippingRoute(req, role, services) {
     async function balance() {
       let amount;
       try { amount=await sky.balance(); }
-      catch { fail(503,"No se pudo consultar el saldo de Skydropx. Actualiza el saldo antes de pagar."); }
+      catch (error) {
+        // Only log fixed categories and HTTP status, never provider content.
+        const status=Number.isInteger(error?.providerStatus) ? error.providerStatus : 0;
+        console.warn("crm_shipping_balance_failed",status);
+        if (status===429) fail(503,"Skydropx limitó las consultas de saldo. Espera un momento y vuelve a intentarlo.");
+        fail(503,"No se pudo consultar el saldo de Skydropx. Actualízalo antes de pagar.");
+      }
       if (!Number.isFinite(amount) || !Number.isSafeInteger(Math.round(amount*100)) ||
           Math.round(amount*100)/100!==amount) fail(503,"Skydropx no confirmó el saldo en MXN. Actualiza el saldo.");
       return amount;
