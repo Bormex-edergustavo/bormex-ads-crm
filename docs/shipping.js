@@ -152,7 +152,38 @@ window.BormexShipping = (() => {
     </div>`;
   }
 
+  const deviceCode = code => esc(String(code).replace(/^(\d{4})(\d{4})$/,"$1 $2"));
+
+  function devices(s) {
+    const list = approved => s.devices.filter(d=>d.approved===approved).map(d =>
+      `<div class="ship-rate"><div><b class="ship-code">${deviceCode(d.code)}</b>
+        <p>${approved ? "Autorizado" : "Solicitado"} · ${esc(date(d.approvedAt || d.createdAt))}</p></div>
+        <button type="button" data-ship="${approved ? "revoke-device" : "approve-device"}"
+          data-device="${esc(d.id)}" class="${approved ? "" : "ship-primary"}">${approved ? "Retirar acceso" : "Autorizar"}</button></div>`
+    ).join("");
+    return `<section class="ship-card">
+      <div class="ship-row"><h3>Equipos de Ventas</h3>
+        <button type="button" data-ship="devices">Actualizar</button></div>
+      <p>En el otro equipo, abre Guías desde cualquier chat. Autoriza solo si el número coincide con el de su pantalla.</p>
+      <div class="ship-note">El permiso aplica a todos los chats en ese navegador. Ventas podrá cotizar y consultar guías y PDF. Solo Administración puede comprar.</div>
+      <h4>Solicitudes pendientes</h4>
+      ${list(false) || "<p>Sin solicitudes. Cuando abran Guías, pulsa Actualizar.</p>"}
+    </section>
+    <section class="ship-card"><h3>Equipos autorizados</h3>
+      ${list(true) || "<p>Aún no hay equipos autorizados.</p>"}
+    </section>`;
+  }
+
   function connection(s) {
+    if (s.overview.activation) {
+      return `<section class="ship-card ship-activation">
+        <div class="ship-row"><h3>Activa Guías en este equipo</h3>
+          <b class="ship-code" data-ship-code>${deviceCode(s.overview.activation.code)}</b></div>
+        <p>Pide a Administración que autorice este número en <strong>Guías → Equipos</strong>. Puedes llenar el formulario mientras esperas.</p>
+        <div class="ship-row"><small data-ship-wait>Se activará automáticamente.</small>
+          <button type="button" data-ship="check-device">Comprobar acceso</button></div>
+      </section>`;
+    }
     if (s.overview.configured) return "";
     if (!s.overview.canConfigure) return `<div class="ship-note">Puedes preparar el envío. Para cotizar, pide a administración que vincule la cuenta de Skydropx.</div>`;
     return `<form class="ship-card ship-connect" method="dialog" autocomplete="off">
@@ -351,6 +382,7 @@ window.BormexShipping = (() => {
     const $ = selector => pane.querySelector(selector);
     const drafts = new Map();
     const draftsText = new WeakMap();
+    const pendingDrafts = new WeakSet();
     const buying = new Set();
     let session;
 
@@ -366,6 +398,7 @@ window.BormexShipping = (() => {
       }
       s.draft = {from:group("from",addressKeys),to:group("to",addressKeys),parcel,folio:form.elements.folio.value.trim()};
       if (s.dirty) {
+        if (s.overview?.activation) pendingDrafts.add(s.draft);
         draftsText.set(s.draft,pending);
         drafts.delete(s.key);
         drafts.set(s.key,s.draft);
@@ -375,6 +408,7 @@ window.BormexShipping = (() => {
 
     function close() {
       if (session) {
+        clearTimeout(session.watch);
         readDraft(session);
         disposeFields(session);
       }
@@ -391,9 +425,11 @@ window.BormexShipping = (() => {
 
     function render(s,view,notice="",error=false) {
       disposeFields(s);
+      clearTimeout(s.watch);
       s.view = view;
       const mode = view === "new" ? newGuide(s) : view === "rates" ? rates(s) : view === "quotes" ? quotes(s) :
         view === "review" ? review(s) : view === "history" ? history(s) :
+        view === "devices" ? devices(s) :
         view === "error" ? '<button type="button" data-ship="retry">Volver a consultar</button>' : "";
       const footer = view === "new" ? `<span>Envío nacional · México</span><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
         view === "rates" ? `<button type="button" data-ship="back">Editar datos</button>
@@ -417,10 +453,11 @@ window.BormexShipping = (() => {
           <button type="button" data-ship="close" aria-label="Cerrar" title="Cerrar">×</button>
         </header>
         <div class="ship-body">
-        ${s.overview ? `<div class="ship-nav" role="group" aria-label="Guías de Skydropx">
+        ${s.overview && !s.overview.activation ? `<div class="ship-nav${s.overview.canManageDevices?" ship-admin":""}" role="group" aria-label="Guías de Skydropx">
           <button type="button" data-ship="new" aria-pressed="${view === "new"}">Nueva guía</button>
           <button type="button" data-ship="quotes" aria-pressed="${["rates","review","quotes"].includes(view)}">Cotizaciones (${s.overview.quotes?.length || 0})</button>
           <button type="button" data-ship="history" aria-pressed="${view === "history"}">Historial (${s.overview.shipments.length})</button>
+          ${s.overview.canManageDevices ? `<button type="button" data-ship="devices" aria-pressed="${view==="devices"}">Equipos</button>` : ""}
         </div>` : ""}
         <div class="ship-scroll">${mode}</div>
         <p role="status" aria-live="polite" aria-atomic="true"></p>
@@ -456,6 +493,7 @@ window.BormexShipping = (() => {
       if (view === "new" && s.overview.configured && !s.draft.from.street) {
         loadOrigins(s,true);
       }
+      if (view==="new" && s.overview.activation) watchApproval(s);
     }
 
     // Suggest the business addresses without defaulting to the first sender
@@ -485,7 +523,7 @@ window.BormexShipping = (() => {
     async function run(s,notice,task,success,fail) {
       if (s !== session || s.busy) return;
       s.busy = true;
-      const controls = [...pane.querySelectorAll("button:enabled:not([data-ship=close],[data-ship=chat],[data-toggle-thread-search]), input:enabled, select:enabled")];
+      const controls = [...pane.querySelectorAll(".ship-body button:enabled, .ship-body input:enabled, .ship-body select:enabled")];
       controls.forEach(el => el.disabled = true);
       pane.setAttribute("aria-busy","true");
       feedback(notice);
@@ -504,6 +542,9 @@ window.BormexShipping = (() => {
       } catch (err) {
         if (s !== session) return;
         finish();
+        if (err?.status===403 && s.role==="sales" && s.overview && !s.overview.activation && !fail) {
+          return load(s,"new");
+        }
         const message = err?.message || "No se pudo completar la solicitud.";
         if (fail) fail(message);
         else feedback(message,true);
@@ -513,8 +554,25 @@ window.BormexShipping = (() => {
     function load(s,view) {
       const wasBuying = buying.has(s.key);
       return run(s,"Consultando guías…",() => s.api("overview"), data => {
+        if (typeof data?.configured !== "boolean" || !Array.isArray(data.shipments) ||
+            (data.quotes != null && !Array.isArray(data.quotes))) {
+          throw new Error("El CRM no devolvió los datos de Guías. Vuelve a consultar.");
+        }
         s.overview = data;
         data.quotes ||= [];
+        if (data.activation) {
+          view = "new";
+          s.quote = s.rate = null;
+          s.origins = [];
+          s.search = catalog.source(s.api);
+          // Keep only work written while waiting for approval. A previous
+          // grant may have put private recipient or sender data in a draft.
+          for (const [key,draft] of drafts) if (!pendingDrafts.has(draft)) drafts.delete(key);
+          if (!pendingDrafts.has(s.draft)) {
+            s.draft = null;
+            s.restored = s.dirty = s.autoFilled = false;
+          }
+        }
         if (!s.draft) {
           const m = s.candidate;
           const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
@@ -529,13 +587,81 @@ window.BormexShipping = (() => {
       }, message => s.overview ? feedback(message,true) : render(s,"error",message,true));
     }
 
+    // Only poll the read-only overview while a matching number is on screen.
+    // Never block typing or replay a shipping action when access is granted.
+    function watchApproval(s) {
+      clearTimeout(s.watch);
+      if (session!==s || s.view!=="new" || !s.overview.activation) return;
+      if (Date.parse(s.overview.activation.expiresAt) <= Date.now()) {
+        $("[data-ship-wait]").textContent = "El número venció. Pulsa Comprobar acceso para renovarlo.";
+        return;
+      }
+      s.watch = setTimeout(()=> {
+        if (document.hidden || s.busy) watchApproval(s);
+        else checkDevice(s);
+      },5000);
+    }
+
+    async function checkDevice(s) {
+      if (s.checking || !s.overview.activation) return;
+      const valid = () => s===session && s.view==="new" && s.overview.activation;
+      s.checking = true;
+      clearTimeout(s.watch);
+      try {
+        const data = await s.api("overview");
+        if (!valid()) return;
+        if (data?.activation) {
+          s.overview.activation = data.activation;
+          $("[data-ship-code]").innerHTML = deviceCode(data.activation.code);
+          $("[data-ship-wait]").textContent = "Esperando autorización…";
+          return;
+        }
+        if (typeof data?.configured !== "boolean" || !Array.isArray(data.shipments)) throw new Error();
+        const current = document.activeElement;
+        const input = current?.closest("#shippingDraft") ? current.name : "";
+        const pos = input ? current.selectionStart : null;
+        const top = current?.getBoundingClientRect().top;
+        readDraft(s);
+        pendingDrafts.delete(s.draft);
+        if (data.origin && !Object.values(s.draft.from).some(Boolean)) s.draft.from = address(data.origin);
+        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled) s.draft.to = address(data.recipient);
+        s.overview = data;
+        render(s,"new","Equipo autorizado. Ya puedes consultar las guías de Ventas.");
+        const next = input && $("#shippingDraft").elements[input];
+        if (next) {
+          next.focus({preventScroll:true});
+          if (pos!=null) next.setSelectionRange(pos,pos);
+          $(".ship-scroll").scrollTop += next.getBoundingClientRect().top - top;
+        }
+      } catch {
+        if (valid()) $("[data-ship-wait]").textContent = "No se pudo comprobar. Se reintentará.";
+      } finally {
+        s.checking = false;
+        watchApproval(s);
+      }
+    }
+
+    function manage(s,action,deviceId) {
+      if (!s.overview?.canManageDevices) return;
+      if (action==="revoke-device" && !window.confirm("¿Retirar a este equipo el acceso a las guías de todos los chats?")) return;
+      readDraft(s);
+      return run(s,"Consultando equipos…",()=>s.api(action,{deviceId}),result=>{
+        s.devices = result.devices;
+        render(s,"devices",action==="devices" ? "" : action==="approve-device" ?
+          "Equipo autorizado. Guías se activará en el otro navegador." : "Acceso retirado.");
+      });
+    }
+
     function open(context) {
+      if (!catalog?.source || !window.BormexShippingAddress?.candidates) {
+        return window.toast?.("No se cargaron los componentes de Guías. Actualiza la página e inténtalo de nuevo.");
+      }
       close();
       if (!context?.conversationId) return;
       const {conversationId,name,role} = context;
       const key = JSON.stringify([role,conversationId,context.identity]);
       const s = session = {
-        key, conversationId, contact:{name,phone:phone(context.phone)},
+        key, conversationId, role, contact:{name,phone:phone(context.phone)},
         draft:drafts.get(key), restored:drafts.has(key), channel:context.channel,
         api:(action,fields) => api(action,{...fields,conversationId})
       };
@@ -545,7 +671,7 @@ window.BormexShipping = (() => {
       chat.mount();
       sync(context.messages);
       return load(s,"new").then(() => {
-        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.dirty || s.restored || s.overview.recipient) return;
+        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.dirty || s.restored || s.overview.recipient || s.overview.activation) return;
         // When opening before the first page arrives, retain the existing
         // read-only fallback. Normal pagination belongs to the live thread.
         return run(s,"Buscando mensajes del cliente…",() => context.history(() => s === session), rows => {
@@ -596,6 +722,7 @@ window.BormexShipping = (() => {
     }
 
     function quote(s,form) {
+      if (s.overview.activation) return feedback("Autoriza este equipo desde Guías → Equipos para cotizar.");
       if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
       for (const field of form.querySelectorAll("input")) {
         const picker = field.closest("[data-catalog]");
@@ -775,6 +902,10 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "check-device": return checkDevice(s);
+        case "devices":
+        case "approve-device":
+        case "revoke-device": return manage(s,action,button.dataset.device);
         case "locate": {
           const bubble = chat.locate(s);
           if (!bubble) return;

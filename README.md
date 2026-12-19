@@ -229,8 +229,20 @@ SKYDROPX_CLIENT_SECRET juntos tienen prioridad. Nunca incluir sus valores
 en el sitio estático, el historial, los registros ni los archivos de pruebas.
 
 - Administración puede cotizar y autorizar la compra. Ventas con contraseña
-  configurada puede cotizar y consultar guías. El acceso público y la clave
-  de reserva no otorgan acceso a los envíos.
+  propia configurada puede cotizar y consultar guías. La entrada pública y
+  la clave de reserva por sí sola no otorgan acceso a los envíos.
+- Si Ventas utiliza el acceso de reserva, al abrir Guías se muestra un número
+  de ocho dígitos y se permite preparar el formulario. En Administración,
+  abrir Guías → Equipos desde cualquier chat, comparar ese número con el del
+  navegador de Ventas y pulsar Autorizar. Las solicitudes vencen a los 15
+  minutos. El formulario se activa sin recargar. El número solo identifica
+  la solicitud. Cada navegador conserva su permiso para todos los chats hasta
+  que Administración lo retire o se borren los datos del sitio. Para una PC
+  compartida o perdida, usar Retirar acceso. Cerrar sesión no revoca el equipo.
+- Ejecutar la migración shipping_authorized_browsers antes de publicar la
+  función y la interfaz. El registro privado solo acepta llamadas del servidor.
+  Verificar el recorrido de solicitud, aprobación, consulta, PDF y revocación
+  en dos navegadores separados, incluidos el bloqueo de compra y vinculación.
 - Envío nacional mexicano a domicilio de un bulto, en MXN y sin seguro
   adicional. La cotización se congela en el servidor. Cambiar los datos
   requiere cotizar otra vez. La compra sólo acepta el ID de esa cotización

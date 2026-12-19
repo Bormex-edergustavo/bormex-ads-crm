@@ -2878,7 +2878,7 @@ function renderCrm({ listOnly = false } = {}) {
   thread.dataset.conversationId = activeConversationId;
   messageActions.sync(active, history);
   messageTools.syncForward();
-  if (document.querySelector("#shippingDialog[open]")) shippingPanel?.sync(shippingMessages(active.id,active.channel));
+  if (document.querySelector("#shippingDialog[open]")) shippingPanel?.sync?.(shippingMessages(active.id,active.channel));
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
   if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
     thread.scrollTop = thread.scrollHeight;
@@ -3371,6 +3371,23 @@ function showSaleAttribution(attribution, manual = false) {
 
 let shippingPanel, shippingScope;
 
+// Only for the protected shipping endpoint. The visible matching code is
+// never accepted as a credential. Browser approval survives a CRM sign-out.
+function shippingBrowser() {
+  if (accessRole !== "sales") return {};
+  const key = "bormex_shipping_browser_v1";
+  try {
+    let token = localStorage.getItem(key);
+    if (!/^[a-f0-9]{64}$/.test(token || "")) {
+      token = Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
+      localStorage.setItem(key,token);
+    }
+    return {deviceToken:token};
+  } catch {
+    throw new Error("Permite el almacenamiento de este sitio para que Guías recuerde el equipo.");
+  }
+}
+
 // A new dialog, even for the same contact, invalidates outstanding work.
 function shippingGuard(conversationId, valid = () => true) {
   const scope = shippingScope;
@@ -3440,7 +3457,7 @@ function shippingHistory(id, channel) {
 function openShipping() {
   const chat = getActiveConversation();
   if (!chat || getActiveView() !== "crm" || !["ads", "sales"].includes(accessRole)) return;
-  if (!serverAvailable || !window.BormexShipping) return toast("Vuelve a conectar el CRM para abrir Guías.");
+  if (!panelCode || !window.BormexShipping) return toast("Actualiza el CRM para volver a cargar Guías.");
   window.crmStages?.closePreview();
   document.querySelectorAll("#crmView .chat-popover[open]").forEach(menu => menu.open = false);
   const {id,channel} = chat;
@@ -3449,7 +3466,7 @@ function openShipping() {
   shippingPanel ??= window.BormexShipping.create({
     api: (action, body) => {
       shippingGuard(body.conversationId);
-      return api("/api/shipping", {method:"POST", body:JSON.stringify({...body, action}), redirect:"error"});
+      return api("/api/shipping", {method:"POST", body:JSON.stringify({...body,action,...shippingBrowser()}), redirect:"error"});
     },
     download: downloadShippingLabel,
     share: shareShippingDraft,
@@ -3473,9 +3490,10 @@ async function shippingPdf(conversationId, id, check) {
   const res = await fetch(API_BASE + "/api/shipping", {
     method:"POST", cache:"no-store", redirect:"error",
     headers:{"content-type":"application/json", authorization:"Basic " + btoa("panel:" + panelCode)},
-    body:JSON.stringify({action:"label",conversationId,id}),
+    body:JSON.stringify({action:"label",conversationId,id,...shippingBrowser()}),
   });
   check();
+  if (res.status === 403) throw Object.assign(new Error("Vuelve a comprobar el acceso de este equipo a Guías."),{status:403});
   if (!res.ok || !/^application\/pdf(?:;|$)/i.test(res.headers.get("content-type") || "")) {
     throw new Error("No se pudo descargar la guía. Revisa la sesión y actualiza el envío.");
   }

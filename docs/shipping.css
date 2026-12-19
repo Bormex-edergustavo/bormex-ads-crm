@@ -7,7 +7,9 @@
   --ship-pad: 20px;
   width: min(1480px, calc(100vw - 36px));
   max-width: 100vw;
+  height: min(94vh, 1010px);
   height: min(94dvh, 1010px);
+  max-height: 100vh;
   max-height: 100dvh;
   padding: 0;
   margin: auto;
@@ -62,7 +64,7 @@
 }
 @media (max-width: 900px) {
   /* Both panes keep their scroll position and live layout while switching. */
-  #shippingDialog { width: 100vw; height: 100dvh; border-radius: 0; }
+  #shippingDialog { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; }
   #shippingDialog[open] { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
   #shippingPane { display: contents; }
   #shippingPane header { grid-area: 1 / 1; }
@@ -243,6 +245,16 @@
 #shippingPane [data-origins] small { color:#50656d; font-size:12px; }
 
 #shippingPane .ship-nav { grid-template-columns: .92fr 1.24fr .94fr; }
+#shippingPane .ship-nav.ship-admin { grid-template-columns: 1fr 1.28fr 1fr .84fr; }
+#shippingPane .ship-activation { border-color: #acdace; background: #f7fffc; }
+#shippingPane .ship-code {
+  font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--ship-dark); letter-spacing: .07em; white-space: nowrap;
+}
+#shippingPane .ship-activation .ship-code { padding: 6px 10px; border-radius: 9px; background: var(--ship-tint); }
+@media (max-width: 480px), (min-width: 901px) and (max-width: 960px) {
+  #shippingPane .ship-nav.ship-admin { grid-template-columns: 1fr 1fr; }
+}
 #shippingPane .ship-nav button { padding: 6px 3px; min-width: 0; }
 #shippingPane [data-reference-note]:not(:empty) { margin-top: 10px; }
 #shippingPane [data-reference-note] button { white-space: normal; margin-top: 7px; background: white; }

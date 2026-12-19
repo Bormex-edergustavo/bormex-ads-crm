@@ -10,11 +10,51 @@ const draft = {from,to,parcel,folio:'BM-test'};
 const rate = {id:'rate1',amount:219.84,currency:'MXN',carrier:'Test',service:'Estándar'};
 const buy = {quoteId:id,rateId:rate.id,amount:rate.amount,confirm:true};
 const credentials = {clientId:'test-id',clientSecret:'fake-credential'};
+const browser = {deviceToken:'ab'.repeat(32)};
+const otherBrowser = {deviceToken:'cd'.repeat(32)};
+const legacy = {PANEL_PASSWORD:'test'};
+
+// In-memory device RPC. Keep the key out of the approval list, just as in
+// production. Only the admin can turn a pending request into a grant.
+function deviceRegistry() {
+  const rows=new Map();
+  let seq=0;
+  return ({p_action,p_hash,p_id}) => {
+    const now=new Date().toISOString();
+    if(p_action==='check')return {approved:rows.get(p_hash)?.approved===true};
+    if(p_action==='request'){
+      if(!rows.has(p_hash)){
+        seq++;
+        rows.set(p_hash,{id:'00000000-0000-4000-8000-'+String(seq).padStart(12,'0'),
+          code:String(12345677+seq),createdAt:now,approved:false,approvedAt:null});
+      }
+      const row=rows.get(p_hash);
+      if(row.approved)return {approved:true};
+      return {approved:false,code:row.code,expiresAt:new Date(Date.parse(row.createdAt)+15*60000).toISOString()};
+    }
+    if(p_action==='approve-device'||p_action==='revoke-device'){
+      const entry=[...rows].find(([,row])=>row.id===p_id);
+      if(!entry||(p_action==='approve-device'&&entry[1].approved))return {stale:true};
+      if(p_action==='approve-device') Object.assign(entry[1],{approved:true,approvedAt:now});
+      else rows.delete(entry[0]);
+    } else if(p_action!=='devices')throw new Error('Unexpected device RPC');
+    return {devices:[...rows.values()]};
+  };
+}
+
 function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL_PASSWORD:'test-sales'}}={}) {
   let account=linked?credentials:null, row, purchases=0, verified=0;
+  const devices=deviceRegistry(),calls=[];
   const db=async (url,opts) => {
-    const {p_mode,p_credentials,p_action,p_chat,p_data:p}=JSON.parse(opts.body);
+    const params=JSON.parse(opts.body);
+    calls.push({url,params});
     const ok = v => Response.json(v);
+    if(url==='/rest/v1/rpc/bormex_shipping_device'){
+      if(fail==='device')return new Response('private-internal',{status:503});
+      if(fail==='device-full'&&params.p_action==='request')return ok({full:true});
+      return ok(devices(params));
+    }
+    const {p_mode,p_credentials,p_action,p_chat,p_data:p}=params;
     if(p_mode) {
       if(p_mode==='link') account=p_credentials;
       return ok(p_mode==='read'?account:{configured:!!account});
@@ -81,7 +121,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     assert.doesNotMatch(JSON.stringify(data),/fake-credential|private-|label_url|clientSecret|clientId/);
     return {status:res.status,...data};
   }
-  return {call,sky,get purchases(){return purchases;}, get verified(){return verified;}};
+  return {call,sky,calls,get purchases(){return purchases;}, get verified(){return verified;}};
 }
 test('Only an authenticated administrator can link or buy. No fallback password.',async()=>{
   const f=fixture({linked:false});
@@ -99,6 +139,135 @@ test('Only an authenticated administrator can link or buy. No fallback password.
   assert.equal((await f.call('buy',buy,'sales')).status,403);
   assert.equal(f.purchases,0);
 });
+
+test('Fallback Sales requires a valid browser token; guest access and malformed tokens never register a device',async()=>{
+  const f=fixture({env:legacy});
+  for(const deviceToken of [undefined,null,'',browser.deviceToken.slice(1),browser.deviceToken+'0',
+    browser.deviceToken.toUpperCase(),'g'.repeat(64),[browser.deviceToken],12345678]){
+    assert.equal((await f.call('overview',{deviceToken},'sales')).status,403);
+  }
+  assert.equal((await f.call('overview',browser,'guest')).status,403);
+  assert.equal((await fixture({env:{}}).call('overview',browser,'sales')).status,403);
+  assert.equal(f.calls.length,0);
+});
+
+test('Pending browser receives only its activation code, never addresses, history, or connection details',async()=>{
+  const f=fixture({env:legacy});
+  assert.equal((await f.call('overview')).canManageDevices,true);
+  await f.call('quote',{draft});
+  f.calls.length=0;
+  const pending=await f.call('overview',browser,'sales');
+  assert.equal(pending.status,200);
+  assert.equal(pending.activation.code,'12345678');
+  assert.ok(Date.parse(pending.activation.expiresAt)>Date.now());
+  for(const key of ['configured','canBuy','canConfigure'])assert.equal(pending[key],false);
+  for(const key of ['shipments','quotes'])assert.deepEqual(pending[key],[]);
+  assert.equal(pending.origin??null,null);
+  assert.equal(pending.recipient??null,null);
+  assert.equal(f.calls.length,1);
+  const {url,params}=f.calls[0];
+  assert.equal(url,'/rest/v1/rpc/bormex_shipping_device');
+  assert.match(params.p_hash,/^[0-9a-f]{64}$/);
+  assert.notEqual(params.p_hash,browser.deviceToken);
+  assert.deepEqual(params,{p_action:'request',p_hash:params.p_hash,p_id:null});
+  assert.deepEqual((await f.call('overview',browser,'sales')).activation,pending.activation);
+  const list=await f.call('devices');
+  assert.equal(list.status,200);
+  assert.equal(list.devices.length,1);
+  assert.equal(list.devices[0].approved,false);
+  assert.equal(list.devices[0].code,pending.activation.code);
+  assert.equal(Date.parse(pending.activation.expiresAt)-Date.parse(list.devices[0].createdAt),15*60000);
+  assert.doesNotMatch(JSON.stringify({pending,list}),/[0-9a-f]{64}/);
+  assert.deepEqual(f.calls.at(-1).params,{p_action:'devices',p_hash:null,p_id:null});
+  assert.equal((await f.call('approve-device',{deviceId:pending.activation.code})).status,400);
+});
+
+async function assertRestricted(f,device) {
+  const operations={
+    origins:{},catalog:{kind:'package',query:'caja'},quote:{draft},
+    proposal:{quoteId:id,revision:0,rateIds:[rate.id]},choose:{quoteId:id,revision:0,rateId:rate.id},
+    requote:{quoteId:id,revision:0},refresh:{id},label:{id}
+  };
+  const before=f.calls.length;
+  for(const [action,body] of Object.entries(operations)){
+    const res=await f.call(action,{...body,...device,approved:true,canBuy:true},'sales');
+    assert.equal(res.status,403,action);
+  }
+  const checks=f.calls.slice(before);
+  assert.equal(checks.length,Object.keys(operations).length);
+  for(const {url,params} of checks){
+    assert.equal(url,'/rest/v1/rpc/bormex_shipping_device');
+    assert.deepEqual(params,{p_action:'check',p_hash:checks[0].params.p_hash,p_id:null});
+  }
+}
+
+test('Approval applies to one browser only. Sales can quote and read the chat PDF until revoked',async()=>{
+  const f=fixture({env:legacy});
+  const pending=await f.call('overview',browser,'sales');
+  const [request]=(await f.call('devices')).devices;
+  const deviceId=request.id;
+  const adminActions={devices:{},'approve-device':{deviceId},'revoke-device':{deviceId},connect:credentials,buy};
+  async function denyAdmin() {
+    for(const [action,body] of Object.entries(adminActions)){
+      assert.equal((await f.call(action,{...browser,...body},'sales')).status,403,action);
+    }
+  }
+  await denyAdmin();
+  await assertRestricted(f,browser);
+  const approved=await f.call('approve-device',{deviceId});
+  assert.deepEqual(f.calls.at(-1).params,{p_action:'approve-device',p_hash:null,p_id:deviceId});
+  assert.equal(approved.devices[0].approved,true);
+  assert.ok(approved.devices[0].approvedAt);
+  assert.doesNotMatch(JSON.stringify(approved),/[0-9a-f]{64}/);
+  assert.equal((await f.call('approve-device',{deviceId})).status,409);
+  const active=await f.call('overview',browser,'sales');
+  assert.equal(active.configured,true);
+  assert.equal(active.canBuy,false);
+  assert.equal(active.canConfigure,false);
+  assert.equal(active.canManageDevices,false);
+  assert.ok(!active.activation);
+  assert.deepEqual((await f.call('origins',browser,'sales')).origins,[from]);
+  assert.equal((await f.call('quote',{...browser,draft},'sales')).quoteId,id);
+  assert.equal((await f.call('overview',browser,'sales')).quotes[0].quoteId,id);
+  await denyAdmin();
+  assert.equal(f.purchases,0);
+  assert.equal((await f.call('buy',buy)).shipment.status,'pending');
+  assert.equal((await f.call('refresh',{...browser,id},'sales')).shipment.status,'ready');
+  assert.equal((await f.call('label',{...browser,id},'sales')).pdf,'%PDF-1.7 test %%EOF');
+  assert.equal((await f.call('label',{...browser,id},'sales','b')).status,404);
+  const second=await f.call('overview',otherBrowser,'sales');
+  assert.notEqual(second.activation.code,pending.activation.code);
+  assert.deepEqual(second.shipments,[]);
+  await assertRestricted(f,otherBrowser);
+  const revoked=await f.call('revoke-device',{deviceId});
+  assert.equal(revoked.status,200);
+  assert.deepEqual(f.calls.at(-1).params,{p_action:'revoke-device',p_hash:null,p_id:deviceId});
+  assert.ok(!revoked.devices.some(row=>row.id===deviceId));
+  assert.equal((await f.call('revoke-device',{deviceId})).status,409);
+  await assertRestricted(f,browser);
+  await denyAdmin();
+  const again=await f.call('overview',browser,'sales');
+  assert.ok(again.activation);
+  assert.deepEqual(again.shipments,[]);
+  assert.equal(f.purchases,1);
+  assert.ok(!JSON.stringify(f.calls).includes(browser.deviceToken));
+});
+
+test('Device registry errors deny fallback Sales but never block configured Sales or administrators',async()=>{
+  const full=fixture({env:legacy,fail:'device-full'});
+  assert.equal((await full.call('overview',browser,'sales')).status,429);
+  assert.equal(full.calls.length,1);
+  const f=fixture({env:legacy,fail:'device'});
+  assert.equal((await f.call('overview',browser,'sales')).status,503);
+  assert.equal((await f.call('label',{...browser,id},'sales')).status,503);
+  assert.equal((await f.call('overview')).canBuy,true);
+  const configured=fixture({fail:'device'});
+  assert.equal((await configured.call('overview',{},'sales')).configured,true);
+  assert.equal((await configured.call('quote',{...browser,draft},'sales')).quoteId,id);
+  assert.equal((await configured.call('devices',{},'sales')).status,403);
+  assert.ok(!configured.calls.some(c=>c.url.endsWith('shipping_device')));
+});
+
 test('Invalid credentials cannot replace a connection or reach the response',async()=>{
   const f=fixture({linked:false,denied:true});
   assert.equal((await f.call('connect',credentials)).status,502);

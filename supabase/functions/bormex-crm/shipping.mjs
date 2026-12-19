@@ -79,7 +79,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
   };
   try {
     const admin = role === "ads";
-    if (!env("PANEL_PASSWORD") || (!admin && (role !== "sales" || !env("SALES_PANEL_PASSWORD")))) {
+    if (!env("PANEL_PASSWORD") || (!admin && role !== "sales")) {
       fail(403,"Se requiere un perfil autorizado del CRM para consultar guías.");
     }
     if (req.method !== "POST") fail(405,"Usa el panel de Guías.");
@@ -91,8 +91,13 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
     try { body=JSON.parse(raw); } catch { fail(400,"Datos de envío no válidos."); }
     const chat = field(body?.conversationId,512,"chat");
     const {action} = body;
-    if (["buy","connect"].includes(action) && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label"].includes(action)) fail(400,"Acción no disponible.");
+    const manage = ["devices","approve-device","revoke-device"].includes(action);
+    if ((manage || action==="buy" || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
+    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","refresh","label"].includes(action)) fail(400,"Acción no disponible.");
+    const needsBrowser = !admin && !env("SALES_PANEL_PASSWORD");
+    if (needsBrowser && (typeof body.deviceToken !== "string" || !/^[a-f0-9]{64}$/.test(body.deviceToken))) {
+      fail(403,"Actualiza el CRM y abre Guías para autorizar este navegador desde Administración.");
+    }
     if ((await findChat(chat))?.id !== chat) fail(404,"El chat ya no está disponible.");
 
     async function rpc(kind, params) {
@@ -100,11 +105,32 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       if (!res.ok) fail(503,"No se pudo confirmar la operación en el CRM. Revisa el historial.");
       const data = await res.json();
       if (data?.missing) fail(404,"No se encontró la guía o cotización en este chat.");
+      if (data?.stale && kind==="device") fail(409,"La solicitud venció o ya cambió. Actualiza la lista de equipos.");
       if (data?.stale) fail(409,"La cotización cambió en otro equipo. Vuelve a abrirla en Cotizaciones o revisa el Historial.");
       if (data?.expired || data?.invalid) fail(409,"Los datos de la tarifa cambiaron o vencieron. Vuelve a cotizar.");
       if (data?.duplicate) fail(409,"Hay otra compra de este paquete. Revisa el historial antes de continuar.");
       if (data?.conflict) fail(409,"La cuenta ya está vinculada. Recarga Guías.");
       return data;
+    }
+    if (manage) {
+      const result = await rpc("device",{p_action:action,p_hash:null,p_id:action==="devices" ? null : uuid(body.deviceId)});
+      return json({devices:result.devices.map(({id,code,createdAt,approvedAt,approved}) =>
+        ({id,code,createdAt,approvedAt,approved}))});
+    }
+    // A legacy Sales session alone never unlocks saved addresses or files.
+    // Check each operation, including the PDF, against the current grant.
+    if (needsBrowser) {
+      const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body.deviceToken));
+      const hash = Array.from(new Uint8Array(digest),n => n.toString(16).padStart(2,"0")).join("");
+      const access = await rpc("device",{p_action:action==="overview" ? "request" : "check",p_hash:hash,p_id:null});
+      if (access?.approved !== true) {
+        if (access?.full) fail(429,"Hay varias solicitudes pendientes. Pide a Administración revisar Equipos.");
+        if (action!=="overview" || !/^\d{8}$/.test(access?.code || "")) {
+          fail(403,"Este navegador necesita autorización. Cierra Guías y vuelve a abrirla.");
+        }
+        return json({configured:false,canBuy:false,canConfigure:false,shipments:[],quotes:[],
+          activation:{code:access.code,expiresAt:access.expiresAt}});
+      }
     }
     const ledger = (p_action,p_data={}) => rpc("ledger",{p_action,p_chat:chat,p_data});
     const account = (p_mode,p_credentials=null) => rpc("account",{p_mode,p_credentials});
@@ -116,6 +142,7 @@ export async function shippingRoute(req, role, {db, findChat, env, provider=crea
       const [configured,history] = await Promise.all([connected(),ledger("history")]);
       return json({
         configured, canBuy:admin && configured, canConfigure:admin && !configured,
+        canManageDevices:admin && !env("SALES_PANEL_PASSWORD"),
         origin:history.origin, recipient:history.recipient, shipments:history.items.map(summary),
         quotes:(history.quotes || []).map(quoteSummary),
       });
