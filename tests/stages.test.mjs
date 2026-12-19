@@ -138,21 +138,80 @@ test("The preview lists pending messages on a chat even after it has been read",
   assert.match(h.get("stagePreviewCount").innerHTML,/0 mensajes sin contestar/);
 });
 
-test("Filtering includes older chats and handles accents in WhatsApp contact names", async () => {
+test("Main search finds older chats outside a fully loaded stage and handles accents", async () => {
   const h = harness();
   await h.ui.refresh();
   h.filter("new");
   assert.equal(h.context.getConversationRows()[0].id, "recent");
-  h.filter("order");
   h.get("crmSearch").value = "PENA";
   h.ui.render();
   await h.flush();
   assert.equal(h.calls.length, 2);
-  assert.match(h.calls[1].url, /stageId=order&q=PENA/);
+  assert.match(h.calls[1].url, /q=PENA/);
+  assert.doesNotMatch(h.calls[1].url, /stageId=/);
   assert.equal(h.context.getConversationRows()[0].id, "old");
+  assert.equal(h.ui.stageNameFor("old"), "Pedidos");
+  h.get("crmSearch").value = "   ";
+  h.ui.render();
+  assert.deepEqual(Array.from(h.context.getConversationRows(), c=>c.id), ["recent","legacy"]);
+  assert.equal(h.ui.stageIdFor("old"), "order");
+});
+
+test("Searching from a nondefault stage keeps the channel, read status and original stage", async () => {
+  const h = harness();
+  await h.ui.refresh();
+  h.filter("order");
+  await h.flush();
+  assert.match(h.calls.at(-1).url, /stageId=order/);
+  const [recent,legacy] = h.context.state.conversations;
+  recent.unread = 3;
+  legacy.customName = "Árbol";
+  const ids = () => Array.from(h.context.getConversationRows(), c=>c.id);
+  h.get("crmSearch").value = "arbol";
+  assert.deepEqual(ids(), ["recent","legacy"]);
+  h.get("crmChannelFilter").value = "whatsapp";
+  h.get("crmUnreadFilter").value = "unread";
+  assert.deepEqual(ids(), ["recent"]);
+  h.get("crmUnreadFilter").value = "read";
+  assert.deepEqual(ids(), []);
   h.get("crmSearch").value = "";
-  h.filter("new");
-  assert.equal(h.context.getConversationRows().length, 2);
+  assert.deepEqual(ids(), ["old"]);
+  assert.equal(h.ui.filtered,true);
+});
+
+test("A new query cancels the previous request and all result pages stay global", async () => {
+  const h = harness();
+  await h.ui.refresh();
+  const calls = [];
+  let stale, signal;
+  h.context.api = async (url,options) => {
+    const params = new URL(url,"https://crm.test").searchParams;
+    calls.push(params);
+    if (params.get("q")==="p") {
+      signal=options.signal;
+      return new Promise(resolve => { stale=resolve; });
+    }
+    const id = params.get("offset")==="0" ? "first" : "second";
+    return { conversations:[{ id,name:"Peña",channel:"whatsapp" }], total:2, hasMore:id==="first" };
+  };
+  h.get("crmChannelFilter").value = "whatsapp";
+  h.get("crmSearch").value = "p";
+  h.ui.render();
+  const pending = h.flush();
+  h.get("crmSearch").value = "peña";
+  h.ui.render();
+  assert.equal(signal.aborted,true);
+  stale({conversations:[{id:"stale"}]});
+  await pending;
+  await h.flush();
+  assert.match(h.ui.render(),/data-stage-more/);
+  h.get("crmView").handlers.click({target:{ closest: selector => selector==="[data-stage-more]" }});
+  await h.flush();
+  assert.deepEqual(calls.map(p=>p.get("offset")),["0","0","1"]);
+  assert(calls.every(p=>!p.has("stageId") && p.get("channel")==="whatsapp"));
+  assert.deepEqual(Array.from(h.context.getConversationRows(), c=>c.id), ["first","second"]);
+  assert(!h.context.state.conversations.some(c=>c.id==="stale"));
+  assert.doesNotMatch(h.ui.render(), /data-stage-more/);
 });
 
 test("Removing the default moves implicit chats to the new default without losing them", async () => {

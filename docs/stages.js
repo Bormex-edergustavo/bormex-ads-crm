@@ -146,13 +146,15 @@ window.crmStages = (() => {
     if (!data) return "";
     const scope = channel();
     const q = query();
-    const key = JSON.stringify([selected, scope, q]);
-    const loaded = state.conversations.filter(chat => matches(chat) && (scope === "all" || chat.channel === scope)).length;
-    const complete = loaded >= count(selected, scope);
+    // The main search spans the entire inbox. A fully cached stage says
+    // nothing about older matches elsewhere. Keep selected for clearing.
+    const key = JSON.stringify([q ? null : selected, scope, q]);
+    const loaded = q ? 0 : state.conversations.filter(chat => matches(chat) && (scope === "all" || chat.channel === scope)).length;
+    const complete = !q && loaded >= count(selected, scope);
     if (page?.key !== key) {
-      clearTimeout(page?.timer);
-      page = { key, offset: 0, hasMore: !complete, loading: false };
-      if (!complete && (q.length >= 2 || (!q && (selected !== data.defaultStageId || scope !== "all" || loaded < 100)))) {
+      clearPage();
+      page = { key, scope, q, offset: 0, hasMore: !complete, loading: false };
+      if (!complete && (q || selected !== data.defaultStageId || scope !== "all" || loaded < 100)) {
         page.loading = true;
         const target = page;
         page.timer = setTimeout(() => loadPage(target), q ? 300 : 0);
@@ -167,14 +169,15 @@ window.crmStages = (() => {
     if (target !== page || !data) return;
     target.loading = true;
     target.error = false;
-    const params = new URLSearchParams({ channel: channel(), limit: "200" });
-    params.set("stageId", selected);
-    if (query().length >= 2) params.set("q", query());
+    target.controller = new AbortController();
+    const params = new URLSearchParams({ channel: target.scope, limit: "200" });
+    if (target.q) params.set("q", target.q);
+    else params.set("stageId", selected);
     const before = state.conversations.length;
     try {
       do {
         params.set("offset", String(target.offset));
-        const result = await api(`/api/stages/chats?${params}`);
+        const result = await api(`/api/stages/chats?${params}`, { signal: target.controller.signal });
         if (target !== page) return;
         mergeRemoteState({ partial: true, conversations: result.conversations });
         target.offset += result.conversations.length;
@@ -190,6 +193,7 @@ window.crmStages = (() => {
 
   function clearPage() {
     clearTimeout(page?.timer);
+    page?.controller?.abort();
     page = null;
   }
 
@@ -199,7 +203,8 @@ window.crmStages = (() => {
     if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
     const changed = data?.revision !== next.revision || data?.counts[selected] !== next.counts[selected];
     const moved = JSON.stringify(data?.assignments) !== JSON.stringify(next.assignments);
-    if (changed || moved) clearPage();
+    // Moving chats across stages does not change a global search or its offset.
+    if ((changed || moved) && !page?.q) clearPage();
     if (peek && data?.revision !== next.revision) closePreview();
     const reload = peek && !peek.waiting && (moved || data?.counts[peek.id] !== next.counts[peek.id]
       || data?.unanswered?.[peek.id] !== next.unanswered?.[peek.id]);
@@ -787,6 +792,7 @@ window.crmStages = (() => {
     matches, button, render, refresh, requestTotals, reset, closePreview,
     options() { return data?.stages.map(({ id, name, color }) => ({ id, name, color })) ?? []; },
     stageIdFor(chatId) { return data ? current(chatId).id : ""; },
+    stageNameFor(chatId) { return data ? current(chatId).name : ""; },
     reveal(id) {
       closePreview();
       if (data) selected = current(id).id;

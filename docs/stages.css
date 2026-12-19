@@ -59,6 +59,10 @@
   border-radius: 50%; background: var(--stage-color); box-shadow: inset 0 0 0 1px #10253114;
 }
 #crmView .stage-row { position: relative; }
+#crmView .search-result-stage {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; line-height: 16px; font-weight: 500; color: #006b58;
+}
 #crmView .stage-row .conversation-avatar { pointer-events: none; }
 #crmView .stage-row [data-stage-move] {
   position: absolute; top: 38px; left: 35px; min-height: 31px; padding: 0; width: 37px; gap: 0;

@@ -2545,7 +2545,7 @@ function getConversationRows() {
   const unreadFilter = document.getElementById("crmUnreadFilter")?.value || "all";
   const query = normalizeInboxSearch(document.getElementById("crmSearch")?.value);
   return [...(state.conversations || [])]
-    .filter((conversation) => !window.crmStages || window.crmStages.matches(conversation))
+    .filter((conversation) => query || !window.crmStages || window.crmStages.matches(conversation))
     .filter((conversation) => channelFilter === "all" || conversation.channel === channelFilter)
     .filter((conversation) => {
       const unreadCount = Math.max(0, Number(conversation.unread || 0));
@@ -2772,6 +2772,7 @@ function renderCrm({ listOnly = false } = {}) {
   const threadWasNearBottom = thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 80;
 
   const conversations = getConversationRows();
+  const searching = Boolean(document.getElementById("crmSearch").value.trim());
   // Filtering changes the list, never the recipient of an open chat or its draft.
   if (!activeConversationId && conversations.length && (!window.crmStages || window.crmStages.autoSelect)) activeConversationId = conversations[0].id;
   const footer = window.crmStages?.render() || "";
@@ -2785,6 +2786,7 @@ function renderCrm({ listOnly = false } = {}) {
       .map((conversation) => {
         const attribution = getConversationAttribution(conversation);
         const due = conversationDueStatus(conversation);
+        const stageName = searching && window.crmStages?.stageNameFor(conversation.id);
         const unreadCount = Math.max(0, Number(conversation.unread || 0));
         return `
           <div class="stage-row">
@@ -2793,6 +2795,7 @@ function renderCrm({ listOnly = false } = {}) {
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(messageTools.lastText(conversation)))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
+              ${stageName ? `<span class="search-result-stage">${escapeHtml(stageName)}</span>` : ""}
               ${due ? `<span class="tag-mini-row"><span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span></span>` : ""}
             </span>
           </button>
@@ -4399,6 +4402,7 @@ document.getElementById("crmChannelFilter").addEventListener("change", async () 
 });
 document.getElementById("crmUnreadFilter").addEventListener("change", renderCrm);
 document.getElementById("crmSearch").addEventListener("input", () => {
+  document.getElementById("conversationList").scrollTop = 0;
   renderCrm();
   scheduleConversationSearch();
 });

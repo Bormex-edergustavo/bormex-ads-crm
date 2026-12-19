@@ -56,6 +56,11 @@ el rol y la salida. El botón + del mensaje abre archivos y el acceso a WhatsApp
 los límites y las rutas de envío se mantienen. Las marcas de entrega/lectura se
 muestran únicamente cuando el estado guardado de Meta las acredita.
 
+El buscador de la lista de chats consulta todos los estatus y muestra el
+estatus de cada coincidencia. Respeta los filtros de canal y lectura. Borrar
+la búsqueda vuelve a mostrar el estatus seleccionado. La búsqueda de cada
+vista previa sigue limitada a su propio estatus.
+
 En el menú **⋮** de cada chat, **Marcar como leído** retira el aviso de
 lectura y los mensajes pendientes de respuesta del estatus para todo el equipo.
 Abrir el chat o reaccionar conserva los pendientes. Si llega otro mensaje
