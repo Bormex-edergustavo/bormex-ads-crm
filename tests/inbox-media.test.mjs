@@ -125,6 +125,26 @@ function harness(overrides={}) {
         conversations:[...tables.bormex_conversations.values()],reactionsByMessage:{},
         messages:[...tables.bormex_messages.values()].filter(m=>m.conversationId===p_chat)});
     }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_receive_whatsapp'){
+      assert.equal(method,'POST');
+      const {p_events}=JSON.parse(options.body);
+      assert(Array.isArray(p_events)&&p_events.length<=50);
+      let inserted=0;
+      for(const {message,chat} of p_events){
+        assert(message.id&&message.channel==='whatsapp'&&chat.channel===message.channel);
+        assert.equal(message.conversationId,chat.id);
+        assert.equal(message.at,chat.lastAt);
+        if(tables.bormex_messages.has(message.id)||revokedTargets.some(row=>
+          row.targetId===message.id&&row.conversationId===chat.id&&row.actor===message.direction))continue;
+        const existing=tables.bormex_conversations.get(chat.id);
+        const older=Date.parse(existing?.lastAt)>Date.parse(message.at);
+        const patch=older?{unreadDelta:message.direction==='inbound'?1:0}:chat;
+        tables.bormex_conversations.set(chat.id,c.mergeConversationData(existing,patch));
+        tables.bormex_messages.set(message.id,message);
+        inserted++;
+      }
+      return response(inserted);
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_commit_sent_message'){
       if(env.TEST_ARCHIVE_ERROR)return response({},503);
       const {p_message:record,p_chat:preview}=JSON.parse(options.body);
@@ -196,7 +216,7 @@ function harness(overrides={}) {
     }
     throw new Error('Unexpected network request: '+url);
   };
-  const c=vm.createContext({shippingRoute,Deno:{env:{get:k=>env[k]},serve:f=>handler=f},fetch,URL,URLSearchParams,Request,Response,Headers,FormData,File,Blob,TextEncoder,TextDecoder,Uint8Array,ReadableStream,AbortSignal,crypto:webcrypto,atob,btoa,structuredClone,console:{error:(...args)=>errorLogs.push(args)}});
+  const c=vm.createContext({shippingRoute,Deno:{env:{get:k=>env[k]},serve:f=>handler=f},fetch,setTimeout,clearTimeout,URL,URLSearchParams,Request,Response,Headers,FormData,File,Blob,TextEncoder,TextDecoder,Uint8Array,ReadableStream,AbortSignal,AbortController,crypto:webcrypto,atob,btoa,structuredClone,console:{error:(...args)=>errorLogs.push(args)}});
   vm.runInContext(stripTypeScriptTypes(source),c);
   const request=(path,method='GET',body,auth=true,extraHeaders={})=>handler(new Request('https://crm.test/bormex-crm'+path,{method,headers:{...(auth?{authorization:'Basic '+btoa('panel:test-password')}:{ }),...extraHeaders},body:body instanceof FormData?body:body?JSON.stringify(body):undefined}));
   const upload=async(channel,type='image/png',name='foto.png',size=10)=>{
@@ -314,6 +334,77 @@ await test("Media fallback signs each request separately and rejects untrusted b
   assert.equal((await h.request('/api/media/whatsapp/123/foto.jpg')).status,502);
   assert.equal((await h.request('/api/media/whatsapp/bad/foto.jpg')).status,400);
   assert.deepEqual(seen,['wa-send','legacy']);
+});
+await test("The paired read credential replaces a revoked fallback and preserves Range",async()=>{
+  const h=harness({WHATSAPP_MEDIA_ACCESS_TOKEN:"expired", WHATSAPP_MEDIA_APP_SECRET:"previous",
+    WHATSAPP_ACCESS_TOKEN:"wa-read", WHATSAPP_SEND_APP_SECRET:"active",
+    WHATSAPP_SEND_CREDENTIALS_SOURCE:"send",META_MESSAGING_APP_SECRET_SOURCE:"paired_whatsapp_media"});
+  const used=[];
+  h.c.fetch=async(input,opt)=>{
+    const url=new URL(input);
+    if(url.hostname==="graph.facebook.com"){
+      const token=opt.headers.authorization.slice(7);
+      used.push(token);
+      assert.equal(url.searchParams.get("appsecret_proof"),await h.c.metaAppSecretProof(token,token==="wa-read"?"previous":"active"));
+      if(token==="wa-send")return Response.json({error:{code:100,error_subcode:33}},{status:400});
+      return Response.json({url:"https://lookaside.fbsbx.com/photo"});
+    }
+    assert.equal(opt.headers.get("authorization"),"Bearer wa-read");
+    assert.equal(opt.headers.get("range"),"bytes=0-1");
+    return new Response(Uint8Array.of(255,216),{status:206,headers:{"content-type":"image/jpeg"}});
+  };
+  const r=await h.request("/api/media/whatsapp/123/foto.jpg","GET",null,true,{range:"bytes=0-1"});
+  assert.equal(r.status,206);
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[255,216]);
+  assert.deepEqual(used,["wa-send","wa-read"]);
+  assert.equal(h.c.whatsappSendAccessToken(),"wa-send");
+  assert.equal(h.c.whatsappMediaPair().source,"whatsapp_read");
+  h.env.META_MESSAGING_APP_SECRET_SOURCE="";
+  assert.equal(h.c.whatsappMediaPair().source,"dedicated");
+});
+await test("A failed photo read refreshes a temporary URL once without retrying rate limits",async()=>{
+  for(const mode of ["network","binary","throttled"]){
+    const h=harness({WHATSAPP_SEND_APP_SECRET:"active"});let attempts=0;
+    h.c.fetch=async input=>{
+      if(new URL(input).hostname==="graph.facebook.com"){
+        attempts++;
+        if(mode==="network" && attempts===1)throw Error("offline");
+        if(mode==="throttled")return Response.json({error:{code:4}},{status:429});
+        return Response.json({url:"https://lookaside.fbsbx.com/"+attempts});
+      }
+      if(attempts===1)return new Response("expired",{status:404});
+      return new Response("ok");
+    };
+    const r=await h.request("/api/media/whatsapp/123/foto.jpg");
+    assert.equal(r.status,mode==="throttled"?429:200);
+    assert.equal(attempts,mode==="throttled"?1:2);
+  }
+});
+await test("No second WhatsApp POST on timeout, unreadable response, conflicting acknowledgement or 5xx",async()=>{
+  const error={code:100,message:"Invalid parameter"};
+  for(const response of [null,new Response("bad"),Response.json({error,messages:[{id:"accepted"}]},{status:400}),Response.json({error},{status:502})]){
+    const h=harness();let n=0;
+    h.c.fetch=async(input,options)=>{n++;assert(options.signal);if(!response)throw new Error("timeout");return response;};
+    await assert.rejects(h.c.sendWhatsAppMessage("525512345678","",{id:"123456",type:"image",url:""}),e=>e.status===502&&e.uncertain===true);
+    assert.equal(n,1);
+  }
+});
+await test("Only admins can request the read-only photo probe and it returns no attachment data",async()=>{
+  const h=harness({WHATSAPP_SEND_APP_SECRET:"active",WHATSAPP_MEDIA_ACCESS_TOKEN:"reader",WHATSAPP_MEDIA_APP_SECRET:"paired"});
+  const path="/api/media/whatsapp/123456/pic.jpg";
+  const query="?checkMedia=1&ticket="+encodeURIComponent(await h.c.mediaTicket(h.c.mediaScope(path)));
+  assert.equal((await h.request(path+query,"GET",null,false)).status,403);
+  assert.equal((await h.request(path+"?checkMedia=1")).status,403);
+  assert.equal((await h.request(path.replace("123456","456")+query)).status,403);
+  assert.equal(h.calls.length,0);
+  h.c.fetch=async(input,opt)=>{
+    const u=new URL(input);
+    if(u.hostname==="graph.facebook.com")return Response.json({url:"https://lookaside.fbsbx.com/sample"});
+    assert.equal(opt.headers.get("range"),"bytes=0-127");
+    return new Response("private",{status:206,headers:{"content-type":"image/jpeg"}});
+  };
+  const result=await (await h.request(path+query)).json();
+  assert.deepEqual(JSON.parse(JSON.stringify(result)),{checked:true,primary:{ok:true,status:206},secondary:{ok:true,status:206}});
 });
 await test("The sidebar only shows CRM and Confirmaciones while direct sale registration stays available",()=>{
   const html=fs.readFileSync(new URL("../index.html",import.meta.url),"utf8");
@@ -1100,6 +1191,74 @@ await test('One durable commit after acceptance returns early delivery without r
   assert.deepEqual(urls,['bormex_messages','bormex_pause_ads_faq','messages','bormex_commit_sent_message']);
   assert.equal(new URL(h.calls[0].url).searchParams.get('data->>conversationId'),'eq.whatsapp_contact');
   assert.match(new URL(h.calls[0].url).searchParams.get('or'),/131047/);
+});
+
+await test('A signed webhook retries the same lost commit response without duplicating its message or unread count',async()=>{
+  const h=faqHarness(),normal=h.c.fetch,counts=[];
+  const payload=h.faqPayload({id:'wamid.retry',referral:undefined,text:{body:'Prueba de recepción'}});
+  h.c.fetch=async(input,options)=>{
+    const result=await normal(input,options);
+    if(new URL(input).pathname.endsWith('/rpc/bormex_receive_whatsapp')){
+      counts.push(await result.clone().json());
+      if(counts.length===1)throw new TypeError('Connection lost after commit');
+    }
+    return result;
+  };
+  assert.equal((await h.faqPost(payload)).status,200);
+  assert.deepEqual(counts,[1,0]);
+  const writes=h.calls.filter(call=>call.url.endsWith('/rpc/bormex_receive_whatsapp'));
+  assert.equal(writes[0].options.body,writes[1].options.body);
+  assert.equal((await h.faqPost(payload)).status,200);
+  assert.deepEqual(counts,[1,0,0]);
+  assert.equal(h.tables.bormex_messages.size,1);
+  assert.equal(h.tables.bormex_messages.get('wamid.retry').conversationId,h.faqCid);
+  const chat=h.tables.bormex_conversations.get(h.faqCid);
+  assert.equal(chat.lastMessage,'Prueba de recepción');
+  assert.equal(chat.unread,1);
+  assert.equal(h.faqSends().length,0);
+});
+
+await test('Failed signed inbox writes never acknowledge a webhook or dispatch its automated answer',async()=>{
+  for(const [status,code,expected] of [[400,'23514',1],[503,'PGRST003',3]]){
+    const h=faqHarness(),normal=h.c.fetch;
+    let attempts=0;
+    h.c.fetch=async(input,options)=>{
+      if(!new URL(input).pathname.endsWith('/rpc/bormex_receive_whatsapp'))return normal(input,options);
+      attempts++;
+      return Response.json({code,message:'private fixture failure'},{status});
+    };
+    const result=await h.faqPost(h.faqPayload({id:'wamid.refused'}));
+    assert.equal(result.status,503);
+    assert.equal(attempts,expected);
+    assert.doesNotMatch(await result.text(),/private fixture failure/);
+    assert.equal(h.tables.bormex_messages.size,0);
+    assert(!h.tables.bormex_conversations.has(h.faqCid));
+    assert.equal(h.tables.bormex_leads.size,0);
+    assert.equal(h.faqSends().length,0);
+  }
+});
+
+await test('A 503 storing an accepted WhatsApp message retries only the internal commit',async()=>{
+  const h=harness({TEST_ARCHIVE_ERROR:true}),normal=h.c.fetch,statuses=[];
+  h.c.fetch=async(input,options)=>{
+    const result=await normal(input,options);
+    if(new URL(input).pathname.endsWith('/rpc/bormex_commit_sent_message')){
+      statuses.push(result.status);
+      h.env.TEST_ARCHIVE_ERROR=false;
+    }
+    return result;
+  };
+  const result=await h.request('/api/messages','POST',{channel:'whatsapp',conversationId:'whatsapp_contact',
+    to:'521234567890',text:'Prueba de envío'});
+  assert.equal(result.status,200);
+  const data=await result.json();
+  assert.deepEqual(statuses,[503,200]);
+  assert(!data.historyError);
+  const commits=h.calls.filter(call=>call.url.endsWith('/rpc/bormex_commit_sent_message'));
+  assert.equal(commits[0].options.body,commits[1].options.body);
+  assert.equal(h.calls.filter(call=>call.method==='POST'&&call.url.endsWith('/messages')).length,1);
+  assert.equal(h.tables.bormex_messages.size,1);
+  assert.equal(h.tables.bormex_messages.get(data.messages[0].id).text,'Prueba de envío');
 });
 
 const reactionPath = '/api/messages/reaction';

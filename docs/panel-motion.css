@@ -1,0 +1,87 @@
+/* An active tab's backing moves independently of its label and hit area. */
+@keyframes panel-select { from { transform: var(--panel-from); } }
+@keyframes panel-confirm {
+  from { scale: .94; }
+  55% { scale: 1.04; }
+  82% { scale: .995; }
+}
+@keyframes panel-note {
+  from { opacity: .52; transform: translateY(8px) scale(.97); }
+  69% { transform: translateY(-1px) scale(1.004); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #shippingPane .ship-nav, #teamDialog .team-filters {
+    position: relative;
+    isolation: isolate;
+  }
+  #shippingPane .ship-nav button, #teamDialog .team-filters button {
+    position: relative;
+    transition-property: scale, color;
+  }
+  #shippingPane .ship-nav button[aria-pressed=true]:hover { background: white; }
+  #shippingPane .ship-nav button.panel-glide[aria-pressed=true],
+  #teamDialog .team-filters .panel-glide[aria-pressed=true] {
+    background: transparent;
+    box-shadow: none;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: white;
+    box-shadow: 0 1px 4px #0c313422;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-groups .panel-glide[aria-pressed=true]::after {
+    transform-origin: 0 0;
+    animation: panel-select 320ms var(--crm-spring);
+  }
+  #shippingPane .panel-confirm, #teamDialog .panel-confirm {
+    animation: panel-confirm 325ms var(--crm-ease);
+  }
+  #teamDialog .team-entry.panel-arrival { transform-origin: left bottom; animation: panel-note 290ms var(--crm-spring); }
+  #teamDialog .team-entry.team-mine.panel-arrival { transform-origin: right bottom; }
+  #teamDialog .team-symbol svg { animation: crm-icon 260ms var(--crm-ease); }
+  #teamDialog .team-symbol, #teamDialog .team-groups b { transition: background-color var(--crm-control); }
+  #teamDialog :is(input,textarea), #shippingPane .ship-catalog {
+    transition: box-shadow var(--crm-control), border-color var(--crm-control);
+  }
+  #shippingPane .ship-catalog:focus-within { border-color: #00806970; }
+  #shippingPane :is([data-catalog-results],[data-origins],[role=status]):not(:empty),
+  #shippingPane .ship-origin[open] > .ship-grid,
+  #teamDialog :is(.team-file-picked,.team-notice):not([hidden]),
+  #teamDialog [data-team-transition] { animation: crm-lift 205ms var(--crm-ease); }
+  #teamViewer .team-view-content canvas { animation: crm-fade 175ms var(--crm-ease); }
+  #mediaGallery [data-save-file] { transition: scale var(--crm-release), background-color var(--crm-control); }
+  #mediaGallery [data-save-file]:active { scale: .95; }
+  #mediaGallery :is(a,button) svg, #teamDialog :is(.team-image img,button svg), #teamViewer button svg,
+  #shippingPane [data-toggle-thread-search] svg, #sidebarDrawer .nav-item svg {
+    transition: transform var(--crm-release);
+  }
+  #mediaGallery [data-zoom][aria-pressed=true] svg { transform: scale(1.12); }
+  body:is([data-view=crm],[data-view=guestCrm],[data-view=reviews]) #toast {
+    transform-origin: bottom right;
+    transition: transform 235ms var(--crm-spring), opacity 160ms ease-out;
+  }
+  body:is([data-view=crm],[data-view=guestCrm],[data-view=reviews]) #toast:not(.show) {
+    transform: translateY(8px) scale(.974);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  #teamDialog :is([data-team-pick],[data-team-new]):hover:enabled svg { transform: rotate(9deg) scale(1.09); }
+  #teamDialog .team-image:not(:active):hover img { transform: scale(1.025); }
+  #teamDialog :is([data-team-close],[data-team-cancel]):hover svg,
+  #mediaGallery [data-close-gallery]:hover svg, #teamViewer [data-team-close-file]:hover svg { transform: rotate(12deg); }
+  #teamDialog :is([data-team-back],[data-team-prev]):enabled:hover svg,
+  #teamViewer [data-team-prev-page]:enabled:hover svg,
+  #mediaGallery [data-shift="-1"]:hover svg { transform: translateX(-2px); }
+  #teamDialog [data-team-more]:enabled:hover svg, #teamViewer [data-team-next-page]:enabled:hover svg,
+  #mediaGallery [data-shift="1"]:hover svg, #sidebarDrawer .nav-item:hover svg { transform: translateX(2px); }
+  #mediaGallery [data-save-file]:hover svg { transform: translateY(2px); }
+  #shippingPane [data-toggle-thread-search]:hover svg { transform: scale(1.1); }
+}

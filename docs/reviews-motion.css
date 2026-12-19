@@ -48,6 +48,17 @@
   #reviewsView :is([data-review-kind] svg:last-child, [data-review-size] svg, .review-chat-media b) {
     transition: transform 250ms var(--review-spring), background-color 155ms ease;
   }
+  #reviewsView :is([data-review-kind] svg:first-child, .review-file-frame canvas,
+    .review-chat-media img, [data-review-inspect] img) {
+    transition: transform 265ms var(--review-spring);
+  }
+  #reviewsView [data-review-pick][aria-pressed="true"] .review-chat-media img {
+    transform: scale(.955);
+  }
+  #reviewsView #reviewKindDialog[open] [data-review-kind] {
+    animation: review-arrive 240ms var(--review-ease) backwards;
+  }
+  #reviewsView #reviewKindDialog[open] [data-review-kind="supplement"] { animation-delay: 35ms; }
   #reviewsView [data-review-size][aria-pressed="true"] svg {
     transform: scale(1.14);
   }
@@ -62,6 +73,9 @@
   #reviewsView .review-row:has(.review-saved) .review-progress,
   #reviewsView .review-proof-in,
   #reviewsView #reviewNoteSelection:not([hidden]),
+  #reviewsView #reviewUploadStatus:not(:empty),
+  #reviewsView #reviewReceipt:not([hidden]),
+  #reviewsView #reviewPages:not([hidden]),
   #reviewsView #reviewConflict:not([hidden]) {
     animation: review-arrive 195ms var(--review-ease) backwards;
   }
@@ -99,6 +113,12 @@
   #reviewsView .review-mark:has(input:enabled):hover:not(:active) {
     box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 12%, transparent);
     transform: translateY(-1px);
+  }
+  #reviewsView [data-review-kind]:hover svg:first-child { transform: rotate(-5deg) scale(1.06); }
+  #reviewsView .review-file-tile:enabled:hover .review-file-frame canvas,
+  #reviewsView [data-review-inspect]:enabled:hover img,
+  #reviewsView [data-review-pick][aria-pressed="false"]:enabled:hover .review-chat-media img {
+    transform: scale(1.03);
   }
   #reviewsView [data-review-kind]:hover svg:last-child { transform: translateX(3px); }
 }

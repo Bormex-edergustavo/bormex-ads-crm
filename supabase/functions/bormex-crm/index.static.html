@@ -3620,6 +3620,19 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 @keyframes crm-lift {
   from { opacity: .42; transform: translateY(7px); }
 }
+@keyframes crm-reaction {
+  from { opacity: .28; transform: translateY(4px) scale(.72); }
+  62% { opacity: 1; transform: scale(1.065); }
+}
+@keyframes crm-send {
+  from { transform: scale(.82); box-shadow: 0 0 0 0 #00806947; }
+  53% { transform: scale(1.065); box-shadow: 0 0 0 4px #00806929; }
+  to { transform: scale(1); box-shadow: 0 0 0 6px #00806900; }
+}
+@keyframes crm-quote-focus {
+  from { box-shadow: 0 0 0 1px #00806955; }
+  58% { box-shadow: 0 0 0 10px #0080691c; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   body {
@@ -3695,6 +3708,41 @@ body:is([data-view="sales"], [data-view="reviews"]) {
     transition: background-color var(--crm-control), box-shadow var(--crm-control);
   }
   #crmView :is(.conversation-item, .message-search-hit):active { background-color: #e5f4ef; }
+  /* Magnify inside the row. Its hit area, scroll geometry and the stage
+     selector over the lower right corner of the avatar always stay put. */
+  #crmView .conversation-item .conversation-avatar,
+  #crmView .conversation-item .conversation-content {
+    transition: scale var(--crm-release), translate var(--crm-release), box-shadow var(--crm-control);
+  }
+  #crmView .conversation-item .conversation-content { transform-origin: left center; }
+  #crmView .conversation-item.active .conversation-avatar {
+    scale: 1.04;
+    box-shadow: 0 0 0 2px #fff, 0 2px 6px #16453c21;
+  }
+  #crmView .conversation-item:focus-visible .conversation-avatar { translate: 1px -2px; scale: 1.12; }
+  #crmView .conversation-item:focus-visible .conversation-content { translate: 3px 0; scale: 1.009; }
+  #crmView .conversation-item:active .conversation-avatar {
+    scale: .965;
+    translate: 0 0;
+    transition-duration: 75ms;
+  }
+  #crmView .conversation-item:active .conversation-content {
+    translate: 0 0;
+    scale: .992;
+    transition-duration: 75ms;
+  }
+  #crmView .reply-box.is-sending #sendApiButton:not([hidden]) {
+    animation: crm-send 385ms var(--crm-ease);
+  }
+  #crmView .message-bubble.message-flash { animation: crm-quote-focus 480ms var(--crm-ease); }
+  #reactionPicker :where(.reaction-line:not(.reaction-more)) [data-emoji] {
+    animation: crm-reaction 270ms var(--crm-spring) backwards;
+  }
+  #reactionPicker [data-emoji]:nth-child(2) { animation-delay: 13ms; }
+  #reactionPicker [data-emoji]:nth-child(3) { animation-delay: 26ms; }
+  #reactionPicker [data-emoji]:nth-child(4) { animation-delay: 39ms; }
+  #reactionPicker [data-emoji]:nth-child(5) { animation-delay: 52ms; }
+  #reactionPicker [data-emoji]:nth-child(6) { animation-delay: 65ms; }
   #crmView :is(.chat-icon-button, [data-open-avatar]) svg, #reactionPicker [data-more] svg {
     transition: transform var(--crm-release);
   }
@@ -3734,6 +3782,19 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #teamDialog[open][data-pane="list"] aside { --crm-slide: -19px; animation: crm-side 255ms var(--crm-ease); }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  #crmView .stage-row:has(> .conversation-item:hover) + .stage-row .conversation-avatar,
+  #crmView .stage-row:has(+ .stage-row > .conversation-item:hover) .conversation-avatar {
+    scale: 1.055;
+  }
+  #crmView .conversation-item:not(:active):hover .conversation-avatar {
+    translate: 1px -2px;
+    scale: 1.135;
+    box-shadow: 0 0 0 2px #fff, 0 3px 8px #143d3533;
+  }
+  #crmView .conversation-item:not(:active):hover .conversation-content {
+    translate: 3px 0;
+    scale: 1.009;
+  }
   #reactionPicker .reaction-line button:not(:active):hover, #crmView .emoji-picker button:not(:active):hover {
     scale: 1.13;
   }
@@ -3820,6 +3881,17 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #reviewsView :is([data-review-kind] svg:last-child, [data-review-size] svg, .review-chat-media b) {
     transition: transform 250ms var(--review-spring), background-color 155ms ease;
   }
+  #reviewsView :is([data-review-kind] svg:first-child, .review-file-frame canvas,
+    .review-chat-media img, [data-review-inspect] img) {
+    transition: transform 265ms var(--review-spring);
+  }
+  #reviewsView [data-review-pick][aria-pressed="true"] .review-chat-media img {
+    transform: scale(.955);
+  }
+  #reviewsView #reviewKindDialog[open] [data-review-kind] {
+    animation: review-arrive 240ms var(--review-ease) backwards;
+  }
+  #reviewsView #reviewKindDialog[open] [data-review-kind="supplement"] { animation-delay: 35ms; }
   #reviewsView [data-review-size][aria-pressed="true"] svg {
     transform: scale(1.14);
   }
@@ -3834,6 +3906,9 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #reviewsView .review-row:has(.review-saved) .review-progress,
   #reviewsView .review-proof-in,
   #reviewsView #reviewNoteSelection:not([hidden]),
+  #reviewsView #reviewUploadStatus:not(:empty),
+  #reviewsView #reviewReceipt:not([hidden]),
+  #reviewsView #reviewPages:not([hidden]),
   #reviewsView #reviewConflict:not([hidden]) {
     animation: review-arrive 195ms var(--review-ease) backwards;
   }
@@ -3871,6 +3946,12 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #reviewsView .review-mark:has(input:enabled):hover:not(:active) {
     box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 12%, transparent);
     transform: translateY(-1px);
+  }
+  #reviewsView [data-review-kind]:hover svg:first-child { transform: rotate(-5deg) scale(1.06); }
+  #reviewsView .review-file-tile:enabled:hover .review-file-frame canvas,
+  #reviewsView [data-review-inspect]:enabled:hover img,
+  #reviewsView [data-review-pick][aria-pressed="false"]:enabled:hover .review-chat-media img {
+    transform: scale(1.03);
   }
   #reviewsView [data-review-kind]:hover svg:last-child { transform: translateX(3px); }
 }
@@ -4619,6 +4700,96 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   #shippingPane .ship-catalog { padding: 10px; }
   #shippingPane .ship-search { grid-template-columns: minmax(0,1fr) auto; }
   #shippingPane .ship-search button { padding: 7px 9px; }
+}
+
+</style>
+    <style>
+/* An active tab's backing moves independently of its label and hit area. */
+@keyframes panel-select { from { transform: var(--panel-from); } }
+@keyframes panel-confirm {
+  from { scale: .94; }
+  55% { scale: 1.04; }
+  82% { scale: .995; }
+}
+@keyframes panel-note {
+  from { opacity: .52; transform: translateY(8px) scale(.97); }
+  69% { transform: translateY(-1px) scale(1.004); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #shippingPane .ship-nav, #teamDialog .team-filters {
+    position: relative;
+    isolation: isolate;
+  }
+  #shippingPane .ship-nav button, #teamDialog .team-filters button {
+    position: relative;
+    transition-property: scale, color;
+  }
+  #shippingPane .ship-nav button[aria-pressed=true]:hover { background: white; }
+  #shippingPane .ship-nav button.panel-glide[aria-pressed=true],
+  #teamDialog .team-filters .panel-glide[aria-pressed=true] {
+    background: transparent;
+    box-shadow: none;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background: white;
+    box-shadow: 0 1px 4px #0c313422;
+  }
+  #shippingPane .ship-nav .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-filters .panel-glide[aria-pressed=true]::before,
+  #teamDialog .team-groups .panel-glide[aria-pressed=true]::after {
+    transform-origin: 0 0;
+    animation: panel-select 320ms var(--crm-spring);
+  }
+  #shippingPane .panel-confirm, #teamDialog .panel-confirm {
+    animation: panel-confirm 325ms var(--crm-ease);
+  }
+  #teamDialog .team-entry.panel-arrival { transform-origin: left bottom; animation: panel-note 290ms var(--crm-spring); }
+  #teamDialog .team-entry.team-mine.panel-arrival { transform-origin: right bottom; }
+  #teamDialog .team-symbol svg { animation: crm-icon 260ms var(--crm-ease); }
+  #teamDialog .team-symbol, #teamDialog .team-groups b { transition: background-color var(--crm-control); }
+  #teamDialog :is(input,textarea), #shippingPane .ship-catalog {
+    transition: box-shadow var(--crm-control), border-color var(--crm-control);
+  }
+  #shippingPane .ship-catalog:focus-within { border-color: #00806970; }
+  #shippingPane :is([data-catalog-results],[data-origins],[role=status]):not(:empty),
+  #shippingPane .ship-origin[open] > .ship-grid,
+  #teamDialog :is(.team-file-picked,.team-notice):not([hidden]),
+  #teamDialog [data-team-transition] { animation: crm-lift 205ms var(--crm-ease); }
+  #teamViewer .team-view-content canvas { animation: crm-fade 175ms var(--crm-ease); }
+  #mediaGallery [data-save-file] { transition: scale var(--crm-release), background-color var(--crm-control); }
+  #mediaGallery [data-save-file]:active { scale: .95; }
+  #mediaGallery :is(a,button) svg, #teamDialog :is(.team-image img,button svg), #teamViewer button svg,
+  #shippingPane [data-toggle-thread-search] svg, #sidebarDrawer .nav-item svg {
+    transition: transform var(--crm-release);
+  }
+  #mediaGallery [data-zoom][aria-pressed=true] svg { transform: scale(1.12); }
+  body:is([data-view=crm],[data-view=guestCrm],[data-view=reviews]) #toast {
+    transform-origin: bottom right;
+    transition: transform 235ms var(--crm-spring), opacity 160ms ease-out;
+  }
+  body:is([data-view=crm],[data-view=guestCrm],[data-view=reviews]) #toast:not(.show) {
+    transform: translateY(8px) scale(.974);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  #teamDialog :is([data-team-pick],[data-team-new]):hover:enabled svg { transform: rotate(9deg) scale(1.09); }
+  #teamDialog .team-image:not(:active):hover img { transform: scale(1.025); }
+  #teamDialog :is([data-team-close],[data-team-cancel]):hover svg,
+  #mediaGallery [data-close-gallery]:hover svg, #teamViewer [data-team-close-file]:hover svg { transform: rotate(12deg); }
+  #teamDialog :is([data-team-back],[data-team-prev]):enabled:hover svg,
+  #teamViewer [data-team-prev-page]:enabled:hover svg,
+  #mediaGallery [data-shift="-1"]:hover svg { transform: translateX(-2px); }
+  #teamDialog [data-team-more]:enabled:hover svg, #teamViewer [data-team-next-page]:enabled:hover svg,
+  #mediaGallery [data-shift="1"]:hover svg, #sidebarDrawer .nav-item:hover svg { transform: translateX(2px); }
+  #mediaGallery [data-save-file]:hover svg { transform: translateY(2px); }
+  #shippingPane [data-toggle-thread-search]:hover svg { transform: scale(1.1); }
 }
 
 </style>
@@ -11241,26 +11412,33 @@ window.crmMotion = (() => {
   const threadNode = document.getElementById("messageThread");
   const ease = "cubic-bezier(.18,.82,.21,1)";
   const spring = "cubic-bezier(.21,.93,.24,1.06)";
+  const settle = "cubic-bezier(.32,0,.32,1)";
+  let choice, reveal;
 
   function enabled() {
     return !reduced.matches && !document.hidden && inbox.classList.contains("active");
   }
   function cancel() {
+    choice = reveal = null;
     for (const motion of running.values()) motion.cancel();
     running.clear();
   }
   reduced.addEventListener("change", cancel);
   document.addEventListener("visibilitychange", cancel);
 
-  function enter(element, from, duration, easing = ease, delay = 0) {
+  function play(element, frames, duration, easing = "linear", delay = 0) {
     if (!enabled() || !element?.animate) return;
     running.get(element)?.cancel();
-    const motion = element.animate([from, { transform: "none", opacity: 1 }],
-      { duration, easing, delay, fill: "backwards" });
+    const motion = element.animate(frames, { duration, easing, delay, fill: "backwards" });
     running.set(element, motion);
     motion.onfinish = motion.oncancel = () => {
-      if (running.get(element) === motion) running.delete(element);
+      const target = motion.effect?.target || element;
+      if (running.get(target) === motion) running.delete(target);
     };
+    return motion;
+  }
+  function enter(element, from, duration, easing = ease, delay = 0) {
+    return play(element, [from, { transform: "none", opacity: 1 }], duration, easing, delay);
   }
   function slide(element, x) {
     enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 265);
@@ -11335,19 +11513,133 @@ window.crmMotion = (() => {
     conversation = next;
   }).observe(threadNode, { attributes: true, attributeFilter: ["data-conversation-id"] });
 
+  // The inbox redraws its buttons on every poll. Run the release motion on
+  // the replacement button only for a real click, tap or keyboard selection.
+  const rows = document.getElementById("chatRows");
+  const header = document.getElementById("threadHeader");
+  // If a pending history response replaces the row during release, move the
+  // running effects to its replacement. Keep their clocks and easing intact.
+  function retarget(motion, replacement) {
+    const current = motion?.effect?.target;
+    if (!current || current.isConnected || !replacement || running.get(current) !== motion) return;
+    motion.effect.target = replacement;
+    if (motion.effect.target !== replacement) return;
+    running.delete(current);
+    running.set(replacement, motion);
+  }
+  list.addEventListener("click", event => {
+    const item = event.target.closest(".conversation-item");
+    if (!item || !enabled()) return;
+    const id = item.dataset.conversationId;
+    const pick = choice = { id };
+    reveal = id !== threadNode.dataset.conversationId ? id : null;
+    requestAnimationFrame(() => {
+      if (choice !== pick || threadNode.dataset.conversationId !== id || !enabled()) return;
+      const selected = list.querySelector(".conversation-item.active");
+      let photo, content;
+      if (!small.matches && selected?.dataset.conversationId === id) {
+        photo = play(selected.querySelector(".conversation-avatar"), [
+          { transform: "scale(.91)", easing: ease },
+          { transform: "translateY(-1px) scale(1.082)", offset: .48, easing: settle },
+          { transform: "scale(.993)", offset: .83, easing: ease },
+          { transform: "none" }
+        ], 385);
+        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 325, spring);
+      }
+      const profile = play(header.querySelector(".conversation-avatar"), [
+        { transform: "scale(.79)", opacity: .55, easing: ease },
+        { transform: "scale(1.06)", opacity: 1, offset: .58, easing: settle },
+        { transform: "none", opacity: 1 }
+      ], 385);
+      const redraw = new MutationObserver(() => {
+        if (choice !== pick || threadNode.dataset.conversationId !== id) return;
+        retarget(profile, header.querySelector(".conversation-avatar"));
+        const row = list.querySelector(".conversation-item.active");
+        if (row?.dataset.conversationId !== id) return;
+        retarget(photo, row.querySelector(".conversation-avatar"));
+        retarget(content, row.querySelector(".conversation-content"));
+      });
+      redraw.observe(rows, {childList: true});
+      redraw.observe(header, {childList: true});
+      Promise.allSettled([photo?.finished, content?.finished, profile?.finished]).then(() => redraw.disconnect());
+    });
+  }, true);
+
+  // Animate from the speaker's side. Keep the initial movement inside the
+  // thread padding so scrollHeight never grows while following a new bubble.
+  function arrive(bubble, message, delay) {
+    if (message.deleted || message.status === "deleted" || bubble.classList.contains("message-hidden")) return;
+    const sent = message.direction === "outbound";
+    if (message.attachments?.length) {
+      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 315, ease, delay);
+      return;
+    }
+    play(bubble, [
+      { opacity: .2, transform: sent ? "translate(6px,11px) scale(.76)" : "translate(-5px,7px) scale(.87)", easing: ease },
+      { opacity: 1, transform: "translateY(-1px) scale(1.009)", offset: .56, easing: settle },
+      { opacity: 1, transform: "none" }
+    ], sent ? 415 : 365, "linear", delay);
+  }
+
   let previous;
   function thread(container, id, messages, following) {
     const tail = messages.at(-1)?.id;
-    const appended = previous?.id === id && previous.tail && messages.length === previous.length + 1 &&
-      messages.at(-2)?.id === previous.tail && tail !== previous.tail;
+    const count = messages.length - (previous?.length || 0);
+    const appended = previous?.id === id && count > 0 && count <= 8 && tail !== previous.tail &&
+      (previous.tail ? messages[previous.length - 1]?.id === previous.tail :
+        messages[0]?.direction === "outbound" && document.getElementById("replyForm").classList.contains("is-sending"));
+    const opening = reveal === id;
+    reveal = null;
     previous = { id, length: messages.length, tail };
-    if (!appended || !following || !tail || !enabled()) return;
+    if ((!opening && !(appended && following)) || !tail || !enabled()) return;
     if (small.matches && !panel.parentElement.classList.contains("thread-open") &&
         !panel.closest(".ship-chat-open")) return;
-    const bubble = container.lastElementChild;
-    if (bubble?.dataset.threadKey !== "msg:" + tail) return;
-    enter(bubble, { transform: "translateY(7px) scale(.964)", opacity: .55 }, 305, spring);
+    // At most four consecutive rows, including batches split by a date divider.
+    const size = opening ? Math.min(3, messages.length) : Math.min(4, count);
+    let bubble = container.lastElementChild;
+    for (let i = size-1; i >= 0; i--) {
+      while (bubble?.dataset.threadKey?.startsWith("day:")) bubble = bubble.previousElementSibling;
+      const message = messages[messages.length-size+i];
+      if (bubble?.dataset.threadKey !== "msg:" + message.id) break;
+      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .55 }, 245, ease, i*21);
+      else arrive(bubble, message, i*34);
+      bubble = bubble.previousElementSibling;
+    }
   }
+
+  // A receipt or a reaction replaces just its badge in an existing bubble.
+  // Ignore annotation of freshly loaded history and re-created controls.
+  new MutationObserver(changes => {
+    if (!enabled() || changes.length > 80) return;
+    const inserted = new Set(), removed = new Map(), badges = [];
+    for (const { target, addedNodes, removedNodes } of changes) {
+      if (target === threadNode) {
+        for (const node of addedNodes) inserted.add(node);
+        continue;
+      }
+      const receipt = target.classList.contains("message-meta");
+      if (!receipt && !target.classList.contains("message-bubble")) continue;
+      const css = receipt ? "message-receipt" : "message-reactions";
+      for (const node of removedNodes) if (node.classList?.contains(css)) removed.set(target, node);
+      for (const node of addedNodes) if (node.classList?.contains(css)) badges.push({target, receipt, node});
+    }
+    for (const { target, receipt, node } of badges.slice(-4)) {
+      if (!node.isConnected || inserted.has(receipt ? target.parentElement : target)) continue;
+      const old = removed.get(target);
+      if (receipt) {
+        if (old?.getAttribute("aria-label") !== node.getAttribute("aria-label")) {
+          enter(node, { transform: "translateY(1px) scale(.66)", opacity: .48 }, 255, spring);
+        }
+      } else if (old?.textContent !== node.textContent) {
+        play(node, [
+          { transform: "translateY(-4px) scale(.56)", opacity: .35, easing: ease },
+          { transform: "scale(1.13)", opacity: 1, offset: .51, easing: settle },
+          { transform: "scale(.97)", opacity: 1, offset: .81, easing: ease },
+          { transform: "none", opacity: 1 }
+        ], 395);
+      }
+    }
+  }).observe(threadNode, { childList: true, subtree: true });
 
   // The shipping dialog is mounted on first use. Track its view rather than
   // individual form renders, which may occur as postal or SAT data arrives.
@@ -13824,6 +14116,130 @@ window.BormexShipping = (() => {
     return {open,close,sync,clear() { close(); drafts.clear(); }};
   }
   return {create};
+})();
+
+</script>
+    <script>
+// Follow actual state changes. Guías replaces its navigation with every render,
+// and the team panel writes aria-pressed even on a background refresh.
+(() => {
+  const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+  const enabled = () => motion.matches && !document.hidden;
+
+  function clearEffect(event) {
+    if (event.animationName === "panel-select") {
+      event.target.classList.remove("panel-glide");
+      event.target.style.removeProperty("--panel-from");
+    } else if (event.animationName === "panel-confirm") event.target.classList.remove("panel-confirm");
+    else if (event.animationName === "panel-note") event.target.classList.remove("panel-arrival");
+  }
+
+  function moveSelection(group, previous) {
+    if (!group) return -1;
+    const buttons = Array.from(group.children);
+    const next = buttons.findIndex(button => button.getAttribute("aria-pressed") === "true");
+    const from = buttons[previous], to = buttons[next];
+    if (next === previous || !from || !to || !enabled()) return next;
+    // Both measurements use the new layout, including the two-row mobile grid.
+    if (!from.offsetWidth || !to.offsetWidth || !to.offsetHeight) return next;
+    const x = from.offsetLeft - to.offsetLeft, y = from.offsetTop - to.offsetTop;
+    const sx = from.offsetWidth / to.offsetWidth, sy = from.offsetHeight / to.offsetHeight;
+    to.style.setProperty("--panel-from", "translate(" + x + "px," + y + "px) scale(" + sx + "," + sy + ")");
+    to.classList.add("panel-glide");
+    return next;
+  }
+
+  function watchShipping(dialog) {
+    const pane = dialog.querySelector("#shippingPane");
+    pane.addEventListener("animationend", clearEffect);
+    pane.addEventListener("animationcancel", clearEffect);
+    let tab = dialog.open ? moveSelection(pane.querySelector(".ship-nav"), -1) : -1;
+    const observer = new MutationObserver(() => {
+      tab = dialog.open ? moveSelection(pane.querySelector(".ship-nav"), tab) : -1;
+      // Guías restores focus to the option after saving the proposal.
+      const option = document.activeElement;
+      if (dialog.open && enabled() && option?.matches("#shippingPane [data-ship=option][aria-pressed=true]")) {
+        option.classList.add("panel-confirm");
+      }
+    });
+    observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    observer.observe(pane, { childList: true });
+  }
+
+  function watchTeam(dialog) {
+    dialog.addEventListener("animationend", clearEffect);
+    dialog.addEventListener("animationcancel", clearEffect);
+    let group = -1, filter = -1, count = 0, status;
+    new MutationObserver(records => {
+      if (!dialog.open) {
+        group = filter = -1;
+        count = 0;
+        status = undefined;
+        return;
+      }
+      if (records.some(record => record.type === "attributes")) {
+        group = moveSelection(dialog.querySelector(".team-groups"), group);
+        filter = moveSelection(dialog.querySelector(".team-filters"), filter);
+      }
+      if (!records.some(record => record.target.matches(".team-main, .team-history, #teamDialog"))) return;
+      const log = dialog.querySelector(".team-history");
+      const badge = dialog.querySelector(".team-details .team-badge");
+      const next = log?.childElementCount || 0;
+      // Changing requests clears the log while the detail loads. Never animate
+      // the old history on entry or when the reader has scrolled up.
+      if (count && next && enabled()) {
+        if (next > count && log.scrollHeight - log.scrollTop - log.clientHeight < 60) {
+          log.lastElementChild.classList.add("panel-arrival");
+        }
+        if (status && badge && badge.dataset.state !== status) badge.classList.add("panel-confirm");
+      }
+      count = next;
+      status = badge?.dataset.state;
+    }).observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "aria-pressed"] });
+  }
+
+  // Animate the team's existing viewer in place. The final image dimensions
+  // and scroll area are still controlled by team.js, even on a second tap.
+  const viewer = document.getElementById("teamViewer");
+  let zoom;
+  function stopZoom() {
+    zoom?.cancel();
+    zoom = undefined;
+  }
+  viewer?.addEventListener("click", event => {
+    const image = event.target;
+    if (!enabled() || !image.matches(".team-view-content img") || !image.animate) return;
+    const before = image.getBoundingClientRect();
+    stopZoom();
+    requestAnimationFrame(() => {
+      if (!enabled() || !viewer.open || !image.isConnected) return;
+      const after = image.getBoundingClientRect();
+      if (!before.width || !after.width || before.width === after.width) return;
+      const x = before.left - after.left, y = before.top - after.top;
+      const scale = before.width / after.width;
+      zoom = image.animate([
+        { transformOrigin: "0 0", transform: "translate(" + x + "px," + y + "px) scale(" + scale + ")" },
+        { transformOrigin: "0 0", transform: "none" }
+      ], { duration: 235, easing: "cubic-bezier(.18,.82,.21,1)" });
+    });
+  }, true);
+  viewer?.addEventListener("close", stopZoom);
+  motion.addEventListener?.("change", stopZoom);
+
+  const team = document.getElementById("teamDialog");
+  if (team) watchTeam(team);
+  const crm = document.getElementById("crmView");
+  if (!crm) return;
+  // Guías is mounted on first use. Do not observe the chat or its messages.
+  const mount = new MutationObserver(() => {
+    const dialog = document.getElementById("shippingDialog");
+    if (!dialog) return;
+    mount.disconnect();
+    watchShipping(dialog);
+  });
+  const shipping = document.getElementById("shippingDialog");
+  if (shipping) watchShipping(shipping);
+  else mount.observe(crm, { childList: true });
 })();
 
 </script>

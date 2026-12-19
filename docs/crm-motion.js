@@ -10,26 +10,33 @@ window.crmMotion = (() => {
   const threadNode = document.getElementById("messageThread");
   const ease = "cubic-bezier(.18,.82,.21,1)";
   const spring = "cubic-bezier(.21,.93,.24,1.06)";
+  const settle = "cubic-bezier(.32,0,.32,1)";
+  let choice, reveal;
 
   function enabled() {
     return !reduced.matches && !document.hidden && inbox.classList.contains("active");
   }
   function cancel() {
+    choice = reveal = null;
     for (const motion of running.values()) motion.cancel();
     running.clear();
   }
   reduced.addEventListener("change", cancel);
   document.addEventListener("visibilitychange", cancel);
 
-  function enter(element, from, duration, easing = ease, delay = 0) {
+  function play(element, frames, duration, easing = "linear", delay = 0) {
     if (!enabled() || !element?.animate) return;
     running.get(element)?.cancel();
-    const motion = element.animate([from, { transform: "none", opacity: 1 }],
-      { duration, easing, delay, fill: "backwards" });
+    const motion = element.animate(frames, { duration, easing, delay, fill: "backwards" });
     running.set(element, motion);
     motion.onfinish = motion.oncancel = () => {
-      if (running.get(element) === motion) running.delete(element);
+      const target = motion.effect?.target || element;
+      if (running.get(target) === motion) running.delete(target);
     };
+    return motion;
+  }
+  function enter(element, from, duration, easing = ease, delay = 0) {
+    return play(element, [from, { transform: "none", opacity: 1 }], duration, easing, delay);
   }
   function slide(element, x) {
     enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 265);
@@ -104,19 +111,133 @@ window.crmMotion = (() => {
     conversation = next;
   }).observe(threadNode, { attributes: true, attributeFilter: ["data-conversation-id"] });
 
+  // The inbox redraws its buttons on every poll. Run the release motion on
+  // the replacement button only for a real click, tap or keyboard selection.
+  const rows = document.getElementById("chatRows");
+  const header = document.getElementById("threadHeader");
+  // If a pending history response replaces the row during release, move the
+  // running effects to its replacement. Keep their clocks and easing intact.
+  function retarget(motion, replacement) {
+    const current = motion?.effect?.target;
+    if (!current || current.isConnected || !replacement || running.get(current) !== motion) return;
+    motion.effect.target = replacement;
+    if (motion.effect.target !== replacement) return;
+    running.delete(current);
+    running.set(replacement, motion);
+  }
+  list.addEventListener("click", event => {
+    const item = event.target.closest(".conversation-item");
+    if (!item || !enabled()) return;
+    const id = item.dataset.conversationId;
+    const pick = choice = { id };
+    reveal = id !== threadNode.dataset.conversationId ? id : null;
+    requestAnimationFrame(() => {
+      if (choice !== pick || threadNode.dataset.conversationId !== id || !enabled()) return;
+      const selected = list.querySelector(".conversation-item.active");
+      let photo, content;
+      if (!small.matches && selected?.dataset.conversationId === id) {
+        photo = play(selected.querySelector(".conversation-avatar"), [
+          { transform: "scale(.91)", easing: ease },
+          { transform: "translateY(-1px) scale(1.082)", offset: .48, easing: settle },
+          { transform: "scale(.993)", offset: .83, easing: ease },
+          { transform: "none" }
+        ], 385);
+        content = enter(selected.querySelector(".conversation-content"), { transform: "translateX(-2px) scale(.979)" }, 325, spring);
+      }
+      const profile = play(header.querySelector(".conversation-avatar"), [
+        { transform: "scale(.79)", opacity: .55, easing: ease },
+        { transform: "scale(1.06)", opacity: 1, offset: .58, easing: settle },
+        { transform: "none", opacity: 1 }
+      ], 385);
+      const redraw = new MutationObserver(() => {
+        if (choice !== pick || threadNode.dataset.conversationId !== id) return;
+        retarget(profile, header.querySelector(".conversation-avatar"));
+        const row = list.querySelector(".conversation-item.active");
+        if (row?.dataset.conversationId !== id) return;
+        retarget(photo, row.querySelector(".conversation-avatar"));
+        retarget(content, row.querySelector(".conversation-content"));
+      });
+      redraw.observe(rows, {childList: true});
+      redraw.observe(header, {childList: true});
+      Promise.allSettled([photo?.finished, content?.finished, profile?.finished]).then(() => redraw.disconnect());
+    });
+  }, true);
+
+  // Animate from the speaker's side. Keep the initial movement inside the
+  // thread padding so scrollHeight never grows while following a new bubble.
+  function arrive(bubble, message, delay) {
+    if (message.deleted || message.status === "deleted" || bubble.classList.contains("message-hidden")) return;
+    const sent = message.direction === "outbound";
+    if (message.attachments?.length) {
+      enter(bubble, { opacity: .5, transform: "translateY(7px) scale(.974)" }, 315, ease, delay);
+      return;
+    }
+    play(bubble, [
+      { opacity: .2, transform: sent ? "translate(6px,11px) scale(.76)" : "translate(-5px,7px) scale(.87)", easing: ease },
+      { opacity: 1, transform: "translateY(-1px) scale(1.009)", offset: .56, easing: settle },
+      { opacity: 1, transform: "none" }
+    ], sent ? 415 : 365, "linear", delay);
+  }
+
   let previous;
   function thread(container, id, messages, following) {
     const tail = messages.at(-1)?.id;
-    const appended = previous?.id === id && previous.tail && messages.length === previous.length + 1 &&
-      messages.at(-2)?.id === previous.tail && tail !== previous.tail;
+    const count = messages.length - (previous?.length || 0);
+    const appended = previous?.id === id && count > 0 && count <= 8 && tail !== previous.tail &&
+      (previous.tail ? messages[previous.length - 1]?.id === previous.tail :
+        messages[0]?.direction === "outbound" && document.getElementById("replyForm").classList.contains("is-sending"));
+    const opening = reveal === id;
+    reveal = null;
     previous = { id, length: messages.length, tail };
-    if (!appended || !following || !tail || !enabled()) return;
+    if ((!opening && !(appended && following)) || !tail || !enabled()) return;
     if (small.matches && !panel.parentElement.classList.contains("thread-open") &&
         !panel.closest(".ship-chat-open")) return;
-    const bubble = container.lastElementChild;
-    if (bubble?.dataset.threadKey !== "msg:" + tail) return;
-    enter(bubble, { transform: "translateY(7px) scale(.964)", opacity: .55 }, 305, spring);
+    // At most four consecutive rows, including batches split by a date divider.
+    const size = opening ? Math.min(3, messages.length) : Math.min(4, count);
+    let bubble = container.lastElementChild;
+    for (let i = size-1; i >= 0; i--) {
+      while (bubble?.dataset.threadKey?.startsWith("day:")) bubble = bubble.previousElementSibling;
+      const message = messages[messages.length-size+i];
+      if (bubble?.dataset.threadKey !== "msg:" + message.id) break;
+      if (opening) enter(bubble, { transform: "translateY(5px)", opacity: .55 }, 245, ease, i*21);
+      else arrive(bubble, message, i*34);
+      bubble = bubble.previousElementSibling;
+    }
   }
+
+  // A receipt or a reaction replaces just its badge in an existing bubble.
+  // Ignore annotation of freshly loaded history and re-created controls.
+  new MutationObserver(changes => {
+    if (!enabled() || changes.length > 80) return;
+    const inserted = new Set(), removed = new Map(), badges = [];
+    for (const { target, addedNodes, removedNodes } of changes) {
+      if (target === threadNode) {
+        for (const node of addedNodes) inserted.add(node);
+        continue;
+      }
+      const receipt = target.classList.contains("message-meta");
+      if (!receipt && !target.classList.contains("message-bubble")) continue;
+      const css = receipt ? "message-receipt" : "message-reactions";
+      for (const node of removedNodes) if (node.classList?.contains(css)) removed.set(target, node);
+      for (const node of addedNodes) if (node.classList?.contains(css)) badges.push({target, receipt, node});
+    }
+    for (const { target, receipt, node } of badges.slice(-4)) {
+      if (!node.isConnected || inserted.has(receipt ? target.parentElement : target)) continue;
+      const old = removed.get(target);
+      if (receipt) {
+        if (old?.getAttribute("aria-label") !== node.getAttribute("aria-label")) {
+          enter(node, { transform: "translateY(1px) scale(.66)", opacity: .48 }, 255, spring);
+        }
+      } else if (old?.textContent !== node.textContent) {
+        play(node, [
+          { transform: "translateY(-4px) scale(.56)", opacity: .35, easing: ease },
+          { transform: "scale(1.13)", opacity: 1, offset: .51, easing: settle },
+          { transform: "scale(.97)", opacity: 1, offset: .81, easing: ease },
+          { transform: "none", opacity: 1 }
+        ], 395);
+      }
+    }
+  }).observe(threadNode, { childList: true, subtree: true });
 
   // The shipping dialog is mounted on first use. Track its view rather than
   // individual form renders, which may occur as postal or SAT data arrives.

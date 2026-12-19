@@ -803,6 +803,13 @@ Deno.serve(async (req) => {
 
     if (pathname.startsWith("/api/media/whatsapp/") && req.method === "GET") {
       const mediaRequest = parseWhatsAppMediaRequest(pathname);
+      if (url.searchParams.get("checkMedia") === "1") {
+        if (dualhookRuntimeEnabled() || !scope || !Deno.env.get("PANEL_PASSWORD") || getAccessRole(req) !== "ads" ||
+            !await permitsMediaRead(scope, url.searchParams.get("ticket") || "")) {
+          return text("Se requiere el acceso de administración y el permiso de este archivo.", 403);
+        }
+        return json(await probeWhatsAppMedia(mediaRequest.mediaId));
+      }
       if (url.searchParams.get("photo") === "1" && !dualhookRuntimeEnabled()) {
         return await readReceivedPhoto(mediaRequest.mediaId, req, mediaRequest.filename);
       }
@@ -972,12 +979,15 @@ Deno.serve(async (req) => {
       const revoked = await readRevokedTargets(payload.messages);
       if (revoked.size) payload = extractWhatsAppEvents(body, whatsappSignatureVerified, revoked);
       for (const event of payload.revokeEvents) addRevokedTarget(revoked, event);
-      // The inbox should not have to wait for lead attribution or a preview update.
+      // Commit each new inbox message and its preview before acknowledging Meta.
       await Promise.all([
-        upsertItems("messages", payload.messages),
-        upsertItems("conversations", payload.conversations),
-        upsertItems("leads", payload.leads),
+        receiveWhatsAppMessages(payload.messages, payload.conversations),
         storeWhatsAppMessages(receipts, true),
+      ]);
+      // Contact synchronization has no message ID or unread increment.
+      await Promise.all([
+        upsertItems("conversations", payload.conversations.filter(c => !("lastAt" in c))),
+        upsertItems("leads", payload.leads),
       ]);
       // A batch can include the original and its revoke in either order.
       await storeReactionEvents(payload.reactionEvents.filter(event =>
@@ -994,9 +1004,16 @@ Deno.serve(async (req) => {
       });
       if (typeof EdgeRuntime !== "undefined") { EdgeRuntime.waitUntil(faqWork); adsFaq = { queued: true }; }
       else adsFaq = await faqWork;
-      const metaCapi = await sendWhatsAppLeadsToMetaCapi(body, revoked);
-      await rememberWebhookEvent("whatsapp", body, { ...payload, receipts, metaCapi });
-      await setSetting("lastWebhookAt", new Date().toISOString());
+      // Do not turn an analytics/diagnostics failure into another provider
+      // delivery of an already persisted inbox event.
+      const diagnostics = (async () => {
+        const stats = await sendWhatsAppLeadsToMetaCapi(body, revoked);
+        await Promise.all([rememberWebhookEvent("whatsapp", body, { ...payload, receipts, metaCapi:stats }),
+          setSetting("lastWebhookAt", new Date().toISOString())]);
+        return stats;
+      })().catch(() => { console.error("crm_webhook_diagnostics_deferred"); return {ok:false}; });
+      const metaCapi = typeof EdgeRuntime === "undefined" ? await diagnostics : {queued:true};
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(diagnostics);
       return json({ ok: true, leads: payload.leads.length, messages: payload.messages.length, receipts: receipts.length, metaCapi, adsFaq });
     }
 
@@ -1249,6 +1266,8 @@ async function readDb() {
 }
 
 async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name" | "bormex_mark_chat_read" | "bormex_search_messages" | "bormex_message_context", body: Record<string, unknown>) {
+  if (name === "bormex_commit_sent_message" && (body.p_message as any)?.channel === "whatsapp")
+    return await whatsAppPersistence(name, body);
   const response = await supabaseFetch("/rest/v1/rpc/" + name, {
     method: "POST", body: JSON.stringify(body),
   });
@@ -1796,14 +1815,46 @@ async function upsertItems(
   if (!response.ok) throw new Error((await response.json()).message || `No se pudo guardar ${collection}`);
 }
 
+// Only operations deduplicated in Postgres. Never call the provider from a
+// retry or let an uncertain client response submit a second WhatsApp message.
+async function whatsAppPersistence(name: "bormex_receive_whatsapp" | "bormex_store_whatsapp_messages" |
+    "bormex_commit_sent_message" | "bormex_revoked_ids", args: Record<string,unknown>) {
+  const body = JSON.stringify(args);
+  for (let attempt=0; attempt<3; attempt++) {
+    let transient = true;
+    try {
+      const res = await supabaseFetch("/rest/v1/rpc/" + name, {
+        method:"POST", body, signal:AbortSignal.timeout(7000),
+      });
+      if (res.ok) return await res.json();
+      const info = await res.json().catch(()=>({}));
+      transient = [408,429,500,502,503,504,520,522,524].includes(res.status) ||
+        ["57014","55P03","40P01","40001","PGRST003"].includes(info?.code);
+      if (info?.code && /^(22|23|42)/.test(String(info.code))) transient=false;
+    } catch { /* transport failure after a possible commit */ }
+    if (!transient || attempt===2) break;
+    await new Promise(resolve=>setTimeout(resolve, (attempt+1)*180 + Math.floor(Math.random()*90)));
+  }
+  console.error("crm_whatsapp_persistence_unavailable",name);
+  throw new HttpError(503,"No se pudo completar el guardado en la bandeja.");
+}
+
+async function receiveWhatsAppMessages(messages: Array<Record<string,unknown>>, conversations: Array<Record<string,unknown>>) {
+  const previews = conversations.filter(c => "lastAt" in c);
+  if (previews.length !== messages.length) throw new Error("Incomplete WhatsApp preview batch");
+  for (let offset=0; offset<messages.length; offset+=50) {
+    const p_events = messages.slice(offset,offset+50).map((message,i)=>({message,chat:previews[offset+i]}));
+    const count = await whatsAppPersistence("bormex_receive_whatsapp",{p_events});
+    if (!Number.isInteger(count) || count<0 || count>p_events.length) throw new Error("Invalid WhatsApp commit");
+  }
+}
+
 async function storeWhatsAppMessages(messages: Array<Record<string, unknown>>, receipts = false) {
   if (!messages.length) return;
   for (let offset = 0; offset < messages.length; offset += 100) {
-    const response = await supabaseFetch("/rest/v1/rpc/bormex_store_whatsapp_messages", {
-      method: "POST",
-      body: JSON.stringify({ p_messages: messages.slice(offset, offset + 100), p_receipts: receipts }),
+    await whatsAppPersistence("bormex_store_whatsapp_messages", {
+      p_messages: messages.slice(offset, offset + 100), p_receipts: receipts,
     });
-    if (!response.ok) throw new Error((await response.json()).message || "No se pudo guardar el estado de WhatsApp");
   }
 }
 
@@ -2336,10 +2387,7 @@ async function readRevokedTargets(messages: Array<{ id: string }>): Promise<Revo
   const targets: RevokedTargets = new Map();
   if (!messages.length) return targets;
   const ids = [...new Set(messages.map(row => row.id))];
-  const response = await supabaseFetch("/rest/v1/rpc/bormex_revoked_ids", {
-    method: "POST", body: JSON.stringify({ p_ids: ids }),
-  });
-  const rows = response.ok ? await response.json() : null;
+  const rows = await whatsAppPersistence("bormex_revoked_ids",{p_ids:ids});
   if (!Array.isArray(rows)) throw new HttpError(503, "No se pudieron verificar los mensajes eliminados.");
   for (const row of rows) addRevokedTarget(targets, row);
   return targets;
@@ -2900,17 +2948,28 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
   if (!token || !phoneNumberId) {
     throw new HttpError(503, "Falta completar la conexión oficial de WhatsApp para enviar desde el CRM");
   }
-  let body = buildWhatsAppMessageBody(to, textBody, media, replyToId);
-  let response = await postWhatsAppMessage(phoneNumberId, token, body);
-  let payload = await response.json();
-  if (!response.ok && shouldRetryMediaByLink(payload, media)) {
-    body = buildWhatsAppMessageBody(to, textBody, {
+  async function submit(body: Record<string, unknown>) {
+    try {
+      const response = await postWhatsAppMessage(phoneNumberId!, token, body, AbortSignal.timeout(20000));
+      const payload = await response.json();
+      if (!payload || typeof payload !== "object" || (!response.ok && payload.messages?.[0]?.id)) {
+        throw new Error("Ambiguous acknowledgement");
+      }
+      return {response,payload};
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(502, "WhatsApp no confirmó el envío. Revisa el chat antes de volver a enviarlo.", true);
+    }
+  }
+  let {response,payload} = await submit(buildWhatsAppMessageBody(to, textBody, media, replyToId));
+  // Only an explicit parameter rejection permits resubmitting by URL.
+  if (response.status === 400 && shouldRetryMediaByLink(payload, media)) {
+    const body = buildWhatsAppMessageBody(to, textBody, {
       ...media,
       id: "",
       url: await mediaProxyUrl(String(media.id || ""), media.filename, media.mimeType, media.type),
     }, replyToId);
-    response = await postWhatsAppMessage(phoneNumberId, token, body);
-    payload = await response.json();
+    ({response,payload} = await submit(body));
   }
   if (!response.ok) {
     console.error("whatsapp_send_rejected", JSON.stringify({
@@ -2918,9 +2977,12 @@ async function sendWhatsAppMessage(to: string, textBody: string, media: { type: 
       subcode: Number(payload.error?.error_subcode) || null,
       type: String(payload.error?.type || ""), traceId: String(payload.error?.fbtrace_id || ""),
     }));
+    if (response.status >= 500 || response.status === 408) {
+      throw new HttpError(502, "WhatsApp no confirmó el envío. Revisa el chat antes de volver a enviarlo.", true);
+    }
     if (Number(payload.error?.code) === 131047) throw new HttpError(409, WHATSAPP_WINDOW_ERROR, false, 131047);
     const denied = [10, 200].includes(Number(payload.error?.code)) || (Number(payload.error?.code) === 100 && Number(payload.error?.error_subcode) === 33) || /necessary permissions/i.test(String(payload.error?.message || ""));
-    throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }), response.status >= 500 || response.status === 408);
+    throw new HttpError(denied ? 403 : 502, formatWhatsAppSendError(payload, { to, media }), false);
   }
   const messageId = payload.messages?.[0]?.id;
   if (!messageId) throw new HttpError(502, "Meta no confirmó el envío. El mensaje no se marcó como enviado.", true);
@@ -3259,16 +3321,21 @@ async function downloadWhatsAppMedia(mediaId: string, req: Request, filename = "
     try {
       return await readWhatsAppFile(mediaId, req, filename, primary);
     } catch (error) {
-      if (!(error instanceof HttpError) || ![401,403,503].includes(error.status)) throw error;
+      if (!(error instanceof HttpError) || ![401,403,404,503].includes(error.status)) throw error;
       const fallback = whatsappMediaCredentials();
       if (!fallback.token || !fallback.appSecret || fallback.token === primary.token) throw error;
-      return await readWhatsAppFile(mediaId, req, filename, fallback);
+      try {
+        return await readWhatsAppFile(mediaId, req, filename, fallback);
+      } catch (secondary) {
+        if (error.status === 404 && secondary instanceof HttpError && [401,403].includes(secondary.status)) throw error;
+        throw secondary;
+      }
     }
   }
   return await readWhatsAppFile(mediaId, req, filename, whatsappMediaCredentials());
 }
 
-async function readWhatsAppFile(mediaId: string, req: Request, filename: string, credentials: { token: string; appSecret: string }) {
+async function readWhatsAppFile(mediaId: string, req: Request, filename: string, credentials: { token: string; appSecret: string }, retry = true): Promise<Response> {
   let stage: "credentials" | "proof" | "metadata" | "binary" = "credentials";
   let upstreamStatus = 0;
   try {
@@ -3281,9 +3348,13 @@ async function readWhatsAppFile(mediaId: string, req: Request, filename: string,
     const endpoint = new URL(`https://graph.facebook.com/${graphVersion()}/${mediaId}`);
     if (appSecretProof) endpoint.searchParams.set("appsecret_proof", appSecretProof);
     const info = await fetch(endpoint, {
-      headers: { authorization: `Bearer ${token}` }, redirect: "error",
+      headers: { authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(8000),
     });
+    upstreamStatus = info.status;
     const metadata = await info.json();
+    if (info.status === 400 && Number(metadata.error?.code) === 100 && Number(metadata.error?.error_subcode) === 33) {
+      throw new HttpError(404, "Medio no disponible en esta aplicación");
+    }
     if (!info.ok) throw new HttpError(info.status, graphApiErrorMessage(metadata, info.status));
     if (!metadata.url) throw new HttpError(404, "Meta no devolvió dirección para este archivo");
     const mediaUrl = new URL(metadata.url);
@@ -3292,11 +3363,19 @@ async function readWhatsAppFile(mediaId: string, req: Request, filename: string,
       throw new HttpError(502, "Dirección de medio no válida");
 
     stage = "binary";
+    upstreamStatus = 0;
     const headers = new Headers({ authorization: `Bearer ${token}` });
     const range = req.headers.get("range");
     if (range) headers.set("range", range);
 
-    const response = await fetch(mediaUrl, { headers, redirect: "error" });
+    // Limit only the wait for headers. Seeking or streaming a long video
+    // must not be interrupted by a timer created at the start of the GET.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    let response: Response;
+    try {
+      response = await fetch(mediaUrl, { headers, redirect: "error", signal:controller.signal });
+    } finally { clearTimeout(timer); }
     upstreamStatus = response.status;
     if (!response.ok || !response.body) {
       let errorText = "";
@@ -3320,7 +3399,15 @@ async function readWhatsAppFile(mediaId: string, req: Request, filename: string,
     }
     return cors(new Response(whatsappMediaStream(response.body), { status: response.status === 206 ? 206 : 200, headers: responseHeaders }));
   } catch (error) {
-    throw whatsappMediaReadError(stage, error, upstreamStatus);
+    const failure = whatsappMediaReadError(stage, error, upstreamStatus);
+    if (retry && (stage === "metadata" || stage === "binary") && !req.signal.aborted &&
+        ((failure.status === 502 && (!upstreamStatus || upstreamStatus >= 500 || upstreamStatus === 408)) ||
+          (stage === "binary" && failure.status === 404))) {
+      // A temporary download address can expire. Request fresh metadata once.
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return await readWhatsAppFile(mediaId, req, filename, credentials, false);
+    }
+    throw failure;
   }
 }
 
@@ -5810,9 +5897,22 @@ function whatsappMediaAccessToken() {
   return whatsappSendAccessToken() || whatsappAccessToken();
 }
 
-function whatsappMediaCredentials() {
+function whatsappMediaPair() {
   const token = Deno.env.get("WHATSAPP_MEDIA_ACCESS_TOKEN") || "";
   const appSecret = Deno.env.get("WHATSAPP_MEDIA_APP_SECRET") || "";
+  const read = whatsappAccessToken();
+  // This installation's read credential belongs to the original messaging
+  // app. Never pair it with the separate send app's secret.
+  if (Deno.env.get("META_MESSAGING_APP_SECRET_SOURCE") === "paired_whatsapp_media" &&
+      Deno.env.get("WHATSAPP_SEND_CREDENTIALS_SOURCE") === "send" &&
+      appSecret.trim() && read.trim() && read !== whatsappSendAccessToken()) {
+    return {token:read, appSecret, source:"whatsapp_read"};
+  }
+  return {token, appSecret, source:"dedicated"};
+}
+
+function whatsappMediaCredentials() {
+  const {token,appSecret} = whatsappMediaPair();
   if (token || appSecret) {
     if (!token.trim() || !appSecret.trim()) {
       throw new HttpError(503, "Configura juntas WHATSAPP_MEDIA_ACCESS_TOKEN y WHATSAPP_MEDIA_APP_SECRET para appsecret_proof de medios");
@@ -6145,13 +6245,33 @@ async function metaMessagingProofFor(token: string) {
   return "";
 }
 
+// Admin-only, on demand. A valid token alone does not guarantee that the
+// app can read this WhatsApp account's files. Never return IDs or content.
+async function probeWhatsAppMedia(mediaId: string) {
+  const check = async (pair:{token:string;appSecret:string}) => {
+    if (!pair.token || !pair.appSecret) return {ok:false,status:0};
+    try {
+      const request = new Request("https://crm.invalid/",{headers:{range:"bytes=0-127"}});
+      const response = await readWhatsAppFile(mediaId, request, "", pair, false);
+      const reader = response.body!.getReader();
+      try {
+        const {value} = await reader.read();
+        return {ok:Boolean(value?.length && /^image\//.test(response.headers.get("content-type") || "")),status:response.status};
+      } finally { await reader.cancel().catch(()=>{}); }
+    } catch (e) { return {ok:false,status:e instanceof HttpError ? e.status : 502}; }
+  };
+  const [primary,secondary] = await Promise.all([check({token:whatsappSendAccessToken(),appSecret:whatsappSendAppSecret()}),check(whatsappMediaPair())]);
+  return {checked:true,primary,secondary};
+}
+
 async function metaMessagingCredentialStatus() {
-  const result: Record<string, unknown> = {};
+  const backup = whatsappMediaPair();
+  const result: Record<string, unknown> = {whatsappMediaSource:backup.source};
   for (const [label, token, secret] of [
     ["whatsapp_send", whatsappSendAccessToken(), whatsappSendAppSecret()],
     ["whatsapp_explicit", Deno.env.get("WHATSAPP_SEND_ACCESS_TOKEN") || Deno.env.get("WHATSAPP_COEX_ACCESS_TOKEN") || "", Deno.env.get("WHATSAPP_SEND_APP_SECRET") || ""],
     ["whatsapp_read", whatsappAccessToken(), ""],
-    ["whatsapp_media", Deno.env.get("WHATSAPP_MEDIA_ACCESS_TOKEN") || "", Deno.env.get("WHATSAPP_MEDIA_APP_SECRET") || ""],
+    ["whatsapp_media", backup.token, backup.appSecret],
     ["messenger", messengerAccessToken(), socialAppSecret("messenger")],
     ["instagram", instagramAccessToken(), socialAppSecret("instagram")],
   ]) {
