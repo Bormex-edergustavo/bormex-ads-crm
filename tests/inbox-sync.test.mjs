@@ -301,6 +301,16 @@ test("An old alias on a newer message cannot undo a confirmed rename", () => {
   }
 });
 
+test("Revisar el formulario quita el aviso aunque después llegue una página vieja", () => {
+  const {mergeRemoteRow} = load(mergeNames);
+  const arrived = {...conversation, lastAt:stamp(1), updatedAt:stamp(2), shippingFormAt:stamp(2)};
+  const seen = {...conversation, lastAt:stamp(1), updatedAt:stamp(3)};
+  const fields = ["updatedAt","lastAt"];
+  assert.equal(mergeRemoteRow(arrived,seen,fields).shippingFormAt,undefined);
+  assert.equal(mergeRemoteRow(seen,arrived,fields).shippingFormAt,undefined);
+  assert.equal(mergeRemoteRow(seen,{...arrived,updatedAt:stamp(4),shippingFormAt:stamp(4)},fields).shippingFormAt,stamp(4));
+});
+
 test("A slow history response cannot downgrade a read receipt to sent", () => {
   const { mergeRemoteRow } = load(mergeNames);
   const sent = { ...message("one"), direction: "outbound", status: "sent", sentAt: stamp(1) };

@@ -12,6 +12,12 @@ const msg = (text,n=1) => ({
   at:new Date(Date.UTC(2026,11,18,16,n)).toISOString(), text
 });
 const first = text => candidates([msg(text)])[0];
+test("Separa el interior de la calle y conserva el cero inicial del código",()=>{
+  const {fields}=first("Calle y número: Calle de Prueba 23\nNúmero interior: 7B\nCP: 06000\nColonia: Centro");
+  assert.equal(fields.street,"Calle de Prueba 23");
+  assert.equal(fields.interior,"7B");
+  assert.equal(fields.postalCode,"06000");
+});
 const reference = "Frente a la tienda de las ventanas grises, al lado del jardín de prueba, por el portón de madera.";
 const labelled = [
   "- Nombre completo: Aurora de Ejemplo (Tienda de Prueba)",

@@ -56,6 +56,17 @@ begin
   result:=public.bormex_shipping_ledger(a,'history');
   assert jsonb_array_length(result->'quotes')=0;
   assert result#>'{items,0,retry_draft}'=data->'draft';
+  -- A stored protected tariff must never be confirmed from an older,
+  -- unprotected UI. Changing protection must not bypass duplicate checks.
+  data:=jsonb_set(data,'{draft,parcel}', '{"weight":2,"insured":true,"declaredValue":2500}');
+  data:=jsonb_set(data,'{rates}', '[{"id":"ins","amount":180,"currency":"MXN","insured":true,"declaredValue":2500,"protectionAmount":25}]');
+  test_id:=(public.bormex_shipping_ledger(b,'quote',data)->>'id')::uuid;
+  q:=jsonb_build_object('id',test_id,'revision',0,'rateId','ins','amount',180);
+  assert public.bormex_shipping_ledger(b,'reserve',q) ? 'protectionChanged';
+  assert public.bormex_shipping_ledger(b,'reserve',q||'{"insured":true,"declaredValue":2400}') ? 'protectionChanged';
+  assert public.bormex_shipping_ledger(b,'reserve',q||'{"insured":true,"declaredValue":2500}')#>>'{item,status}'='buying';
+  q:=jsonb_build_object('id',(public.bormex_shipping_ledger(b,'history')#>>'{quotes,0,id}'),'revision',0,'rateId','b','amount',145);
+  assert public.bormex_shipping_ledger(b,'reserve',q) ? 'duplicate';
 end
 $$;
 select 'ok' as saved_quotes;

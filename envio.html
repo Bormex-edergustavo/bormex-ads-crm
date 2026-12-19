@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="bormex-api-base" content="" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex,nofollow,noarchive" />
+    <meta name="theme-color" content="#f2f7f5" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.functions.supabase.co; form-action 'none'; base-uri 'none'; object-src 'none'" />
+    <title>Datos de envío · Bormex</title>
+    <link rel="stylesheet" href="envio.css?v=20261219-envio-1" />
+    <script defer src="shipping-postal.js?v=20261219-envio-1"></script>
+    <script type="module" src="envio.js?v=20261219-envio-1"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand"><span aria-hidden="true">BX</span>Bormex</div>
+        <div id="steps" hidden>
+          <span id="step"></span>
+          <div aria-hidden="true"><i></i><i></i></div>
+        </div>
+      </header>
+
+      <section class="card" id="notice" aria-live="polite" aria-atomic="true">
+        <span class="symbol" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path id="icon" d="m3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>
+        </span>
+        <h1 tabindex="-1">Datos de envío</h1>
+        <p id="message">Verificando tu enlace…</p>
+        <noscript>Activa JavaScript para llenar este formulario.</noscript>
+        <button id="retry" type="button" hidden>Reintentar</button>
+      </section>
+
+      <form id="details" class="card" hidden method="post" autocomplete="off" novalidate>
+        <h1 tabindex="-1">Datos de envío</h1>
+        <p>Completa los campos de quien recibirá el paquete. Los marcados con <b>*</b> son obligatorios.</p>
+
+        <fieldset>
+          <legend>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2"/></svg>
+            Contacto
+          </legend>
+          <div class="fields">
+            <div>
+              <label for="name">Nombre completo <b>*</b></label>
+              <input id="name" name="name" required autocapitalize="words" />
+            </div>
+            <div>
+              <label for="phone">Teléfono <b>*</b></label>
+              <div class="phone"><span>+52</span>
+                <input type="tel" id="phone" name="phone" required placeholder="10 dígitos" />
+              </div>
+            </div>
+            <div>
+              <label for="email">Correo electrónico <b>*</b></label>
+              <input type="email" id="email" name="email" required autocapitalize="none" spellcheck="false" />
+            </div>
+            <div>
+              <label for="company">Empresa <span>(opcional)</span></label>
+              <input id="company" name="company" />
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.75"/></svg>
+            Domicilio
+          </legend>
+          <div class="fields">
+            <div>
+              <label for="country">País</label>
+              <input id="country" value="México" readonly tabindex="-1" />
+            </div>
+            <div>
+              <label for="postalCode">Código postal <b>*</b></label>
+              <input id="postalCode" name="postalCode" required inputmode="numeric" placeholder="5 dígitos" aria-describedby="postalHint" />
+            </div>
+            <p id="postalHint" class="wide" role="status">Con tu código postal podemos completar la colonia, la ciudad y el estado.</p>
+            <div class="wide">
+              <label for="colony" id="colonyLabel">Colonia <b>*</b></label>
+              <select id="colonies" hidden aria-labelledby="colonyLabel"></select>
+              <input id="colony" name="colony" required />
+              <button type="button" class="link" id="switchColony" hidden></button>
+            </div>
+            <div>
+              <label for="city">Ciudad o municipio <b>*</b></label>
+              <input id="city" name="city" required />
+            </div>
+            <div>
+              <label for="state">Estado <b>*</b></label>
+              <input id="state" name="state" required />
+            </div>
+            <div>
+              <label for="street">Calle y número <b>*</b></label>
+              <input id="street" name="street" required placeholder="Ej. Avenida Juárez 123" aria-describedby="streetHint" />
+              <small id="streetHint">Si no tiene número, escribe S/N.</small>
+            </div>
+            <div>
+              <label for="interior">Número interior <span>(opcional)</span></label>
+              <input id="interior" name="interior" placeholder="Ej. 4B" />
+            </div>
+            <div class="wide">
+              <label for="reference">Referencia para la entrega <b>*</b></label>
+              <input id="reference" name="reference" required placeholder="Ej. Portón verde junto a la farmacia" aria-describedby="referenceHint" />
+              <small id="referenceHint">Máximo 40 caracteres</small>
+            </div>
+          </div>
+        </fieldset>
+
+        <p role="alert" class="error" id="problems"></p>
+        <div class="actions">
+          <p>Bormex usará tus datos para cotizar y preparar el envío con la paquetería.</p>
+          <button type="submit">Revisar datos <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </div>
+      </form>
+
+      <section class="card" id="review" hidden>
+        <h1 tabindex="-1">Revisa tus datos</h1>
+        <p>Confirma que el teléfono y la dirección sean correctos. Este enlace solo se puede usar una vez.</p>
+        <dl></dl>
+        <div class="actions">
+          <button type="button" id="edit" class="secondary">Editar datos</button>
+          <button type="button" id="send">Confirmar y enviar</button>
+        </div>
+      </section>
+      <footer>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
+        <span>Enlace personal de un solo uso. No lo compartas.</span>
+      </footer>
+      <a class="credit" href="postal/FUENTE.txt" target="_blank" rel="noopener noreferrer">Datos de GeoNames</a>
+    </main>
+  </body>
+</html>

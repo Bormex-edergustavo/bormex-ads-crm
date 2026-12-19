@@ -1,0 +1,14 @@
+Códigos postales de México
+
+Datos de GeoNames, https://www.geonames.org/
+Descarga original https://download.geonames.org/export/zip/MX.zip
+Licencia Creative Commons Atribución 4.0 Internacional (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Bormex conservó el código postal, el asentamiento, el municipio o alcaldía y el estado.
+Actualizó el nombre de Distrito Federal a Ciudad de México, normalizó el texto,
+ordenó las opciones y agrupó los datos por código postal.
+
+Se incluyen 32448 códigos postales y 144654 asentamientos en las 32 entidades.
+Estas sugerencias pueden estar incompletas o desactualizadas. Verifica la dirección antes de enviarla.
+SHA-256 de MX.txt  2f380b4703f7111969d27dba650af3e81ac81405ca05868ec319ac95b0baba56

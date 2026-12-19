@@ -2809,6 +2809,7 @@ function renderCrm({ listOnly = false } = {}) {
             <span class="conversation-content">
               <span class="conversation-name-row"><strong>${escapeHtml(getConversationDisplayName(conversation))}</strong><time class="conversation-time">${escapeHtml(formatChatListTime(conversation.lastAt))}</time></span>
               <span class="conversation-preview-row"><span class="channel-indicator ${escapeHtml(conversation.channel)}" title="${getChannelLabel(conversation.channel)}" aria-label="${getChannelLabel(conversation.channel)}">${crmIcon("channel")}</span><small class="conversation-preview">${escapeHtml(chatPreviewText(messageTools.lastText(conversation)))}</small>${unreadCount ? `<span class="unread-badge" aria-label="${unreadCount} mensajes por contestar">${unreadCount > 99 ? "99+" : unreadCount}</span>` : ""}</span>
+              ${hasShippingForm(conversation) ? '<span class="shipping-arrival">Datos de envío recibidos</span>' : ""}
               ${stageName ? `<span class="search-result-stage">${escapeHtml(stageName)}</span>` : ""}
               ${due ? `<span class="tag-mini-row"><span class="conversation-due ${due === "Vencido" ? "is-due" : ""}">${escapeHtml(due)}</span></span>` : ""}
             </span>
@@ -2864,7 +2865,7 @@ function renderCrm({ listOnly = false } = {}) {
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
         </details>
-        <button id="chatShipping" class="chat-icon-button" data-open-shipping type="button" title="Guías de envío con Skydropx" aria-label="Guías de envío con Skydropx" aria-haspopup="dialog">${crmIcon("shipping")}<span>Guías</span></button>
+        <button id="chatShipping" class="chat-icon-button" data-open-shipping type="button" ${hasShippingForm(active) ? 'data-received title="Datos de envío recibidos" aria-label="Guías de envío con Skydropx. Formulario recibido"' : 'title="Guías de envío con Skydropx" aria-label="Guías de envío con Skydropx"'} aria-haspopup="dialog">${crmIcon("shipping")}<span>Guías</span></button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
         <details class="chat-popover thread-menu">
@@ -3527,6 +3528,10 @@ function shippingHistory(id, channel) {
   };
 }
 
+function hasShippingForm(chat) {
+  return Boolean(chat.shippingFormAt && Date.parse(chat.shippingFormAt)>Date.now()-30*86400000);
+}
+
 function openShipping() {
   const chat = getActiveConversation();
   if (!chat || getActiveView() !== "crm" || !["ads", "sales"].includes(accessRole)) return;
@@ -3915,6 +3920,12 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
   const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  // The form indicator is removed from the complete chat row when seen.
+  // Never resurrect it from an older page merged after that update.
+  if (dateFields.includes("lastAt") && (existing.shippingFormAt || incoming.shippingFormAt)) {
+    const current = incomingTime < existingTime ? existing : incoming;
+    if (!current.shippingFormAt && current.updatedAt) delete merged.shippingFormAt;
+  }
   if (existing.replyTo?.deleted && existing.replyTo.id === (incoming.replyToId || incoming.replyTo?.id)) {
     merged.replyTo = existing.replyTo;
   }

@@ -10,6 +10,7 @@ window.BormexShippingAddress = (() => {
   for (const [key,names] of Object.entries({
     name:["nombre", "nombre completo", "nombre del destinatario", "nombre de quien recibe", "nombre de la persona que recibe", "destinatario", "quien recibe", "recibe", "a nombre de"],
     company:["empresa", "negocio", "nombre de la empresa", "nombre del negocio", "razon social"],
+    interior:["numero interior", "num interior", "interior", "no interior", "depto", "departamento", "int"],
     street:["calle", "calle y numero", "calle y numero exterior", "calle y numero exterior e interior", "calle y no", "calle y num", "calle y num exterior", "calle y", "calle numero", "direccion", "direccion completa", "direccion de entrega", "direccion de envio", "domicilio", "domicilio completo", "domicilio de entrega"],
     postalCode:["cp", "c p", "codigo postal", "cod postal", "cp codigo postal", "codigo postal cp"],
     colony:["col", "colonia", "barrio", "colonia o fraccionamiento", "fraccionamiento"],

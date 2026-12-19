@@ -490,6 +490,10 @@ Deno.serve(async (req) => {
 
     const url = new URL(req.url);
     const pathname = normalizePath(url.pathname);
+    // Link-only form. Never apply CRM roles or return history from this route.
+    if (pathname === "/api/shipping/form") {
+      return cors(await shippingRoute(req, "recipient", {db:supabaseFetch,env:(key:string) => Deno.env.get(key)}));
+    }
     const scope = req.method === "GET" ? mediaScope(pathname) : "";
     const renew = Boolean(scope && url.searchParams.has("renew"));
     const accessRole = getAccessRole(req, renew ? "" : pathname) ||
@@ -506,7 +510,7 @@ Deno.serve(async (req) => {
     if (pathname === "/api/shipping") {
       return cors(await shippingRoute(req, accessRole, {
         db:supabaseFetch, findChat:(id:string) => readItemById("conversations",id),
-        env:(key:string) => Deno.env.get(key),
+        env:(key:string) => Deno.env.get(key) || (key==="SUPABASE_SERVICE_ROLE_KEY" ? readFirstSecretKey() : undefined),
       }));
     }
 

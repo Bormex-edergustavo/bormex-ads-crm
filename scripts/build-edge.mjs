@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fnDir = join(root, "supabase", "functions", "bormex-crm");
 
-const embedded = ["styles.css", "stages.css", "thread-media.css", "message-actions.css", "message-tools.css", "message-tools.js", "composer-reply.css", "inbox-search.css", "inbox-search.js", "crm-motion.css", "reviews-motion.css", "review-chat-picker.css", "review-chat-picker.js", "team.css", "team.js", "shipping.css", "shipping-address.js", "shipping-catalog.js", "shipping.js", "crm-motion.js", "panel-motion.css", "panel-motion.js", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "payment-reviews.js", "app.js"];
+const embedded = ["styles.css", "stages.css", "thread-media.css", "message-actions.css", "message-tools.css", "message-tools.js", "composer-reply.css", "inbox-search.css", "inbox-search.js", "crm-motion.css", "reviews-motion.css", "review-chat-picker.css", "review-chat-picker.js", "team.css", "team.js", "shipping.css", "shipping-postal.js", "shipping-address.js", "shipping-catalog.js", "shipping.js", "crm-motion.js", "panel-motion.css", "panel-motion.js", "message-actions.js", "stages.js", "thread-media.js", "composer.js", "payment-reviews.js", "app.js"];
 let bundled = await readFile(join(root, "index.html"), "utf8");
 for (const file of embedded) {
   const contents = await readFile(join(root, file), "utf8");

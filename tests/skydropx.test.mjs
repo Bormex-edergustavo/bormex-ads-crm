@@ -95,6 +95,103 @@ test("No presenta tarifas pendientes como comprables", async t => {
   assert.deepEqual(await client.quote(draft), { quotationId: "q1", rates: [] });
 });
 
+const insured = {
+  ...draft, to: { ...draft.to, interior: " 4B " },
+  parcel: { ...draft.parcel, insured: true, declaredValue: 1075.29 },
+};
+const protectedRate = { ...rate, insurable: true, protection_value_total: "22.30", total_value_with_protection: 153.8 };
+
+test("La protección usa el mismo valor al cotizar y emitir y ordena por total protegido sin duplicar el cargo", async t => {
+  const { client, calls } = fake(t, [
+    asJson({ quotation_id: "q1" }, 201),
+    asJson({ ...realShape, packages: [{ package_protected: true, declared_value: "1075.29" }], rates: [
+      protectedRate,
+      { ...protectedRate, id: "r2", total: 135, protection_value_total: 13.5, total_value_with_protection: "148.50" },
+      ...[{ insurable: false }, { insurable: undefined }, { insurable: "false" }, { total_value_with_protection: null },
+        { total_value_with_protection: "NaN" }, { total_value_with_protection: "131.50" }, { total_value_with_protection: 1 },
+        { protection_value_total: -100 }, { protection_value_total: "" }, { protection_value_total: undefined },
+        { currency_code: "USD" }].map((r,i) => ({ ...protectedRate, ...r, id: "descartada-" + i })),
+    ] }),
+    asJson({ data: { id: "guia", attributes: { workflow_status: "pending" } } }, 202),
+  ]);
+  const { rates } = await client.quote(insured);
+  assert.deepEqual(rates.map(r => [r.id, r.amount, r.protectionAmount, r.insured, r.declaredValue]), [
+    ["r2", 148.5, 13.5, true, 1075.29], ["rate-1", 153.8, 22.3, true, 1075.29],
+  ]);
+  assert.deepEqual(calls[1].body.quotation.parcels, [
+    { weight: 1.5, length: 25, width: 20, height: 10, package_protected: true, declared_value: 1075.29 },
+  ]);
+  assert.equal(calls[1].body.quotation.address_to.street1, undefined);
+  assert.equal((await client.buy(insured, rates[0].id)).status, "pending");
+  assert.equal(calls.length, 4);
+  const { shipment } = calls[3].body;
+  assert.equal(calls[3].pathname, "/api/v1/shipments");
+  assert.equal(shipment.rate_id, "r2");
+  assert.equal(shipment.unique_shipment, true);
+  assert.equal(shipment.address_to.street1, "Avenida 1 Int. 4B");
+  assert.equal(shipment.address_to.reference, from.reference);
+  assert.deepEqual(shipment.packages, [
+    { package_number: "1", consignment_note: "53102400", package_type: "4G", package_protected: true, declared_value: 1075.29 },
+  ]);
+});
+
+test("Tarifa MX con indicador nulo requiere paquete protegido, valor y cargo desglosado coincidentes",async t=>{
+  const nullable = {...rate,insurable:null,total:"147.20",protection_value_total:"25",total_value_with_protection:172.20};
+  const packages=[{package_protected:true,declared_value:"2500"}];
+  const valid={...realShape,packages,rates:[nullable]};
+  const {client}=fake(t,[valid,{...valid,packages:[]},{...valid,packages:[{package_protected:true}]},
+    ...[{insurable:false},{insurable:"false"},{insurable:0},{total_value_with_protection:147.2},
+        {protection_value_total:null},{protection_value_total:0,total_value_with_protection:147.2}]
+      .map(p=>({...valid,rates:[{...nullable,...p}]}))].map(obj=>asJson(obj)));
+  const d={...insured,parcel:{...insured.parcel,declaredValue:2500}};
+  const {rates}=await client.quote(d);
+  assert.equal(rates.length,1);
+  assert.equal(rates[0].amount,172.2);
+  assert.equal(rates[0].protectionAmount,25);
+  for(let n=0;n<8;n++)assert.deepEqual((await client.quote(d)).rates,[]);
+});
+test("No ofrece protección si el paquete regresa desprotegido o con otro valor", async t => {
+  const { client } = fake(t, [{ package_protected: false }, { declared_value: "1000" }].map(pkg =>
+    asJson({ ...realShape, packages: [pkg], rates: [protectedRate] })));
+  for (let n = 0; n < 2; n++) assert.deepEqual((await client.quote(insured)).rates, []);
+});
+
+test("Desactivar la protección descarta el valor previo y conserva el precio normal sin duplicar interiores", async t => {
+  const off = { ...insured, parcel: { ...insured.parcel, insured: false }, to: { ...insured.to, street: "Avenida 1 Int. 4B" } };
+  const { client, calls } = fake(t, [
+    asJson({ ...realShape, rates: [protectedRate] }),
+    asJson({ data: { id: "guia" } }, 202),
+  ]);
+  const { rates } = await client.quote(off);
+  assert.equal(rates[0].amount, 131.5);
+  assert.equal(rates[0].insured, undefined);
+  await client.buy(off, rate.id);
+  assert.equal(calls[2].body.shipment.address_to.street1, off.to.street);
+  for (const item of [calls[1].body.quotation.parcels[0], calls[2].body.shipment.packages[0]]) {
+    assert.equal(item.package_protected, false);
+    assert.ok(!Object.hasOwn(item, "declared_value"));
+  }
+});
+
+test("Rechaza la protección ambigua, valores inválidos y calles con interior demasiado largas antes de solicitar la guía", async t => {
+  const { client, calls } = fake(t, []);
+  for (const change of [{ insured: "false" }, { insured: 1 }, { insured: null },
+    ...[0, -1, "100", undefined, NaN, Infinity, 100.001, 1e18].map(declaredValue => ({ declaredValue }))]) {
+    const invalid = { ...insured, parcel: { ...insured.parcel, ...change } };
+    await assert.rejects(client.quote(invalid), { definitive: true, message: /valor/ });
+    await assert.rejects(client.buy(invalid, rate.id), { definitive: true, message: /valor/ });
+  }
+  await assert.rejects(client.buy({ ...insured, to: { ...insured.to, street: "a".repeat(38) } }, rate.id), { definitive: true, message: /interior/ });
+  assert.equal(calls.length, 0);
+});
+
+test("La compra con protección nunca se repite sin confirmación del proveedor", async t => {
+  const { client, calls } = fake(t, [() => { throw new DOMException("timeout", "TimeoutError"); }]);
+  await assert.rejects(client.buy(insured, rate.id), error => !error.definitive);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].body.shipment.packages[0].package_protected, true);
+});
+
 test("Faltantes o medidas inválidas se rechazan antes de llamar al proveedor", async t => {
   const { client, calls } = fake(t, []);
   await assert.rejects(client.quote({ ...draft, parcel: { ...draft.parcel, height: 2.5 } }), { definitive: true });

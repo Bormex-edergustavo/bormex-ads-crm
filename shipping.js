@@ -7,11 +7,11 @@ window.BormexShipping = (() => {
   const money = new Intl.NumberFormat("es-MX", { style:"currency", currency:"MXN" });
   const price = amount => money.format(amount) + " MXN";
   const dates = new Intl.DateTimeFormat("es-MX", { day:"numeric", month:"short", year:"numeric",
-    hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+    hour:"2-digit", minute:"2-digit", hourCycle:"h23",timeZone:"America/Mexico_City" });
   const date = value => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : "";
   const join = values => values.filter(Boolean).join(", ");
   const location = a => join([a.colony, a.city, a.state, a.postalCode]);
-  const addressKeys = ["name","company","phone","email","street","postalCode","state","city","colony","reference"];
+  const addressKeys = ["name","company","phone","email","street","interior","postalCode","state","city","colony","reference"];
   const parcelKeys = ["weight","length","width","height"];
   const catalog = window.BormexShippingCatalog;
   const phone = value => String(value || "").replace(/\D/g, "").replace(/^521?(?=\d{10}$)/, "");
@@ -144,12 +144,91 @@ window.BormexShipping = (() => {
       ${field("phone","Teléfono",'type="tel" inputmode="tel" pattern="[0-9]{10}" placeholder="10 dígitos" title="Usa los 10 dígitos del teléfono en México"')}
       ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"')}
       ${field("street","Calle y número",'maxlength="45"',3)}
-      ${field("postalCode","C. P.",'inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="00000" title="Código postal de 5 dígitos"',1)}
-      ${field("colony","Colonia",'maxlength="80"')}
+      ${field("interior","Interior",'maxlength="20"',1,true)}
+      ${field("postalCode","Código postal",'inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="00000" title="Código postal de 5 dígitos"')}
+      ${field("colony","Colonia",`maxlength="80" list="colonies-${key}" placeholder="Elegir o escribir"`)}
+      <datalist id="colonies-${key}"></datalist>
       ${field("city","Municipio o alcaldía",'maxlength="80"')}
       ${field("state","Estado",'maxlength="80"')}
-      ${field("reference","Referencia",key === "from" ? 'maxlength="30"' : 'maxlength="40"',2,key === "to")}
+      <div class="ship-span-4 ship-postal"><select hidden data-colonies="${key}" aria-label="Elegir colonia por código postal"></select>
+        <span aria-live="polite" data-postal="${key}">Escribe el código postal para buscar colonias.</span>
+        <a href="postal/FUENTE.txt" target="_blank" rel="noopener noreferrer">Datos de GeoNames</a></div>
+      ${field("reference","Referencia",key === "from" ? 'maxlength="30"' : 'maxlength="40"',4,key === "to")}
     </div>`;
+  }
+
+  // Keep sender and recipient lookups independent. Never let a late response
+  // overwrite a different chat, imported address or user edit.
+  function postalFields(form,key,valid) {
+    const field = k => form.elements[key+"."+k];
+    const cp=field("postalCode"), colony=field("colony"), city=field("city"), state=field("state");
+    const hint=form.querySelector(`[data-postal="${key}"]`);
+    const choose=form.querySelector(`[data-colonies="${key}"]`);
+    const list=form.querySelector("#colonies-"+key);
+    let previous="", revision=0, options=[];
+    const normalize = x => x.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    function select(index) {
+      const row=options[index];
+      if (!row) return;
+      if (!city.value.trim()) city.value=row.city;
+      if (!state.value.trim()) state.value=row.state;
+      colony.value=row.colony;
+      choose.value=String(index);
+      hint.textContent="Revisa los datos sugeridos. Puedes editarlos.";
+    }
+    choose.onchange=()=>{
+      if (!valid()) return;
+      if (choose.value==="") { colony.focus(); return; }
+      select(Number(choose.value));
+      colony.dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    colony.addEventListener("change",()=>{
+      const index=options.findIndex(v=>normalize(v.colony)===normalize(colony.value));
+      if (index>=0 && valid()) select(index);
+      else choose.value="";
+    });
+    async function lookup(imported=false) {
+      const code=cp.value.trim();
+      const id=++revision;
+      if (!imported && previous && previous!==code) {
+        for (const node of [colony,city,state]) { node.value=""; node.setCustomValidity(""); }
+      }
+      previous=/^\d{5}$/.test(code) ? code : "";
+      list.replaceChildren();
+      choose.hidden=true;
+      options=[];
+      if (!previous) { hint.textContent="Escribe el código postal para buscar colonias."; return; }
+      hint.textContent="Buscando colonias…";
+      const current=()=>valid() && revision===id && cp.value.trim()===code;
+      let rows;
+      try { rows=await window.BormexPostal.lookup(code); }
+      catch {
+        if (current()) hint.textContent="No se pudo consultar el código postal. Escribe los datos a mano.";
+        return;
+      }
+      if (!current()) return;
+      if (!rows.length) { hint.textContent="No encontramos ese código. Revísalo o escribe el domicilio."; return; }
+      options=rows;
+      const first=rows[0];
+      for (const [node,k] of [[city,"city"],[state,"state"],[colony,"colony"]]) {
+        if (!node.value.trim() && rows.every(row=>row[k]===first[k])) node.value=first[k];
+      }
+      const index=rows.findIndex(row=>normalize(row.colony)===normalize(colony.value));
+      if (rows.length>1) {
+        choose.replaceChildren(new Option(`Elegir entre ${rows.length} colonias`,""));
+        for (const [i,row] of rows.entries()) {
+          choose.add(new Option(row.colony,String(i)));
+          list.append(new Option(row.colony));
+        }
+        if (index>=0) choose.value=String(index);
+        choose.hidden=false;
+      }
+      hint.textContent=colony.value && index<0 ? "Conservamos la colonia escrita. Verifica que corresponda al código postal." :
+        rows.length>1 && !colony.value ? "Selecciona la colonia o escríbela." : "Revisa los datos sugeridos. Puedes editarlos.";
+    }
+    cp.addEventListener("input",()=>lookup());
+    lookup(true);
+    return ()=>lookup(true);
   }
 
   const deviceCode = code => esc(String(code).replace(/^(\d{4})(\d{4})$/,"$1 $2"));
@@ -197,10 +276,25 @@ window.BormexShipping = (() => {
     </form>`;
   }
 
+  function formInfo(s) {
+    const {pending,latest}=s.overview.form || {};
+    const filled=latest && s.applied===latest.id;
+    return `${latest ? `<div class="ship-row"><div>
+        <strong>${filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
+        <p>${esc(join([latest.address.name,latest.address.postalCode,latest.address.city]))}</p></div>
+        <button type="button" data-ship="form-use">${filled ? "Restaurar datos" : "Usar datos"}</button></div>` : ""}
+      <div class="ship-row">
+        <button type="button" data-ship="form-link">${pending ? "Volver a pasar el enlace al chat" : latest ? "Pedir nuevos datos" : "Pedir datos por chat"}</button>
+        <button type="button" class="ship-text" data-ship="form-info">Actualizar</button>
+        ${pending ? '<button type="button" class="ship-text" data-ship="form-cancel">Cancelar enlace</button>' : ""}
+      </div><small>${pending ? "Esperando respuesta · Vence el "+esc(date(pending.expiresAt)) : "Prepara un formulario de un solo uso. Revisa el mensaje y pulsa Enviar."}</small>`;
+  }
+
   function newGuide(s) {
     const {from,to,parcel,folio} = s.draft;
     const {configured,canBuy} = s.overview;
-    const note = s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
+    const note = s.applied ? "Datos recibidos por formulario. Revisa el domicilio antes de cotizar." :
+      s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
       s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." : s.overview.recipient ?
       "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
     const originReady = from.street && from.name && from.postalCode;
@@ -214,6 +308,7 @@ window.BormexShipping = (() => {
             <button hidden type="button" class="ship-text" data-ship="locate">Ver mensaje</button>
           </div>
           <p data-destination-note>${note}</p>
+          ${!s.overview.activation && configured ? `<div class="ship-request" data-request aria-live="polite">${formInfo(s)}</div>` : ""}
           ${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div>
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
@@ -232,6 +327,14 @@ window.BormexShipping = (() => {
             ${catalog.markup("package",esc)}
             ${input("folio","Folio del pedido",folio,'maxlength="60"',4,true)}
           </div>
+          <div class="ship-protection">
+            <label class="ship-toggle"><span>Seguro de envío <small>Protección Skydropx</small></span>
+              <input name="parcel.insured" type="checkbox" role="switch" aria-controls="shipValue" ${parcel.insured ? "checked" : ""}></label>
+            <div id="shipValue" ${parcel.insured ? "" : "hidden"}>
+              ${input("parcel.declaredValue","Valor de la mercancía (MXN)",parcel.declaredValue,`type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" ${parcel.insured ? "" : "disabled"}`,4)}
+              <p>Verás el costo de la protección incluido en el total de cada tarifa disponible.</p>
+            </div>
+          </div>
         </section>
       </form>`;
   }
@@ -245,13 +348,16 @@ window.BormexShipping = (() => {
   const expired = q => Date.parse(q.expiresAt) <= Date.now();
   const route = d => `${esc(d.from.postalCode)} → ${esc(d.to.postalCode)} · ${esc(d.parcel.weight)} kg · ${esc(d.parcel.length)} × ${esc(d.parcel.width)} × ${esc(d.parcel.height)} cm`;
   const rateTitle = r => esc(join([r.carrier,r.service]));
+  const cover = p => p?.insured ? "Con protección · Valor declarado " + price(p.declaredValue) : "Sin protección adicional";
+  const premium = r => r.insured ? `<p class="ship-premium">Incluye ${price(r.protectionAmount)} de protección</p>` : "";
+
   function quotes(s) {
     return `<div class="ship-row"><h3>Cotizaciones de este chat</h3><button type="button" data-ship="quotes">Recargar</button></div>
       ${s.overview.quotes.map((q,i) => `<section class="ship-card">
         <div class="ship-row"><span class="ship-tag ${expired(q) ? "ship-attention":"ship-ok"}">${expired(q) ? "Actualizar tarifas" : q.choice ? "Opción elegida" : q.options.length ? "Propuesta guardada" : "Cotizada"}</span>
           <time>${esc(date(q.createdAt))}</time></div>
         <strong>${esc(q.draft.to.name)}${q.draft.folio ? " · Folio "+esc(q.draft.folio) : ""}</strong>
-        <p>${route(q.draft)} · ${esc(q.draft.to.city)}</p>
+        <p>${route(q.draft)} · ${esc(q.draft.to.city)}</p><p>${cover(q.draft.parcel)}</p>
         ${q.options.map((r,i) => `<div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>`).join("")}
         ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}</div>` : ""}
         <button type="button" data-ship="resume" data-i="${i}" class="ship-primary">Retomar cotización</button>
@@ -266,7 +372,7 @@ window.BormexShipping = (() => {
   }
 
   function offerText(options) {
-    return ["Te comparto las opciones de envío.", ...options.map((r,i) =>
+    return [options[0]?.insured ? "Te comparto las opciones de envío con protección incluida." : "Te comparto las opciones de envío.", ...options.map((r,i) =>
       `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}` + (r.days == null ? "" : " · "+delivery(r.days))),
       "¿Cuál prefieres? La tarifa se confirma al comprar la guía."].join("\n");
   }
@@ -299,7 +405,7 @@ window.BormexShipping = (() => {
     return `<section class="ship-card">
       <div class="ship-row"><h3>${q.quoteId ? "Cotización guardada" : "Tarifas de Skydropx"}</h3>
         ${q.quoteId ? '<button type="button" data-ship="requote">Actualizar tarifas</button>' : ""}</div>
-      <p>${esc(s.draft.to.name)} · ${route(s.draft)}</p>
+      <p>${esc(s.draft.to.name)} · ${route(s.draft)}</p><p>${cover(s.draft.parcel)}</p>
       ${stale ? '<p class="ship-note ship-attention">Actualiza las tarifas para continuar. Conservamos las direcciones, el paquete y las opciones originales.</p>' : ""}
       ${q.choice ? savedRate(q.choice,q,"Elección guardada") : ""}
       ${q.options.length ? `<h4>${previous ? "Propuesta anterior" : "Propuesta para el cliente"}</h4>
@@ -309,11 +415,13 @@ window.BormexShipping = (() => {
     </section>
     <section class="ship-card">
       <h3>Tarifas de Skydropx</h3>
-      <p>${q.rates.length ? "Marca hasta tres opciones. Se guardan en el orden en que las elijas." : "No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete."}</p>
+      <p>${q.rates.length ? "Marca hasta tres opciones. Se guardan en el orden en que las elijas." : s.draft.parcel.insured ?
+        "No hay tarifas con protección confirmada. Revisa el valor declarado o desactiva el seguro y vuelve a cotizar." :
+        "No hay tarifas para este trayecto. Revisa las direcciones y las medidas del paquete."}</p>
       ${q.rates.map((r,index) => {
         const pos = previous ? -1 : q.options.findIndex(x => x.id===r.id);
         return `<div class="ship-rate"><div><strong>${rateTitle(r)}</strong>
-          <p>${delivery(r.days)}</p></div>
+          <p>${delivery(r.days)}</p>${premium(r)}</div>
           <b>${price(r.amount)}</b>
           ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}" ${pos<0 && !previous && q.options.length>=3 ? "disabled" : ""}>
             ${pos>=0 ? "✓ Opción "+(pos+1) : "+ Proponer"}</button>
@@ -329,7 +437,7 @@ window.BormexShipping = (() => {
     const r = s.rate;
     function place(title, a) {
       return `<div><h4>${title}</h4><strong>${esc(join([a.name,a.company && a.company !== a.name ? a.company : ""]))}</strong>
-        <p>${esc(join([a.street,location(a)]))}</p>${a.reference ? `<p>${esc(a.reference)}</p>` : ""}
+        <p>${esc(join([a.street,a.interior && "Int. "+a.interior,location(a)]))}</p>${a.reference ? `<p>${esc(a.reference)}</p>` : ""}
         <p>${esc(a.phone)} · ${esc(a.email)}</p></div>`;
     }
     return `<section class="ship-card">
@@ -337,7 +445,9 @@ window.BormexShipping = (() => {
       <div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
         <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
       ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
-      <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía sin protección adicional." : "Elección guardada. Administración podrá comprar la guía cuando reciban el pago."}</p>
+      <p><strong>${cover(parcel)}</strong></p>${premium(r)}
+      <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía " +
+        (parcel.insured ? "con la protección incluida en el total." : "sin protección adicional.") : "Elección guardada. Administración podrá comprar la guía cuando reciban el pago."}</p>
       <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
       <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
       <p>Producto · <strong data-description="consignment"></strong>Clave SAT ${esc(parcel.consignmentNote)}</p>
@@ -353,6 +463,7 @@ window.BormexShipping = (() => {
         <div class="ship-row"><span class="ship-tag ${item.status === "ready" ? "ship-ok" : item.status === "pending" ? "" : "ship-attention"}">${states[item.status] || "Por verificar"}</span>
         <time>${esc(date(item.createdAt))}</time></div>
         <div class="ship-row"><strong>${esc(join([item.carrier,item.service]))}</strong><b>${price(item.amount)}</b></div>
+        ${item.insured ? `<p>Protección solicitada · Valor declarado ${price(item.declaredValue)}</p>${premium(item)}` : ""}
         <p>${esc(item.recipientName)}${item.folio ? " · Folio "+esc(item.folio) : ""}</p>
         ${item.tracking ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
         ${item.message ? `<p>${esc(item.message)}</p>` : ""}
@@ -391,6 +502,10 @@ window.BormexShipping = (() => {
       if (!form || s !== session) return;
       const group = (name, keys) => Object.fromEntries(keys.map(k => [k,form.elements[name+"."+k].value.trim()]));
       const parcel = group("parcel",parcelKeys);
+      if (form.elements["parcel.insured"].checked) {
+        parcel.insured=true;
+        parcel.declaredValue=form.elements["parcel.declaredValue"].value.trim();
+      }
       const pending = {};
       for (const [key,controller] of Object.entries(s.fields)) {
         parcel[key] = controller.code();
@@ -477,6 +592,9 @@ window.BormexShipping = (() => {
       }
       if (view === "new") {
         chat.locate(s);
+        const form=$("#shippingDraft");
+        s.postal=Object.fromEntries(["from","to"].map(key=>[key,postalFields(form,key,()=>session===s && form.isConnected)]));
+        watchForm(s);
         const pending = draftsText.get(s.draft) || {};
         s.fields = {};
         for (const [kind,key] of Object.entries(catalog.keys)) {
@@ -551,6 +669,72 @@ window.BormexShipping = (() => {
       }
     }
 
+    function freshest(s) {
+      const latest=s.overview.form?.latest;
+      const last=s.overview.shipments.find(row=>["ready","pending"].includes(row.status));
+      if (!latest?.address || s.dirty || s.restored || s.quote || s.overview.form.pending) return;
+      const date=Date.parse(latest.submittedAt);
+      if (date<=Date.parse(last?.createdAt) || date<=Date.parse(s.overview.quotes?.[0]?.createdAt) ||
+          (s.candidate?.auto && date<=Date.parse(s.candidate.at))) return;
+      return latest;
+    }
+    function fillForm(s,latest,explicit=false) {
+      s.draft.to=address(latest.address);
+      s.applied=latest.id;
+      s.autoFilled=false;
+      s.usedMessage="";
+      if (s.view==="new" && $("#shippingDraft")) {
+        setAddress("to",latest.address,explicit);
+        $("[data-destination-note]").textContent="Datos recibidos por formulario. Revisa el domicilio antes de cotizar.";
+        $("[data-reference-note]").replaceChildren();
+        chat.locate(s);
+      }
+    }
+    function showForm(s,info) {
+      const changed=info?.latest && info.latest.id!==s.overview.form?.latest?.id;
+      s.overview.form=info;
+      const latest=changed && freshest(s);
+      if (latest) fillForm(s,latest);
+      if (changed) feedback(latest ? "Llegaron los datos de envío. Revisa la dirección." :
+        "Llegó un formulario. Pulsa Usar datos si quieres reemplazar el domicilio actual.");
+      if ($("[data-request]")) $("[data-request]").innerHTML=formInfo(s);
+      watchForm(s);
+    }
+    function watchForm(s) {
+      clearTimeout(s.formWatch);
+      if (s!==session || s.view!=="new" || !s.overview.form?.pending) return;
+      const expected=s.overview.form;
+      const current=()=>s===session && s.view==="new" && s.overview.form===expected;
+      s.formWatch=setTimeout(async()=>{
+        if (!current()) return;
+        if (s.busy || document.hidden) return watchForm(s);
+        try {
+          const data=await s.api("form-info");
+          if (!current()) return;
+          if (s.busy || data?.pending?.id===expected.pending.id && data?.latest?.id===expected.latest?.id) return watchForm(s);
+          showForm(s,data);
+        } catch(error) {
+          if (!current()) return;
+          if (error?.status===403 && !s.busy) return load(s,"new");
+          watchForm(s);
+        }
+      },12000);
+    }
+    function stageForm(s) {
+      return run(s,"Preparando formulario…", async()=>{
+        const {token,pending}=await s.api("form-link");
+        if (s!==session) return;
+        if (!/^[a-f0-9]{64}$/.test(token) || !pending?.id) throw new Error("No se pudo generar el enlace.");
+        showForm(s,{...s.overview.form,pending});
+        const url="https://bormex-edergustavo.github.io/bormex-ads-crm/envio.html#"+token;
+        const text="Para preparar tu guía de envío, completa este formulario de Bormex. El enlace es personal y vence el "+
+          date(pending.expiresAt)+" (hora del centro de México).\n"+url;
+        await share(s.conversationId,{text},()=>session===s);
+      },()=>chat.show(true));
+    }
+    function markSeen(s,id) {
+      if (id) s.api("form-seen",{id}).catch(()=>{}); // Cosmetic badge only.
+    }
     function load(s,view) {
       const wasBuying = buying.has(s.key);
       return run(s,"Consultando guías…",() => s.api("overview"), data => {
@@ -580,6 +764,8 @@ window.BormexShipping = (() => {
           if (s.autoFilled) s.usedMessage = String(m.id);
           s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
+          const latest=freshest(s);
+          if (latest) fillForm(s,latest);
         }
         const pending = wasBuying || buying.has(s.key);
         s.unverified = pending;
@@ -626,6 +812,8 @@ window.BormexShipping = (() => {
         if (data.origin && !Object.values(s.draft.from).some(Boolean)) s.draft.from = address(data.origin);
         if (data.recipient && !s.dirty && !s.restored && !s.autoFilled) s.draft.to = address(data.recipient);
         s.overview = data;
+        const latest=freshest(s);
+        if (latest) fillForm(s,latest);
         render(s,"new","Equipo autorizado. Ya puedes consultar las guías de Ventas.");
         const next = input && $("#shippingDraft").elements[input];
         if (next) {
@@ -671,7 +859,7 @@ window.BormexShipping = (() => {
       chat.mount();
       sync(context.messages);
       return load(s,"new").then(() => {
-        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.dirty || s.restored || s.overview.recipient || s.overview.activation) return;
+        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.applied || s.dirty || s.restored || s.overview.recipient || s.overview.activation) return;
         // When opening before the first page arrives, retain the existing
         // read-only fallback. Normal pagination belongs to the live thread.
         return run(s,"Buscando mensajes del cliente…",() => context.history(() => s === session), rows => {
@@ -701,7 +889,7 @@ window.BormexShipping = (() => {
       chat.annotate(s);
     }
 
-    function setAddress(group, fields) {
+    function setAddress(group, fields,focus=true) {
       const form = $("#shippingDraft");
       const a = address(fields);
       for (const k of addressKeys) {
@@ -710,6 +898,8 @@ window.BormexShipping = (() => {
         input.setCustomValidity("");
       }
       session.dirty = true;
+      session.postal[group]();
+      if (!focus) return;
       const target = form.elements[group+".name"];
       target.focus({preventScroll:true});
       target.scrollIntoView({block:"center"});
@@ -717,6 +907,8 @@ window.BormexShipping = (() => {
     }
 
     function disposeFields(s) {
+      clearTimeout(s.formWatch);
+      s.postal=null;
       for (const field of Object.values(s.fields || {})) field.dispose();
       s.catalogError=null;
       s.fields = null;
@@ -726,6 +918,7 @@ window.BormexShipping = (() => {
       if (s.overview.activation) return feedback("Autoriza este equipo desde Guías → Equipos para cotizar.");
       if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
       for (const field of form.querySelectorAll("input")) {
+        if (field.disabled || field.type==="checkbox") continue;
         const picker = field.closest("[data-catalog]");
         if (picker) {
           const key = catalog.keys[picker.dataset.catalog];
@@ -742,6 +935,10 @@ window.BormexShipping = (() => {
         // Native maxlength doesn't validate text that was filled by a script.
         field.setCustomValidity(field.maxLength > 0 && field.value.length > field.maxLength ?
           `Usa un máximo de ${field.maxLength} caracteres.` : "");
+        if (field.name.endsWith(".interior") && field.value &&
+            field.value.length + 6 + form.elements[field.name.replace(".interior",".street")].value.trim().length > 45) {
+          field.setCustomValidity("Abrevia la calle. Con « Int. » y el número interior se permiten 45 caracteres en total.");
+        }
         if (!field.validity.valid) {
           if (field.closest("details")) field.closest("details").open = true;
           field.scrollIntoView({block:"center"});
@@ -752,7 +949,9 @@ window.BormexShipping = (() => {
       readDraft(s);
       const parcel = {...s.draft.parcel};
       for (const k of ["weight","length","width","height"]) parcel[k] = Number(parcel[k]);
+      if (parcel.insured) parcel.declaredValue=Number(parcel.declaredValue);
       run(s,"Buscando tarifas en Skydropx…",() => s.api("quote",{draft:{...s.draft,parcel}}), data => {
+        if (data.quoteId && s.applied) markSeen(s,s.applied);
         setQuote(s,data);
         render(s,"rates");
       });
@@ -807,7 +1006,8 @@ window.BormexShipping = (() => {
       s.quote = s.rate = null;
       run(s,"Procesando la compra. Consulta el historial si cierras esta ventana.",async () => {
         try {
-          return await s.api("buy",{quoteId,revision,rateId,amount,confirm:true});
+          const protection=s.draft.parcel.insured ? {insured:true,declaredValue:s.draft.parcel.declaredValue} : {};
+          return await s.api("buy",{quoteId,revision,rateId,amount,confirm:true,...protection});
         } finally {
           buying.delete(s.key);
         }
@@ -854,11 +1054,14 @@ window.BormexShipping = (() => {
       // A partial message can correct a phone or a postal code. Only replace
       // the entire destination when the message contains an address.
       const base = fields.street && fields.postalCode ? s.contact : s.draft.to;
-      setAddress("to",{...base,...fields});
+      const changedPostal=fields.postalCode && fields.postalCode!==s.draft.to.postalCode;
+      setAddress("to",{...base,...(changedPostal ? {colony:"",city:"",state:""} : {}),...fields});
       const form = $("#shippingDraft");
       $("[data-reference-note]").innerHTML = referenceNote(form.elements["to.reference"].value);
       s.autoFilled = true;
+      s.applied=null;
       s.usedMessage = button.dataset.shipAddress;
+      if ($("[data-request]")) $("[data-request]").innerHTML=formInfo(s);
       chat.locate(s);
       $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
     });
@@ -871,6 +1074,11 @@ window.BormexShipping = (() => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
+      if (field.name === "parcel.insured") {
+        $("#shipValue").hidden=!field.checked;
+        $("#shippingDraft").elements["parcel.declaredValue"].disabled=!field.checked;
+      }
+      if (field.name.endsWith(".street")) $("#shippingDraft").elements[field.name.replace(".street",".interior")].setCustomValidity("");
       session.dirty = true;
       field.setCustomValidity("");
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
@@ -903,6 +1111,20 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "form-link": return stageForm(s);
+        case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
+        case "form-cancel":
+          if (!s.overview.form?.pending || !window.confirm("¿Desactivar este enlace? El cliente ya no podrá usarlo.")) return;
+          return run(s,"Cancelando enlace…",()=>s.api("form-cancel",{id:s.overview.form.pending.id}),data=>showForm(s,data));
+        case "form-use": {
+          const latest=s.overview.form?.latest;
+          if (!latest || (s.dirty && !window.confirm("¿Sustituir el domicilio del destinatario por el del formulario?"))) return;
+          readDraft(s);
+          fillForm(s,latest,true);
+          $("[data-request]").innerHTML=formInfo(s);
+          markSeen(s,latest.id);
+          return;
+        }
         case "check-device": return checkDevice(s);
         case "devices":
         case "approve-device":
@@ -929,12 +1151,14 @@ window.BormexShipping = (() => {
         case "resume":
           if (!s.overview.quotes[i] || buying.has(s.key)) return;
           readDraft(s);
+          s.applied=null;
           setQuote(s,s.overview.quotes[i]);
           s.dirty = false;
           s.autoFilled = false;
           return render(s,"rates");
         case "retry-quote":
           if (!item?.retryDraft) return;
+          s.applied=null;
           s.draft = structuredClone(item.retryDraft);
           s.autoFilled = false;
           s.restored = s.dirty = true;

@@ -1,0 +1,194 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {shippingRoute} from "../supabase/functions/bormex-crm/shipping.mjs";
+
+const chat = "whatsapp_qa_form_a", other = "whatsapp_qa_form_b";
+const token = "ab".repeat(32);
+const digest = value => createHash("sha256").update(value).digest("hex");
+const id = "11111111-2222-4333-8444-555555555555";
+const expiresAt = "2030-05-01T12:00:00Z";
+const recipient = {
+  name:"María Reyes",phone:"5500000000",email:"prueba@example.org",street:"Calle de Prueba 8",
+  postalCode:"06000",colony:"Centro (Área 1)",city:"Cuauhtémoc",state:"Ciudad de México",
+  reference:"Junto al portal"
+};
+const formPath = "/rest/v1/rpc/bormex_shipping_form";
+
+// Stub only the service contract. The Postgres fixture checks actual row
+// locking, single-use tokens, expiry and per-conversation isolation.
+function fixture(replies=[],settings={}) {
+  const env={PANEL_PASSWORD:"test-panel",SUPABASE_SERVICE_ROLE_KEY:"test-service",...settings};
+  const calls=[], chats=[];
+  const db=async (path,options)=>{
+    const params=JSON.parse(options.body);
+    calls.push({path,params,method:options.method});
+    const next=replies.shift();
+    if(next===undefined) throw Error("unexpected database access");
+    const value=typeof next==="function" ? next(params) : next;
+    return value instanceof Response ? value : Response.json(value);
+  };
+  async function request(role,body,expected=200,options={}) {
+    const path=role==="recipient" ? "/api/shipping/form" : "/api/shipping";
+    const req=new Request("https://example.org"+path,{
+      method:"POST",headers:{"content-type":"application/json; charset=utf-8"},
+      body:JSON.stringify(body),...options
+    });
+    let invoked=false;
+    const response=await shippingRoute(req,role,{
+      db,env:k=>env[k],
+      findChat:async id=>{chats.push(id);return id==="missing" ? null : {id};},
+      provider:()=>{invoked=true;throw Error("unexpected Skydropx access");}
+    });
+    assert.equal(invoked,false);
+    assert.match(response.headers.get("cache-control"),/no-store/);
+    assert.equal(response.headers.get("x-content-type-options"),"nosniff");
+    const data=await response.json();
+    assert.equal(response.status,expected,JSON.stringify(data));
+    assert.doesNotMatch(JSON.stringify(data),/test-service|test-panel|private-error|token_hash|private-chat/);
+    if(expected!==200) {
+      assert.deepEqual(Object.keys(data),["error"]);
+      assert.ok(data.error);
+    }
+    return data;
+  }
+  const staff=(action,fields={},expected=200,role="ads")=>request(role,{conversationId:chat,action,...fields},expected);
+  const customer=(action,fields={},expected=200,options={})=>request("recipient",{token,action,...fields},expected,options);
+  return {staff,customer,calls,chats,env};
+}
+
+test("El mismo chat recupera su enlace pendiente y no envía el token al almacenamiento",async()=>{
+  let saved;
+  const f=fixture([
+    ({p_id,p_hash})=>saved={id:p_id,hash:p_hash,expiresAt,private:"private-chat"},
+    ()=>saved,
+    ({p_id,p_hash})=>({id:p_id,hash:p_hash,expiresAt}),
+    ()=>saved,
+  ],{SALES_PANEL_PASSWORD:"test-sales"});
+  const first=await f.staff("form-link",{id,token});
+  assert.match(first.token,/^[0-9a-f]{64}$/);
+  assert.notEqual(first.token,token);
+  assert.notEqual(first.pending.id,id);
+  assert.deepEqual(first,{token:first.token,pending:{id:saved.id,expiresAt}});
+  assert.deepEqual(f.calls[0],{path:formPath,method:"POST",params:{
+    p_action:"link",p_chat:chat,p_id:saved.id,p_hash:digest(first.token)
+  }});
+  assert.deepEqual(await f.staff("form-link",{},200,"sales"),first);
+  const another=await f.staff("form-link",{conversationId:other});
+  assert.equal(f.calls[2].params.p_chat,other);
+  assert.notEqual(another.token,first.token);
+  assert.ok(!JSON.stringify(f.calls).includes(first.token));
+  f.env.SUPABASE_SERVICE_ROLE_KEY="test-service-rotated";
+  const conflict=await f.staff("form-link",{},409);
+  assert.ok(!conflict.error.includes(first.token));
+  f.env.SUPABASE_SERVICE_ROLE_KEY="";
+  await f.staff("form-link",{},503);
+  assert.equal(f.calls.length,4);
+});
+
+test("El destinatario consulta y envía una dirección sin recibir el chat ni respuestas anteriores",async()=>{
+  const privateFields={id,chat:"private-chat",address:recipient,token_hash:digest(token)};
+  const f=fixture([{status:"pending",expiresAt,...privateFields},
+    {status:"submitted",...privateFields},{status:"submitted",...privateFields},{used:true,...privateFields}]);
+  const extras={conversationId:other,id,p_chat:other,role:"ads",draft:{insured:true}};
+  assert.deepEqual(await f.customer("status",{...extras,address:recipient}),{status:"pending",expiresAt});
+  const address={...recipient,name:"  María Reyes  ",company:" Ejemplo ",interior:" 3B ",...extras};
+  assert.deepEqual(await f.customer("submit",{address,...extras}),{status:"submitted"});
+  assert.deepEqual(await f.customer("status"),{status:"submitted"});
+  await f.customer("submit",{address:recipient},409);
+  const p_hash=digest(token);
+  assert.deepEqual(f.calls.map(item=>item.params),[
+    {p_action:"status",p_hash},
+    {p_action:"submit",p_hash,p_address:{...recipient,company:"Ejemplo",interior:"3B"}},
+    {p_action:"status",p_hash},
+    {p_action:"submit",p_hash,p_address:{...recipient,company:""}},
+  ]);
+  assert.ok(f.calls.every(c=>c.method==="POST" && c.path===formPath));
+  assert.ok(!JSON.stringify(f.calls).includes(token));
+  assert.deepEqual(f.chats,[]);
+});
+
+test("El servidor bloquea datos incompletos o inválidos antes de consumir el enlace",async()=>{
+  const f=fixture([{status:"submitted"}]);
+  await f.customer("submit",{},400);
+  for(const field of Object.keys(recipient)) {
+    for(const value of [undefined,"  ",null,10]) {
+      await f.customer("submit",{address:{...recipient,[field]:value}},400);
+    }
+  }
+  for(const invalid of [
+    {email:"correo@"},{phone:"+525500000000"},{phone:"12345abcde"},{postalCode:"6000"},
+    {postalCode:"0600A"},{name:"123"},{street:"-- 9"},{reference:"texto\najeno"},
+    {name:"N".repeat(31)},{company:"A".repeat(61)},{interior:"B".repeat(21)},
+    {reference:"R".repeat(41)},{colony:"C".repeat(81)},{street:"Z".repeat(38),interior:"34"}
+  ]) await f.customer("submit",{address:{...recipient,...invalid}},400);
+  assert.equal(f.calls.length,0);
+  assert.deepEqual(await f.customer("submit",{address:recipient}),{status:"submitted"});
+  assert.deepEqual(f.calls[0].params.p_address,{...recipient,company:""});
+});
+
+test("El permiso de formulario nunca concede lectura, compra o gestión del CRM",async()=>{
+  const f=fixture();
+  for(const action of ["overview","connect","origins","catalog","quote","proposal","choose","requote",
+    "buy","refresh","label","devices","approve-device","revoke-device","form-link","form-info",
+    "form-cancel","form-seen","link","read","seen","cancel"]) {
+    await f.customer(action,{id,conversationId:chat,confirm:true,role:"ads"},410);
+  }
+  for (const bad of [undefined,[],null,"",token.slice(1),token+"a",token.toUpperCase(),"x".repeat(64)]) {
+    await f.customer("status",{token:bad},410);
+    await f.customer("submit",{token:bad,address:recipient},410);
+  }
+  await f.customer("status",{},405,{method:"GET",body:undefined});
+  await f.customer("status",{},415,{headers:{"content-type":"text/plain"}});
+  await f.customer("status",{},400,{body:"{"});
+  await f.customer("status",{padded:"x".repeat(32768)},413);
+  assert.deepEqual(f.calls,[]);
+  assert.deepEqual(f.chats,[]);
+});
+
+test("Información, lectura y cancelación pertenecen al chat del operador y al ID seleccionado",async()=>{
+  const pending={id,expiresAt};
+  const latest={id,submittedAt:"2030-05-01T10:00:00Z",address:recipient};
+  const f=fixture([{pending,latest:null},{changed:true},{pending:null,latest:null},{gone:true},
+    {gone:true},{pending:null,latest}]);
+  assert.deepEqual(await f.staff("form-info",{id,token}),{pending,latest:null});
+  await f.staff("form-cancel",{id,conversationId:other},409);
+  assert.deepEqual(await f.staff("form-cancel",{id}),{pending:null,latest:null});
+  await f.customer("status",{},410);
+  await f.customer("submit",{address:recipient},410);
+  assert.deepEqual(await f.staff("form-seen",{id,token}),{pending:null,latest});
+  for(const action of ["form-cancel","form-seen"])await f.staff(action,{id:"missing"},400);
+  assert.deepEqual(f.calls.map(c=>c.params),[
+    {p_action:"read",p_chat:chat},
+    {p_action:"cancel",p_chat:other,p_id:id},
+    {p_action:"cancel",p_chat:chat,p_id:id},
+    {p_action:"status",p_hash:digest(token)},
+    {p_action:"submit",p_hash:digest(token),p_address:{...recipient,company:""}},
+    {p_action:"seen",p_chat:chat,p_id:id}
+  ]);
+});
+
+test("Ventas requiere un dispositivo autorizado para cada operación con domicilios",async()=>{
+  const deviceToken="55".repeat(32);
+  const f=fixture([{approved:false},{approved:true},{pending:null,latest:null}]);
+  for(const action of ["form-link","form-info","form-seen","form-cancel"]) {
+    await f.staff(action,{id},403,"guest");
+    await f.staff(action,{id},403,"sales");
+    await f.staff(action,{id,conversationId:"missing"},404);
+  }
+  assert.deepEqual(f.calls,[]);
+  await f.staff("form-link",{deviceToken},403,"sales");
+  assert.deepEqual(await f.staff("form-info",{deviceToken},200,"sales"),{pending:null,latest:null});
+  const permission={method:"POST",path:"/rest/v1/rpc/bormex_shipping_device",
+    params:{p_action:"check",p_hash:digest(deviceToken),p_id:null}};
+  assert.deepEqual(f.calls,[permission,permission,{method:"POST",path:formPath,params:{p_action:"read",p_chat:chat}}]);
+});
+
+test("Una interrupción o respuesta inesperada no confirma un domicilio ni expone información interna",async()=>{
+  const f=fixture([{invalid:true},{status:"pending",expiresAt},new Response("private-error",{status:503}),
+    ()=>{throw Error("private-error")},{status:"unknown",details:"private-error"}]);
+  await f.customer("submit",{address:recipient},400);
+  await f.customer("submit",{address:recipient},503);
+  for(let i=0;i<3;i++)await f.customer("status",{},503);
+  assert.equal(f.calls.length,5);
+});

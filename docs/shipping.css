@@ -305,3 +305,59 @@
   #shippingPane .ship-search { grid-template-columns: minmax(0,1fr) auto; }
   #shippingPane .ship-search button { padding: 7px 9px; }
 }
+
+#shippingPane .ship-protection {
+  padding: 14px; border: 1px solid #d6e6e3; border-radius: 13px; background: #f6faf9;
+}
+#shippingPane .ship-protection:has(input:checked) { background: #ecfaf4; border-color: #a1dac6; }
+#shippingPane .ship-toggle {
+  display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+  font-size: 15px; font-weight: 650; color: #133832;
+}
+#shippingPane .ship-toggle small { display: block; margin-top: 3px; font-size: 12px; font-weight: 450; color: var(--ship-muted); }
+#shippingPane .ship-toggle input {
+  appearance: none; width: 46px; min-height: 27px; height: 27px; padding: 3px; margin: 0;
+  flex: none; border-radius: 24px; border: 0; background: #a1b0b6; cursor: pointer;
+}
+#shippingPane .ship-toggle input:checked { background: var(--ship-green); }
+#shippingPane .ship-toggle input::before {
+  content: ""; display: block; border-radius: 50%; background: white;
+  width: 21px; height: 21px; box-shadow: 0 1px 3px #142d3840;
+}
+#shippingPane .ship-toggle input:checked::before { transform: translateX(19px); }
+#shippingPane #shipValue { margin-top: 12px; }
+#shippingPane #shipValue p { margin: 6px 0 0; font-size: 13px; }
+#shippingPane .ship-premium { color: var(--ship-dark); }
+#shippingPane .ship-postal { display:flex; gap:4px 10px; flex-wrap:wrap; justify-content:space-between; color:var(--ship-muted); font-size:12px; }
+#shippingPane .ship-postal a { color: inherit; }
+#shippingPane label:has(>input[name$=".interior"]) small { font-size:11px; }
+@media (prefers-reduced-motion:no-preference) {
+  #shippingPane .ship-toggle input { transition: background-color .2s; }
+  #shippingPane .ship-toggle input::before { transition: transform .32s cubic-bezier(.2,.88,.3,1.12); }
+  #shippingPane #shipValue:not([hidden]) { animation: ship-value .23s ease-out; }
+  @keyframes ship-value { from { opacity: .4; transform: translateY(-4px); } }
+}
+@media (max-width: 600px) {
+  #shippingPane .ship-span-1:has([name$=".interior"]) { grid-column: 1/-1; }
+}
+
+#shippingPane .ship-request {
+  border-radius: 12px; padding: 10px 12px; background: #edf8f5; color: var(--ship-dark);
+  border: 1px solid #cde9e1; font-size: 13px;
+}
+#shippingPane .ship-request .ship-row { gap: 5px 12px; }
+#shippingPane .ship-request small { display: block; font-size: 12px; line-height: 1.4; margin-top: 4px; }
+#shippingPane .ship-request .ship-row + .ship-row { margin-top: 8px; border-top: 1px solid #cde9e1; padding-top: 8px; }
+#shippingPane .ship-request [data-ship=form-link] { color: white; background: var(--ship-green); }
+#shippingPane .ship-request [data-ship=form-link]:hover { background: var(--ship-dark); }
+#shippingPane .ship-request [data-ship=form-cancel] { color: #994327; }
+#shippingPane .ship-postal select:not([hidden]) {
+  width: 100%; min-width: 0; padding: 8px; font-size: 14px; border: 1px solid #b4d7ce;
+  border-radius: 9px; background: #f2faf7; color: var(--ship-dark);
+}
+#chatShipping[data-received] { position:relative; }
+#chatShipping[data-received]::after {
+  content:""; position:absolute; top:2px; right:2px; width:9px; height:9px;
+  border-radius:50%; background:#009476; box-shadow:0 0 0 2px white;
+}
+#crmView .shipping-arrival { color:#00694f; font-size:12px; font-weight:650; }

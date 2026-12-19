@@ -352,3 +352,37 @@ for (const [fail,expected] of [['timeout','uncertain'],['rejected','failed'],['f
     assert.equal(f.purchases,1);
   });
 }
+
+test('El seguro se valida antes de cotizar y el valor se conserva sólo en cotizaciones protegidas',async()=>{
+  const f=fixture();
+  const insured={...parcel,insured:true,declaredValue:2500};
+  const quote=values=>f.call("quote",{draft:{...draft,to:{...to,interior:"4B"},parcel:values}});
+  for (const declaredValue of [undefined,null,0,-1,1.234,"5"]) {
+    assert.equal((await quote({...insured,declaredValue})).status,400);
+  }
+  assert.equal((await quote({...insured,insured:"true"})).status,400);
+  assert.equal((await f.call("quote",{draft:{...draft,to:{...to,street:"a".repeat(39),interior:"4B"}}})).status,400);
+  let stored=[];
+  f.sky.quote=async d=>{
+    stored.push(d);
+    return {rates:[d.parcel.insured?{...rate,insured:true,declaredValue:2500,protectionAmount:15}:rate],quotationId:'private-quote'};
+  };
+  const q=await quote(insured);
+  assert.equal(q.draft.to.interior,"4B");
+  assert.equal(q.draft.parcel.declaredValue,2500);
+  assert.equal(q.rates[0].protectionAmount,15);
+  await f.call("requote",{quoteId:q.quoteId,revision:0,draft});
+  assert.deepEqual(stored[1].parcel,insured);
+  await quote({...insured,insured:false});
+  assert.equal("declaredValue" in stored[2].parcel,false);
+  assert.equal(f.purchases,0);
+});
+test("Una vista previa de administración no crea registros de compra ni expone tarifas utilizables",async()=>{
+  const f=fixture();
+  const preview=await f.call("quote",{draft,previewOnly:true});
+  assert.equal(preview.preview,true);
+  assert.equal(preview.rates.length,1);
+  assert.equal(preview.rates[0].id,undefined);
+  assert.equal(f.calls.some(c=>c.params.p_action==="quote"),false);
+  assert.equal(f.purchases,0);
+});
