@@ -1869,6 +1869,16 @@ body[data-view="crm"] .topbar { display: none; }
 #crmView .chat-popover-content { position: absolute; top: calc(100% + 5px); right: 0; width: 270px; max-height: min(440px, 65dvh); overflow: auto; padding: 10px 0; background: #fff; color: #111b21; border: 1px solid #e9edef; border-radius: 12px; box-shadow: 0 4px 24px #0b141a29; z-index: 20; }
 #crmView .chat-popover-content > button { display: block; width: 100%; padding: 12px 20px; border: 0; border-radius: 0; background: transparent; text-align: left; color: #111b21; font-size: 14px; }
 #crmView .chat-popover-content > button:hover { background: #f5f6f6; }
+#crmView .thread-menu[open] summary { background: #dfe6e9; }
+#crmView .thread-menu .chat-popover-content { width: min(268px, calc(100vw - 24px)); padding: 6px; }
+#crmView .thread-menu button { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px; }
+#crmView .thread-menu button svg { flex: none; width: 20px; height: 20px; color: #54656f; }
+#crmView .thread-menu button[data-mark-read] { align-items: flex-start; }
+#crmView .thread-menu [data-mark-read] svg { color: #008069; }
+#crmView .thread-menu small { display: block; margin-top: 4px; color: #54656f; font-size: 12px; line-height: 1.4; }
+@media (min-width: 361px) {
+  #crmView .thread-menu [data-toggle-thread-search] { display: none; }
+}
 #crmView .popover-caption { padding: 5px 20px 9px; margin: 0; font-size: 12px; color: #667781; }
 #crmView #socialInboxStatus { padding: 12px 20px 4px; margin: 0; border-top: 1px solid #e9edef; font-size: 12px; line-height: 1.5; color: #667781; }
 #crmView .inbox-search-wrap { position: relative; margin: 0 16px 8px; }

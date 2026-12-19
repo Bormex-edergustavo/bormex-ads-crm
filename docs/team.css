@@ -46,8 +46,8 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 }
 @media (max-width: 360px) {
   #stageBar [data-team-count] { padding-inline: 4px; font-size: 10px; }
-  /* Tapping the name opens the same contact panel as the trailing menu. */
-  body:not(.team-disabled) #crmView .thread-header-actions [data-toggle-contact-info] { display: none; }
+  /* Search remains in the chat menu when the header is narrow. */
+  #crmView .thread-header-actions > [data-toggle-thread-search] { display: none; }
   #crmView .thread-header [data-open-avatar] { margin-right: 0; }
   #stageBar { padding-inline: 3px; gap: 1px; }
   #stageBar button[data-stage-edit] { width: 30px; }

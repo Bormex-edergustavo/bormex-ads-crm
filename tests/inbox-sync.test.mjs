@@ -348,3 +348,49 @@ test("A forced refresh while paging older messages is retried once and preserves
   assert.equal(meta.nextBeforeId, "wamid.2");
   assert.deepEqual(Array.from(h.state.messages, row => row.id).sort(), ["new", "old"]);
 });
+
+function manualReadHarness() {
+  const request = deferred(), posts = [], saved = [], notices = [];
+  const chat = { ...conversation, unread:2 };
+  const app = load(["markChatRead"], {
+    remoteSession:1, activeConversationId:chat.id, accessRole:"sales", markingRead:new Set(),
+    getActiveConversation:() => chat, getConversationMessageState:() => ({ loaded:true }),
+    messageTools:{ history:() => [message("one"), message("two")] },
+    api(path, options) { posts.push({ path, body:JSON.parse(options.body) }); return request.promise; },
+    applyRemoteState:delta => saved.push(delta), window:{ crmStages:{ requestTotals() {} } },
+    getActiveView:() => "crm", renderCrm() {}, toast:msg => notices.push(msg),
+    inboxSync:{ wake() {} }, scheduleFreshSync() {}, loadConversationMessages() {},
+  });
+  return { app, posts, saved, notices, request, chat };
+}
+
+test("Manual read is explicit, bound to one chat, and single-flight even across navigation", async () => {
+  const { app, posts, saved, request, chat } = manualReadHarness();
+  await app.markChatRead("wrong");
+  assert.equal(posts.length,0);
+  const attempt = app.markChatRead(chat.id);
+  await app.markChatRead(chat.id);
+  assert.deepEqual(posts, [{ path:"/api/inbox/mark-read", body:{
+    conversationId:chat.id, lastAt:chat.lastAt, unread:2, messageIds:["two","one"],
+  } }]);
+  assert.equal(saved.length,0);
+  app.activeConversationId = "other";
+  request.resolve({ markedRead:true, conversations:[{ ...chat, unread:0, unansweredCount:0 }] });
+  await attempt;
+  assert.equal(saved[0].conversations[0].id,chat.id);
+  assert.equal(app.activeConversationId,"other");
+});
+
+test("A stale view, missing confirmation or late result after logout never clears counters locally", async () => {
+  for (const mode of ["stale","missing","logout"]) {
+    const { app, posts, saved, notices, request, chat } = manualReadHarness();
+    const attempt = app.markChatRead(chat.id);
+    if (mode === "logout") app.remoteSession++;
+    if (mode === "stale") request.reject({ status:409 });
+    else request.resolve({ markedRead:mode === "logout", conversations:[{ ...chat, unread:0, unansweredCount:0 }] });
+    await attempt;
+    assert.equal(saved.length,0);
+    assert.equal(notices.length,mode === "logout" ? 0 : 1);
+    assert.equal(posts.length,1);
+  }
+});

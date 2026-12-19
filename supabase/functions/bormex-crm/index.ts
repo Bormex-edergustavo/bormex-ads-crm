@@ -532,6 +532,23 @@ Deno.serve(async (req) => {
       return json(configPayload(accessRole));
     }
 
+    if (pathname === "/api/inbox/mark-read" && req.method === "POST") {
+      const body = await readJson(req);
+      const { conversationId, lastAt, unread, messageIds } = body ?? {};
+      if (!validActionId(conversationId) || typeof lastAt !== "string" || lastAt.length > 64 ||
+          !Number.isSafeInteger(unread) || unread < 0 || unread > 2147483647 ||
+          !Array.isArray(messageIds) || messageIds.length > CONVERSATION_MESSAGE_LIMIT ||
+          !messageIds.every(validActionId)) throw new HttpError(400, "Revisa el chat que quieres marcar como leído.");
+      const result = await inboxRpc("bormex_mark_chat_read", {
+        p_id:conversationId, p_last_at:lastAt, p_unread:unread, p_message_ids:messageIds,
+      });
+      if (result?.missing) throw new HttpError(404, "No se encontró el chat.");
+      if (result?.conflict) throw new HttpError(409, "El chat cambió. Revisa los mensajes y vuelve a intentarlo.");
+      if (result?.id !== conversationId || result.unread !== 0 || result.unansweredCount !== 0)
+        throw new HttpError(503, "No se confirmó la lectura.");
+      return json({ partial:true, markedRead:true, conversations:[result] });
+    }
+
     if (pathname === "/api/inbox/changes" && req.method === "POST") {
       // Read-only with a stable URL so browsers can reuse the CORS preflight.
       const body = await readJson(req);
@@ -1122,7 +1139,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
   if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
-  if (method === "POST" && ["/api/messages", "/api/messages/reaction", "/api/inbox/changes"].includes(pathname)) return true;
+  if (method === "POST" && ["/api/messages", "/api/messages/reaction", "/api/inbox/changes", "/api/inbox/mark-read"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/media/whatsapp") return true;
   if (method === "POST" && ["/api/media/upload", "/api/media/upload/session", "/api/media/upload/part", "/api/media/upload/finish", "/api/media/upload/cancel"].includes(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/message/")) return true;
@@ -1196,7 +1213,7 @@ async function readDb() {
   };
 }
 
-async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name", body: Record<string, unknown>) {
+async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name" | "bormex_mark_chat_read", body: Record<string, unknown>) {
   const response = await supabaseFetch("/rest/v1/rpc/" + name, {
     method: "POST", body: JSON.stringify(body),
   });

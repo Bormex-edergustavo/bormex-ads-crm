@@ -56,6 +56,15 @@ el rol y la salida. El botón + del mensaje abre archivos y el acceso a WhatsApp
 los límites y las rutas de envío se mantienen. Las marcas de entrega/lectura se
 muestran únicamente cuando el estado guardado de Meta las acredita.
 
+En el menú **⋮** de cada chat, **Marcar como leído** retira el aviso de
+lectura y los mensajes pendientes de respuesta del estatus para todo el equipo.
+Abrir el chat o reaccionar conserva los pendientes. Si llega otro mensaje
+vuelve a contar. Esta acción es interna y conserva el historial, el borrador
+y la etapa. No envía una respuesta ni una confirmación de lectura a Meta.
+Aplicar la migración `20261219145027_crm_mark_chat_read.sql` antes de publicar
+la función. La prueba `tests/sql/mark-read.sql` utiliza una transacción con
+datos temporales y revierte sus cambios al terminar.
+
 Las confirmaciones `sent`, `delivered`, `read` y `failed` de WhatsApp se guardan
 desde el webhook `messages`, comprobando firma HMAC, teléfono y WABA. Aplicar
 `supabase/migrations/20261029163401_whatsapp_delivery_receipts.sql` antes del

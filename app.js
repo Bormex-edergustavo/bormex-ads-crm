@@ -60,6 +60,7 @@ let crmSearchTimer = null;
 let crmContactInfoOpen = false;
 const nameDrafts = new Map();
 const savingNames = new Set();
+const markingRead = new Set();
 let crmMobileThreadOpen = false;
 let crmSearchRequestVersion = 0;
 const conversationMessageState = new Map();
@@ -216,6 +217,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   conversationMessageState.clear();
   nameDrafts.clear();
   savingNames.clear();
+  markingRead.clear();
   activeConversationId = "";
   if (clearData) {
     const filters = structuredClone(state.filters || defaultState.filters);
@@ -2703,6 +2705,43 @@ document.addEventListener("click", event => {
   if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
+async function markChatRead(id) {
+  const chat = getActiveConversation();
+  if (!id || id !== chat?.id || markingRead.has(id) || accessRole === "guest") return;
+  if (!getConversationMessageState(id).loaded) return toast("Espera a que cargue el historial.");
+  const session = remoteSession;
+  // Include the recent page, including equal-time albums. The server checks
+  // it against the stored messages before clearing either counter.
+  const messageIds = messageTools.history(id).slice()
+    .sort((a,b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+    .slice(0, 200).map(m => m.id);
+  markingRead.add(id);
+  try {
+    const result = await api("/api/inbox/mark-read", {
+      method:"POST", body:JSON.stringify({ conversationId:id, lastAt:chat.lastAt || "", unread:Number(chat.unread || 0), messageIds }),
+    });
+    if (session !== remoteSession) return;
+    const saved = result.conversations?.find(row => row.id === id);
+    if (!result.markedRead || saved?.unread !== 0 || saved.unansweredCount !== 0) throw new Error();
+    applyRemoteState({ partial:true, conversations:[saved] });
+    window.crmStages?.requestTotals();
+    if (getActiveView() === "crm") renderCrm({ listOnly:true });
+    toast("Chat marcado como leído para el equipo", { aboveComposer:true });
+  } catch (error) {
+    if (session !== remoteSession) return;
+    if (error.status === 409) {
+      if (activeConversationId === id) loadConversationMessages(id, { force:true });
+      toast("El chat cambió. Revisa los mensajes antes de marcarlo como leído.", { aboveComposer:true });
+    } else {
+      toast("No se confirmó la lectura. Revisa tu conexión e inténtalo de nuevo.", { aboveComposer:true });
+    }
+    inboxSync.wake();
+    scheduleFreshSync(0);
+  } finally {
+    if (session === remoteSession) markingRead.delete(id);
+  }
+}
+
 function openInboxConversation(id) {
   const changed = activeConversationId !== id;
   if (changed) { messageTools.close(); shippingPanel?.close(); }
@@ -2792,8 +2831,8 @@ function renderCrm({ listOnly = false } = {}) {
   chatComposer.observeWindow(messages.filter(m => !messageTools.isDeleted(m)));
   const displayName = getConversationDisplayName(active);
   const nameChanged = header.querySelector(".thread-contact-button strong")?.textContent !== displayName;
-  const teamMenuOpen = header.querySelector(".team-menu[open]");
-  if (nameChanged || (!teamMenuOpen && !header.contains(document.activeElement)) || previousThreadConversationId !== activeConversationId) {
+  const menuOpen = header.querySelector(".chat-popover[open]");
+  if (nameChanged || (!menuOpen && !header.contains(document.activeElement)) || previousThreadConversationId !== activeConversationId) {
     header.innerHTML = `
       <button class="chat-icon-button mobile-chat-back" data-back-to-chats type="button" aria-label="Volver a chats">${crmIcon("back")}</button>
       ${avatarAction(active)}
@@ -2809,9 +2848,17 @@ function renderCrm({ listOnly = false } = {}) {
         <button id="chatShipping" class="chat-icon-button" data-open-shipping type="button" title="Guías de envío con Skydropx" aria-label="Guías de envío con Skydropx" aria-haspopup="dialog">${crmIcon("shipping")}<span>Guías</span></button>
         <button class="chat-icon-button" data-open-sale-from-conversation type="button" title="Registrar venta o complemento en Confirmaciones" aria-label="Registrar venta o complemento en Confirmaciones" aria-haspopup="dialog">${crmIcon("sale")}</button>
         <button class="chat-icon-button" data-toggle-thread-search type="button" title="Buscar en la conversación" aria-label="Buscar en la conversación">${crmIcon("search")}</button>
-        <button class="chat-icon-button" data-toggle-contact-info type="button" title="Información del contacto" aria-label="Información del contacto" aria-expanded="${crmContactInfoOpen}">${crmIcon("more")}</button>
+        <details class="chat-popover thread-menu">
+          <summary class="chat-icon-button" title="Opciones del chat" aria-label="Opciones del chat">${crmIcon("more")}</summary>
+          <div class="chat-popover-content">
+            <button type="button" data-mark-read="${escapeHtml(active.id)}">${crmIcon("checks")}<span>Marcar como leído<small>Quita el pendiente para el equipo sin enviar un mensaje.</small></span></button>
+            <button type="button" data-toggle-contact-info>${crmIcon("user")}Información del contacto</button>
+            <button type="button" data-toggle-thread-search>${crmIcon("search")}Buscar en la conversación</button>
+          </div>
+        </details>
       </div>`;
   }
+  header.querySelector("[data-mark-read]").disabled = !messageLoad.loaded;
   const stage = header.querySelector(".stage-current");
   if (stage) stage.innerHTML = window.crmStages?.button(active, true) || "";
   const contactContent = document.getElementById("crmContactContent");
@@ -3887,8 +3934,9 @@ function persistAndRender(message) {
   toast(message);
 }
 
-function toast(message) {
+function toast(message, { aboveComposer = false } = {}) {
   const element = document.getElementById("toast");
+  element.style.bottom = aboveComposer ? (document.getElementById("replyForm").offsetHeight + 12) + "px" : "";
   element.textContent = normalizeToastMessage(message);
   element.classList.add("show");
   clearTimeout(toast.timer);
@@ -4282,6 +4330,13 @@ document.addEventListener("click", event => {
     openContactPhoto(getActiveConversation());
     return;
   }
+  const chatMenu = event.target.closest(".thread-menu button")?.closest(".thread-menu");
+  if (chatMenu) {
+    chatMenu.open = false;
+    chatMenu.querySelector("summary").focus({ preventScroll:true });
+  }
+  const read = event.target.closest("[data-mark-read]");
+  if (read) markChatRead(read.dataset.markRead);
   if (event.target.closest("[data-toggle-contact-info]")) {
     crmContactInfoOpen = !crmContactInfoOpen; updateCrmPanels();
   }

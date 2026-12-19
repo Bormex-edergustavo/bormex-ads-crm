@@ -102,6 +102,13 @@ function harness(overrides={}) {
       }
       return response(result);
     }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_mark_chat_read'){
+      const {p_id,p_last_at,p_unread}=JSON.parse(options.body);
+      const chat=tables.bormex_conversations.get(p_id);
+      if(!chat)return response({missing:true});
+      if(chat.lastAt!==p_last_at || chat.unread!==p_unread)return response({conflict:true});
+      return response({...chat,unread:0,unansweredCount:0});
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_inbox_changes'){
       const {p_chat}=JSON.parse(options.body);
       return response({partial:true,serverTime:new Date().toISOString(),conversationId:p_chat,
@@ -929,6 +936,35 @@ await test("An archive error after Meta acceptance preserves the receipt and pre
   assert.equal(r.status,200);
   const result=await r.json();assert(result.messages[0].id);assert.match(result.historyError,/No lo reenvíes/);
   assert.equal(h.calls.filter(c=>c.url.endsWith("/messages")).length,1);
+});
+
+await test('Manual read is a single CRM-only call for staff and never sends a reply or receipt',async()=>{
+  const h=harness(), path='/api/inbox/mark-read';
+  const body={conversationId:'whatsapp_contact',lastAt:'2026-10-27T12:00:00Z',unread:3,messageIds:['wamid.1','wamid.2','wamid.3']};
+  assert(h.c.isPathAllowed(path,'POST','sales'));
+  assert(!h.c.isPathAllowed(path,'POST','guest'));
+  assert.equal((await h.request(path,'POST',body,false)).status,401);
+  for(const patch of [{conversationId:''},{unread:-1},{messageIds:null},{messageIds:['']},{messageIds:Array(201).fill('id')}]){
+    assert.equal((await h.request(path,'POST',{...body,...patch})).status,400);
+  }
+  assert.equal(h.calls.length,0);
+  for(const channel of ['whatsapp','instagram','messenger']){
+    const conversationId=channel+'_contact';
+    const result=await h.request(path,'POST',{...body,conversationId});
+    assert.equal(result.status,200);
+    const delta=await result.json();
+    assert(delta.partial && delta.markedRead && !delta.messages);
+    assert.equal(delta.conversations[0].id,conversationId);
+    assert.equal(delta.conversations[0].unread,0);
+    assert.equal(delta.conversations[0].unansweredCount,0);
+    assert.deepEqual(JSON.parse(h.calls.at(-1).options.body),{
+      p_id:conversationId,p_last_at:body.lastAt,p_unread:3,p_message_ids:body.messageIds,
+    });
+  }
+  assert.equal((await h.request(path,'POST',{...body,unread:2})).status,409);
+  assert.equal((await h.request(path,'POST',{...body,conversationId:'missing'})).status,404);
+  assert.equal(h.calls.length,5);
+  assert(h.calls.every(c=>c.url.endsWith('/rpc/bormex_mark_chat_read')));
 });
 
 await test('Live inbox reads only the active thread, hydrates quotes and signs media without loading the rest of the CRM',async()=>{
