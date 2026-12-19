@@ -67,11 +67,15 @@
   grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   gap: 8px; padding: 8px 0 2px; border-top: 1px solid #09694126;
 }
-#crmView #shippingUtilityConsent:not([hidden]) {
+#crmView #shippingFlowWindow label:not([hidden]) {
   flex: 1 1 230px; display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 500;
   line-height: 1.35; color: var(--bx-text,#1e3039); cursor: pointer;
 }
-#crmView #confirmShippingUtility {
+#crmView #shippingFlowWindow #shippingMarketingConsent:not([hidden]),
+#crmView #shippingFlowWindow:has(#shippingMarketingConsent:not([hidden])) #shippingUtilityConsent {
+  flex-basis: 100%;
+}
+#crmView #shippingFlowWindow input[type="checkbox"] {
   flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--bx-tint,#007561);
 }
 #crmView #shippingFlowWindow button {

@@ -247,7 +247,7 @@ test("El estado de plantilla corresponde sólo a la solicitud vigente y no expon
   let count=0;
   services.flowPreview=reference=>"Entrega de "+reference;
   for(const value of ["pending","approved","billing","unavailable",{token:"unexpected"}]) {
-    services.flowUtility=async flowId=>{count++;assert.equal(flowId,"123");return value;};
+    services.flowOptions=async flowId=>{count++;assert.equal(flowId,"123");return {utilityStatus:value};};
     const expected={utilityStatus:typeof value==="string"?value:"unavailable"};
     if(value==="approved")expected.utilityText="Entrega de BMX-"+pending.id.slice(0,8).toUpperCase();
     assert.deepEqual(await status(pending.id),expected);
@@ -256,6 +256,24 @@ test("El estado de plantilla corresponde sólo a la solicitud vigente y no expon
   records.clear();
   assert.deepEqual(await status(pending.id),{utilityStatus:"expired"});
   assert.equal(count,5);
+});
+test("Solo se ofrece la plantilla alternativa aprobada cuando falta la de servicio y la cuenta admite el envío",async()=>{
+  const {services,make}=nativeFixture({quality:"LIMITED"});
+  const chat="whatsapp_525500000001";
+  const {pending}=await make(chat);
+  services.flowPreview=()=>"Solicitud con folio";
+  for (const [utilityStatus,marketingStatus,result] of [
+    ["pending","approved",{utilityStatus:"pending",marketingStatus:"approved"}],
+    ["unavailable","approved",{utilityStatus:"unavailable",marketingStatus:"approved"}],
+    ["billing","approved",{utilityStatus:"billing"}],
+    ["pending","billing",{utilityStatus:"billing"}],
+    ["approved","approved",{utilityStatus:"approved",utilityText:"Solicitud con folio"}],
+    ["pending","pending",{utilityStatus:"pending"}],
+    [null,"approved",{utilityStatus:"unavailable"}]
+  ]) {
+    services.flowOptions=async()=>({utilityStatus,marketingStatus});
+    assert.deepEqual(await make(chat,"flow-status",pending.id),result);
+  }
 });
 test("La plantilla de Ventas revalida el dispositivo en el envío, incluso si antes estaba autorizado",async()=>{
   const {services,make}=nativeFixture();
@@ -275,10 +293,16 @@ test("La plantilla de Ventas revalida el dispositivo en el envío, incluso si an
   const valid=await prepareShippingFlow({...choice,deviceToken},services);
   assert.equal(valid.flowId,"123");
   assert.match(valid.reference,/^BMX-[A-F0-9]{8}$/);
+  const marketing={token,role:"sales",to,conversationId,confirmMarketing:true};
+  await assert.rejects(prepareShippingFlow(marketing,services),{status:403});
+  await assert.rejects(prepareShippingFlow({...choice,deviceToken,confirmMarketing:true},services),{status:400});
+  const alternative=await prepareShippingFlow({...marketing,deviceToken},services);
+  assert.deepEqual(alternative,{flowId:valid.flowId,flowToken:valid.flowToken});
   approved=false;
   await assert.rejects(prepareShippingFlow({...choice,deviceToken},services),{status:403});
+  await assert.rejects(prepareShippingFlow({...marketing,deviceToken},services),{status:403});
   assert.deepEqual(await prepareShippingFlow({...choice,role:"ads"},services),valid);
-  assert.equal(checks,2);
+  assert.equal(checks,4);
 });
 test("WhatsApp limitado por verificación permite opción manual con advertencia, sin mezclar solicitudes, tokens ni teléfonos",async()=>{
   const {make,writes,records,services}=nativeFixture({quality:"LIMITED"});

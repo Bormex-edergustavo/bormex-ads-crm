@@ -133,10 +133,11 @@ async function nativeTokens(services,chat,id) {
 // A short display reference only. Authorization still requires the full
 // chat-bound request and its single-use token.
 const formReference = id => "BMX-"+uuid(id).slice(0,8).toUpperCase();
-export async function prepareShippingFlow({token,conversationId,to,role,confirmUtility,deviceToken}, services) {
+export async function prepareShippingFlow({token,conversationId,to,role,confirmUtility,confirmMarketing,deviceToken}, services) {
   if (!["ads","sales"].includes(role) || !/^[0-9a-f]{64}$/.test(token || "") ||
       !await flowChat(services,conversationId,to)) fail(403,"Abre el formulario desde el chat del destinatario.");
-  if (confirmUtility && role==="sales" && !services.env("SALES_PANEL_PASSWORD")) {
+  if (confirmUtility && confirmMarketing) fail(400,"Selecciona una sola plantilla para el formulario.");
+  if ((confirmUtility || confirmMarketing) && role==="sales" && !services.env("SALES_PANEL_PASSWORD")) {
     if (typeof deviceToken!=="string" || !/^[a-f0-9]{64}$/.test(deviceToken)) fail(403,"Equipo sin autorizar.");
     const res=await services.db("/rest/v1/rpc/bormex_shipping_device",{method:"POST",
       body:JSON.stringify({p_action:"check",p_hash:await digest(deviceToken),p_id:null})});
@@ -299,8 +300,13 @@ export async function shippingRoute(req, role, services) {
       const {pending}=await form("read");
       if (!pending?.id || pending.id!==body.id) return json({utilityStatus:"expired"});
       const flow=await nativeForm(services);
-      const status=flow && await services.flowUtility(flow.id);
+      if (!flow) return json({utilityStatus:"unavailable"});
+      const {utilityStatus:status,marketingStatus:marketing}=await services.flowOptions(flow.id);
       if (status==="approved") return json({utilityStatus:status,utilityText:services.flowPreview(formReference(pending.id))});
+      if (["pending","unavailable"].includes(status)) {
+        if (marketing==="billing") return json({utilityStatus:"billing"});
+        if (marketing==="approved") return json({utilityStatus:status,marketingStatus:"approved"});
+      }
       return json({utilityStatus:["pending","billing"].includes(status) ? status : "unavailable"});
     }
     if (action==="form-link") {

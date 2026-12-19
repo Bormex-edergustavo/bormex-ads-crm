@@ -535,7 +535,7 @@ function forwardFixture(overrides = {}) {
 const flow = { token:"ab".repeat(32), id:"8d723a65-2222-4333-8444-555555555555", expiresAt:new Date(Date.now()+72*36e5).toISOString() };
 const utilityPreview="Para generar la guía de tu solicitud de envío BMX-8D723A65 de Bormex, completa la dirección de entrega y los datos de quien recibe el paquete.";
 const afterFlowCheck=()=>new Promise(resolve=>setImmediate(resolve));
-function flowFixture({open=true,send,status="pending",getShippingDevice,utilityText=utilityPreview}={}) {
+function flowFixture({open=true,send,status="pending",marketingStatus,getShippingDevice,utilityText=utilityPreview}={}) {
   const posts=[],checks=[];
   const ui=forwardFixture({
     getShippingDevice,
@@ -543,7 +543,7 @@ function flowFixture({open=true,send,status="pending",getShippingDevice,utilityT
       if (path.endsWith("/window")) return {open:typeof open==="function"?open():open};
       if (path==="/api/shipping") {
         checks.push(JSON.parse(options.body));
-        return {utilityStatus:typeof status==="function"?await status():status,utilityText};
+        return {utilityStatus:typeof status==="function"?await status():status,utilityText,marketingStatus};
       }
       assert.equal(path,"/api/messages");
       const data=JSON.parse(options.body);
@@ -687,6 +687,68 @@ test("El envío fuera de plazo requiere aprobación y una confirmación por chat
   assert.equal(input.value,"");
   assert.equal(byId("shippingFlowWindow").hidden,true);
   composer.reset();
+});
+
+test("La plantilla de marketing solo sale con permiso del cliente y aceptación del cargo para el mismo chat",async()=>{
+  const deviceToken="49".repeat(32);
+  const {composer,select,posts,byId,click,input}=flowFixture({
+    open:false,marketingStatus:"approved",getShippingDevice:()=>({deviceToken})
+  });
+  const optIn=byId("confirmShippingMarketingOptIn"),charge=byId("confirmShippingUtility");
+  const check=(el,value=true)=>{el.checked=value;el.dispatchEvent(new Event("change"));};
+  const submit=()=>click({sendShippingUtility:""});
+  assert.ok(composer.prepareShippingFlow("target",flow));
+  await afterFlowCheck();
+  assert.equal(byId("shippingMarketingConsent").hidden,false);
+  assert.match(byId("shippingChargeLabel").textContent,/marketing/);
+  assert.match(input.value,/Para preparar tu guía/);
+  check(charge);
+  submit();
+  check(charge,false);
+  check(optIn);
+  submit();
+  check(charge);
+  await composer.submitDraft();
+  select("other","whatsapp");
+  select("target","whatsapp");
+  await afterFlowCheck();
+  assert.equal(charge.checked,false);
+  assert.equal(optIn.checked,false);
+  assert.deepEqual(posts,[]);
+  check(charge);check(optIn);
+  submit();submit();
+  await afterFlowCheck();
+  assert.equal(posts.length,1);
+  assert.deepEqual(posts[0].shippingFlow,{token:flow.token,confirmMarketing:true,recipientOptIn:true,deviceToken});
+  assert.doesNotMatch(posts[0].text,/enlace|https?:/i);
+  assert.equal(input.value,"");
+  composer.reset();
+});
+
+test("La aprobación de servicio o la reapertura descartan ambos consentimientos de marketing sin enviar",async()=>{
+  for(const reopen of [false,true]){
+    let open=false,status="pending";
+    const {composer,posts,byId,click,input}=flowFixture({open:()=>open,status:()=>status,marketingStatus:"approved"});
+    assert.ok(composer.prepareShippingFlow("target",flow));
+    await afterFlowCheck();
+    const confirm=byId("confirmShippingUtility"),optIn=byId("confirmShippingMarketingOptIn");
+    optIn.checked=confirm.checked=true;
+    confirm.dispatchEvent(new Event("change"));
+    assert.equal(byId("sendShippingUtility").disabled,false);
+    open=reopen;
+    status="approved";
+    click({refreshShippingWindow:""});
+    await afterFlowCheck();
+    assert.equal(confirm.checked,false);
+    assert.equal(optIn.checked,false);
+    assert.equal(byId("shippingMarketingConsent").hidden,true);
+    assert.equal(byId("sendShippingUtility").disabled,true);
+    assert.equal(byId("sendApiButton").disabled,!reopen);
+    if (!reopen)assert.equal(input.value,utilityPreview);
+    click({sendShippingUtility:""});
+    assert.deepEqual(posts,[]);
+    composer.reset();
+  }
 });
 
 test("Un texto sin el folio correcto o con una URL no habilita la plantilla",async()=>{

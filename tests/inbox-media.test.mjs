@@ -750,6 +750,9 @@ function formHarness(options={}) {
 }
 
 const utilityName='bormex_solicitud_envio_folio_v1';
+const marketingName='bormex_datos_envio_v1';
+const marketingConsent={confirmMarketing:true,recipientOptIn:true};
+const marketingForm={shippingFlow:{token:browserKey,...marketingConsent}};
 const utilityReference='BMX-8D723A65';
 const utilityText='Para generar la guía de tu solicitud de envío {{1}} de Bormex, completa la dirección de entrega y los datos de quien recibe el paquete.';
 const paidForm={shippingFlow:{token:browserKey,confirmUtility:true}};
@@ -762,8 +765,11 @@ function utilityFixture(h,flowId='1234') {
       {type:'BUTTONS',buttons:[{type:'FLOW',text:'Completar datos',flow_id:flowId,flow_action:'NAVIGATE',navigate_screen:'CONTACTO'}]},
     ]}],
     health:{id:account,health_status:{entities:[{entity_type:'WABA',can_send_message:'AVAILABLE',errors:[]}]}},
-    healthChecks:0,templateChecks:0,
+    healthChecks:0,templateChecks:0,marketingChecks:0,
   };
+  const marketing=structuredClone(fixture.rows[0]);
+  marketing.name=marketingName;marketing.category='MARKETING';marketing.components[1].text=shippingText;
+  fixture.marketing=[marketing];
   h.c.fetch=async(input,options={})=>{
     const url=new URL(input);
     const catalog=url.pathname.endsWith('/'+account+'/message_templates');
@@ -773,8 +779,13 @@ function utilityFixture(h,flowId='1234') {
     assert.equal(options.redirect,'error');assert.equal(options.headers.authorization,'Bearer wa-send');
     assert(!url.searchParams.has('access_token'));
     if(catalog){
+      if(url.searchParams.get('name')===marketingName){
+        fixture.marketingChecks++;
+        return Response.json({data:fixture.marketing});
+      }
       assert.equal(url.searchParams.get('name'),utilityName);
       fixture.templateChecks++;fixture.onCheck?.();
+      if(fixture.utilityError)return Response.json({}, {status:503});
       return Response.json({data:fixture.rows});
     }
     fixture.healthChecks++;return Response.json(fixture.health);
@@ -787,7 +798,103 @@ function closedFormHarness(env={}) {
   h.utility=utilityFixture(h);
   return h;
 }
-await test('Guías: tras 28 horas solo permite la plantilla de servicio confirmada con el botón nativo y un solo envío',async()=>{
+function marketingHarness(env={}) {
+  const h=closedFormHarness(env);
+  h.utility.rows[0].status='PENDING';
+  return h;
+}
+await test('Guías: marketing confirmado por separado, con autorización del cliente, remite solo el botón sin parámetros de cuerpo',async()=>{
+  for(const sales of [false,true]){
+    const h=marketingHarness(),device=sales?{deviceToken:'c'.repeat(64)}:{};
+    const data=await accepted(await h.sendForm({shippingFlow:{...marketingForm.shippingFlow,...device}},
+      sales?{authorization:'Basic '+btoa('panel:1234')}:{}));
+    assert.deepEqual(structuredClone(h.prepared),[{token:browserKey,to:h.faqPhone,conversationId:h.faqCid,
+      role:sales?'sales':'ads',confirmMarketing:true,...device}]);
+    assert.equal(h.utility.templateChecks,1);assert.equal(h.utility.marketingChecks,1);assert.equal(h.utility.healthChecks,1);
+    assert.equal(h.faqSends().length,1);
+    assert.deepEqual(JSON.parse(h.faqSends()[0].options.body),{
+      messaging_account_id:h.env.WHATSAPP_BUSINESS_ACCOUNT_ID,messaging_product:'whatsapp',recipient_type:'individual',to:h.faqPhone,
+      type:'template',template:{name:marketingName,language:{code:'es_MX'},components:[
+        {type:'button',sub_type:'flow',index:'0',parameters:[{type:'action',action:{flow_token:nativeKey}}]},
+      ]},
+    });
+    const sent=data.messages[0];
+    assert.equal(sent.text,shippingText);assert.equal(sent.shippingFlow,true);assert.equal(sent.shippingFlowMarketing,true);
+    const archived=JSON.stringify([data,h.calls.filter(c=>!c.url.includes('graph.facebook.com')).map(c=>c.options.body),h.errorLogs]);
+    for(const value of [nativeKey,browserKey,'c'.repeat(64),'envio.html','confirmMarketing','recipientOptIn','shippingFlowUtility']){
+      assert(!archived.includes(value));
+    }
+  }
+});
+
+await test('Guías: el modo de marketing exige las dos confirmaciones booleanas sin mezclar plantillas',async()=>{
+  const h=marketingHarness();
+  for(const choice of [
+    {confirmMarketing:true},{recipientOptIn:true},{confirmMarketing:'true',recipientOptIn:true},
+    {confirmMarketing:true,recipientOptIn:'true'},{confirmMarketing:true,recipientOptIn:false},
+    {...marketingConsent,confirmUtility:true},{...marketingConsent,confirmUtility:false},
+    {...marketingConsent,deviceToken:'invalid'},{...marketingConsent,name:marketingName},{confirmUtility:true,recipientOptIn:true},
+  ]){
+    assert.equal((await h.sendForm({shippingFlow:{token:browserKey,...choice}})).status,400);
+  }
+  assert.equal((await h.sendForm(marketingForm,{authorization:'Basic '+btoa('panel:1234')})).status,403);
+  assert.equal((await h.sendForm()).status,409);
+  assert.equal(h.prepared.length,0);assert.equal(h.utility.marketingChecks,0);assert.equal(h.utility.healthChecks,0);
+  assert.equal((await h.sendForm(paidForm)).status,409);
+  assert.equal(h.utility.marketingChecks,0);assert.equal(h.faqSends().length,0);
+});
+
+await test('Guías: si se aprueba servicio al confirmar marketing, solicita actualizar y no cambia de categoría',async()=>{
+  const h=marketingHarness(),services=h.c.shippingServices();
+  assert.deepEqual(structuredClone(await services.flowOptions('1234')),{utilityStatus:'pending',marketingStatus:'approved'});
+  assert.equal(h.utility.healthChecks,1);
+  h.utility.rows[0].status='APPROVED';
+  const r=await h.sendForm(marketingForm);
+  assert.equal(r.status,409);assert.match((await r.json()).error,/servicio.*Actualizar/);
+  assert.equal(h.utility.healthChecks,2);assert.equal(h.faqSends().length,0);
+  h.utility.utilityError=true;
+  assert.equal((await h.sendForm(marketingForm)).status,409);
+  assert.equal(h.faqSends().length,0);
+});
+
+await test('Guías: cambios en la plantilla de marketing, su botón o la facturación detienen el envío',async()=>{
+  for(const [expected,mutate] of [
+    ['unavailable',r=>r.category='UTILITY'],['pending',r=>r.status='PENDING'],['unavailable',r=>r.status='PAUSED'],
+    ['unavailable',r=>r.name=utilityName],['unavailable',r=>r.language='es'],
+    ['unavailable',r=>r.components[0].text='Otro'],['unavailable',r=>r.components[1].text=utilityText],
+    ['unavailable',r=>r.components[2].buttons.push({type:'URL'})],['unavailable',(r,b)=>b.type='URL'],
+    ['unavailable',(r,b)=>b.flow_id='98765'],['unavailable',(r,b)=>b.flow_action='DATA_EXCHANGE'],
+    ['unavailable',(r,b)=>b.navigate_screen='OTRA'],['unavailable',(r,b)=>b.text='Otro'],
+    ['billing',(r,b,waba)=>waba.errors=[{error_code:141006}]],
+  ]){
+    const h=marketingHarness(),services=h.c.shippingServices(),row=h.utility.marketing[0];
+    assert.equal(await services.flowMarketing('1234'),'approved');
+    mutate(row,row.components[2].buttons[0],h.utility.health.health_status.entities[0]);
+    assert.equal(await services.flowMarketing('1234'),expected);
+    const res=await h.sendForm(marketingForm);
+    assert.equal(res.status,409);assert.equal((await res.json()).uncertain,false);
+    assert.equal(h.faqSends().length,0);
+  }
+});
+
+await test('Guías: plazo, reintentos y rechazos al enviar con la plantilla de marketing',async()=>{
+  for(const atStart of [false,true]){
+    const h=marketingHarness();
+    const reopen=()=>{h.tables.bormex_messages.get('recent').at=new Date().toISOString();};
+    if(atStart)reopen();else h.utility.onCheck=reopen;
+    const res=await h.sendForm(marketingForm);
+    assert.equal(res.status,409);assert.match((await res.json()).error,/Actualizar/);
+    assert.equal(h.faqSends().length,0);assert.equal(h.utility.healthChecks,atStart?0:1);
+  }
+  for(const flag of ['TEST_SEND_DENIED','TEST_SEND_WINDOW','TEST_SEND_EMPTY']){
+    const h=marketingHarness({[flag]:true}),res=await h.sendForm(marketingForm);
+    assert.equal(res.ok,false);assert.equal((await res.json()).uncertain,flag==='TEST_SEND_EMPTY');
+    assert.equal(h.faqSends().length,1);assert.equal(h.tables.bormex_messages.size,1);
+    assert.equal(JSON.parse(h.faqSends()[0].options.body).template.name,marketingName);
+  }
+});
+
+await test('Guías: tras 28 horas puede enviarse la plantilla de servicio confirmada con el botón nativo y un solo envío',async()=>{
   for(const sales of [false,true]){
     const h=closedFormHarness(), device=sales?{deviceToken:'d'.repeat(64)}:{};
     const send=()=>h.sendForm({shippingFlow:{...paidForm.shippingFlow,...device}},
@@ -1055,11 +1162,13 @@ await test('Guías: un borrador web de una PC desactualizada no puede enviarse a
   assert.equal(h.faqSends().length,0);
 });
 
-for (const utility of [false,true]) await test('Guías: de la solicitud al domicilio del chat, simulando solo Graph y Postgres, '+(utility?'con plantilla':'envío directo'),async()=>{
-  const h=formHarness({WHATSAPP_BUSINESS_ACCOUNT_ID:utility?'432200019':'432200018'});
-  if(utility) {
+for (const mode of ['directo','servicio','marketing']) await test('Guías: de la solicitud al domicilio del chat, simulando solo Graph y Postgres, '+mode,async()=>{
+  const utility=mode==='servicio',marketing=mode==='marketing';
+  const h=formHarness({WHATSAPP_BUSINESS_ACCOUNT_ID:utility?'432200019':marketing?'432200020':'432200018'});
+  if(utility || marketing) {
     h.tables.bormex_messages.get('recent').at=new Date(Date.now()-28*3600000).toISOString();
-    utilityFixture(h,7283676012345678);
+    const templates=utilityFixture(h,7283676012345678);
+    if(marketing)templates.rows[0].status='PENDING';
   }
   const original=h.c.fetch;
   h.c.prepareShippingFlow=shipping.prepareShippingFlow;
@@ -1095,13 +1204,15 @@ for (const utility of [false,true]) await test('Guías: de la solicitud al domic
   const reference='BMX-'+form.pending.id.slice(0,8).toUpperCase();
   const preview=utilityText.replace('{{1}}',reference);
   if(utility) assert.deepEqual(await accepted(await query('flow-status',form.pending.id)),{utilityStatus:'approved',utilityText:preview});
-  const delta=await accepted(await h.sendForm({shippingFlow:{token:form.token,...(utility?{confirmUtility:true}:{})}}));
+  if(marketing) assert.deepEqual(await accepted(await query('flow-status',form.pending.id)),{utilityStatus:'pending',marketingStatus:'approved'});
+  const delta=await accepted(await h.sendForm({shippingFlow:{token:form.token,...(utility?{confirmUtility:true}:marketing?marketingConsent:{})}}));
   const payload=JSON.parse(h.faqSends()[0].options.body);
-  const {flow_token}=utility?payload.template.components[1].parameters[0].action:payload.interactive.action.parameters;
+  const {flow_token}=utility||marketing?payload.template.components[utility?1:0].parameters[0].action:payload.interactive.action.parameters;
   if(utility)assert.deepEqual(payload.template.components[0],{type:'body',parameters:[{type:'text',text:reference}]});
+  if(marketing)assert.equal(payload.template.name,marketingName);
   assert.equal(delta.messages[0].text,utility?preview:shippingText);
   assert.equal(delta.conversations[0].lastMessage,delta.messages[0].text);
-  if(!utility)assert.equal(payload.interactive.action.parameters.flow_id,'7283676012345678');
+  if(!utility&&!marketing)assert.equal(payload.interactive.action.parameters.flow_id,'7283676012345678');
   assert.match(flow_token,/^bmx1\.[a-f0-9]{64}$/);
   assert(!flow_token.includes(form.token));assert(!JSON.stringify(delta).includes(flow_token));
   const event=h.formPayload(),message=event.entry[0].changes[0].value.messages[0];
