@@ -197,7 +197,7 @@ window.crmStages = (() => {
     page = null;
   }
 
-  function apply(next) {
+  function apply(next, refreshPreview = false) {
     if (!Array.isArray(next?.stages) || !next.stages.length || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
     if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
     if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
@@ -206,7 +206,7 @@ window.crmStages = (() => {
     // Moving chats across stages does not change a global search or its offset.
     if ((changed || moved) && !page?.q) clearPage();
     if (peek && data?.revision !== next.revision) closePreview();
-    const reload = peek && !peek.waiting && (moved || data?.counts[peek.id] !== next.counts[peek.id]
+    const reload = peek && !peek.waiting && (refreshPreview || moved || data?.counts[peek.id] !== next.counts[peek.id]
       || data?.unanswered?.[peek.id] !== next.unanswered?.[peek.id]);
     data = next;
     unavailable = false;
@@ -236,18 +236,22 @@ window.crmStages = (() => {
 
   async function refresh() {
     if (saving || reading || accessRole === "guest") return;
+    // Sending another answer can change the last message without changing
+    // any count. Refresh only a preview that was open for this inbox update.
+    const changedPreview = dirty ? peek : null;
     dirty = false;
     reading = true;
     const ticket = ++version;
     try {
       const result = await api("/api/stages");
       if (ticket !== version) return;
-      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
+      const refreshPreview = changedPreview && changedPreview === peek;
+      if (!refreshPreview && !unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
       const totalsOnly = !unavailable && data && data.revision === result.revision &&
         JSON.stringify(data.assignments) === JSON.stringify(result.assignments) &&
         JSON.stringify(data.counts) === JSON.stringify(result.counts) &&
         JSON.stringify(data.countsByChannel) === JSON.stringify(result.countsByChannel);
-      apply(result);
+      apply(result, refreshPreview);
       if (totalsOnly) {
         renderFilters();
         return;

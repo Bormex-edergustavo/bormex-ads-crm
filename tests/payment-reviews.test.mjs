@@ -390,3 +390,101 @@ test("Eliminar requiere el permiso del equipo y la confirmación explícita del 
   assert.equal((await call(detail)).status,200);
   assert.equal(files.size,2);
 });
+
+const reviewSource = readFileSync(new URL("../payment-reviews.js", import.meta.url), "utf8");
+const reviewPart = (from,to) => reviewSource.slice(reviewSource.indexOf(from),reviewSource.indexOf(to,reviewSource.indexOf(from)));
+
+test("Una marca tardía no ofrece deshacer ventas en Complementos ni cambia los filtros de otra lista",async()=>{
+  const sale = {id:"s1",sequence_no:1,kind:"sale",confirmed_at:null,is_archived:false};
+  const updated={...sale,is_archived:true,confirmed_at:"2026-01-01"};
+  for(const change of ["kind","scope","epoch","duringList","normal"]){
+    const events=[],storage=new Map([["bormex-review-receipt-sale",JSON.stringify({id:"s1"})]]);
+    const ctx={epoch:1,scope:"active",kind:"sale",
+      sessionStorage:{getItem:k=>storage.get(k),removeItem:k=>storage.delete(k)},
+      request:async()=>Response.json(updated),
+      list:async()=>{events.push("list");if(change==="duringList")ctx.kind="supplement";},
+      $:id=>id==="reviewMessage"?{append:()=>events.push("undo")}:null,
+      message:()=>events.push("message"),button:()=>({})};
+    const changeMark = vm.runInNewContext(reviewPart("const receiptKey =", "function focusSteps(")+
+      reviewPart("async function changeMark(","function renderStep(")+";changeMark",ctx);
+    const pending=changeMark(sale,"confirm","confirmed_at");
+    if(change==="kind")ctx.kind="supplement";
+    if(change==="scope")ctx.scope="archived";
+    if(change==="epoch")ctx.epoch++;
+    await pending;
+    assert.deepEqual(events,change==="normal"?["list","message","undo"]:change==="duringList"?["list"]:[],change);
+    assert.equal(storage.size,change==="epoch"?1:0);
+  }
+});
+
+test("Revalidar el chat tras preparar comprobantes evita guardar un folio con contacto cambiado",async()=>{
+  const posts=[],feedback=[],first=form("sale");
+  let valid=true;
+  const ctx={form:{elements:[],reset(){}},choice:{open:false},$:()=>null,workspace:{hidden:false},role:"reviewer",
+    selectedNote:first.get("note"),proofs:{files:()=>[first.get("proof"),new File(["otro"],"abono.pdf")]},
+    kind:"sale",fileLimit:16*1024*1024,origin:{chatId:"chat-a",valid:()=>valid},adLookup:Promise.resolve("1122334455"),
+    epoch:1,uploading:false,requestId:"",uploadBatch:"",FormData,crypto,uploadStatus:text=>feedback.push(text),
+    request:async(path,{body})=>{
+      posts.push({path,body});
+      if(path==="/proof-uploads" && posts.length===1)valid=false;
+      return Response.json({id:body.get("id"),sequence_no:4});
+    },
+    sessionStorage:{setItem(){}},receiptKey:()=>"sale",resetFilters(){},list(){},message(){},focusSteps(){}};
+  vm.runInNewContext(reviewPart("async function stageFiles(","function closeAddProofs("),ctx);
+  await ctx.form.onsubmit({preventDefault(){}});
+  assert.deepEqual(posts.map(p=>p.path),["/proof-uploads"]);
+  assert.match(feedback.at(-1),/contacto cambió/);
+  assert.equal(ctx.uploading,false);
+  valid=true;
+  await ctx.form.onsubmit({preventDefault(){}});
+  assert.deepEqual(posts.map(p=>p.path),["/proof-uploads","/proof-uploads","/records"]);
+  assert.equal(posts[2].body.get("batch"),posts[0].body.get("batch"));
+  assert.equal(posts[2].body.get("id"),posts[0].body.get("id"));
+  assert.equal(posts[2].body.get("sourceConversationId"),"chat-a");
+  assert.equal(posts[2].body.get("adId"),"1122334455");
+});
+
+test("Actualizar las miniaturas de la lista respeta el PDF abierto y cancela las lecturas de miniaturas anteriores",()=>{
+  const dialog={open:true},thumbnailLoads=new AbortController();
+  const ctx={previewVersion:2,thumbnailObserver:null,thumbnailLoads,AbortController,inFlight:new Map(),originals:new Map(),$:()=>dialog};
+  const reset=vm.runInNewContext(reviewPart("function resetThumbnails(","async function loadThumbnail(")+";resetThumbnails",ctx);
+  reset(true);
+  assert.equal(thumbnailLoads.signal.aborted,true);
+  assert.equal(ctx.previewVersion,2);
+  dialog.open=false;
+  reset();
+  assert.equal(ctx.previewVersion,3);
+});
+
+test("Un error tardío al leer el cuerpo de la respuesta no cierra un nuevo acceso",async()=>{
+  const started=Promise.withResolvers(),body=Promise.withResolvers();
+  const ctx={epoch:1,endpoint:"https://local.test",key:"old",publicKey:"test",locks:0,
+    lock(){ctx.locks++;},
+    fetch:async()=>({ok:false,status:401,json:()=>{started.resolve();return body.promise;}})};
+  const request=vm.runInNewContext(reviewPart("async function request(","function closePreview(")+";request",ctx);
+  const loading=request("/records");
+  await started.promise;
+  ctx.epoch++;ctx.key="new";
+  body.resolve({error:"Rechazo de la sesión anterior"});
+  await assert.rejects(loading,/acceso ha cambiado/);
+  assert.equal(ctx.locks,0);
+  await assert.rejects(request("/records"),/Rechazo de la sesión anterior/);
+  assert.equal(ctx.locks,1);
+});
+
+test("El mismo ID con otro teléfono no hereda el borrador de la persona anterior",()=>{
+  const ctx={kind:"sale",origin:{chatId:"chat-a",name:"Anterior",valid:()=>false},
+    pendingChat:{chatId:"chat-a",name:"Actual",valid:()=>true},uploading:false,hasDraft:()=>true,
+    labels:{sale:["venta"]},$:id=>elements[id],form:{reset(){ctx.discarded=true;}},choice:{close(){}},
+    selectKind(){ctx.started=true;},message(){},open(){},key:"ok"};
+  const elements={reviewConflict:{hidden:true},reviewConflictText:{},reviewReplace:{},reviewKeep:{focus(){}},reviewsView:{scrollIntoView(){}}};
+  const begin=vm.runInNewContext(reviewPart("function beginReview(",'$("reviewKeep").onclick')+";beginReview",ctx);
+  begin("sale");
+  assert.equal(elements.reviewConflict.hidden,false);
+  assert.equal(ctx.origin.name,"Anterior");
+  assert.equal(ctx.started,undefined);
+  assert.equal(ctx.discarded,undefined);
+  elements.reviewReplace.onclick();
+  assert.equal(ctx.discarded,true);
+  assert.equal(ctx.origin.name,"Actual");
+});

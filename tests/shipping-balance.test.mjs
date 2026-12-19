@@ -269,3 +269,23 @@ test("Sin certeza de rechazo se mantiene la revisión del historial",async()=>{
   await click("buy");
   assert.deepEqual(calls.map(c=>c.action),["balance","buy"]);
 });
+
+test("Historial bloquea impresión, PDF y rastreo de guías aún en proceso o fallidas",()=>{
+  const {show,s,pane}=fixture();
+  for (const channel of ["instagram","whatsapp","messenger"]) {
+    s.channel=channel;
+    for (const status of ["pending","buying","failed","uncertain","ready"]) {
+      s.overview.shipments=[{status,id:"guía",tracking:"tracking-123",hasLabel:true,canRefresh:true,amount:90}];
+      show(s,"history");
+      assert.match(pane.innerHTML,/data-ship="refresh"/);
+      if (status==="ready") {
+        assert.match(pane.innerHTML,/data-ship="send-label"/);
+        assert.match(pane.innerHTML,channel==="instagram" ? /Enviar rastreo/ : /Enviar guía/);
+        assert.match(pane.innerHTML,/data-ship="print"/);
+        assert.match(pane.innerHTML,/data-ship="pdf"/);
+      } else {
+        assert.doesNotMatch(pane.innerHTML,/data-ship="(?:send-label|print|pdf)"|tracking-123/,channel+" "+status);
+      }
+    }
+  }
+});

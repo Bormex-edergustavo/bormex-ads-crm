@@ -919,6 +919,9 @@ Deno.serve(async (req) => {
 
     if (pathname === "/api/sales" && req.method === "POST") {
       const normalized = normalizeSale(await readJson(req));
+      if (!normalized.phone || !Number.isFinite(normalized.amount) || normalized.amount <= 0) {
+        throw new HttpError(400, "Revisa el número de WhatsApp y escribe un monto mayor que cero.");
+      }
       const existingSale = await readItemById("sales", String(normalized.id || ""));
       const sale = await enrichSaleAttribution({
         ...existingSale,
@@ -2089,10 +2092,18 @@ async function replaceCollection(collection: Collection, items: Array<Record<str
 }
 
 async function deleteItem(collection: Collection, id: string) {
-  const response = await supabaseFetch(`/rest/v1/${tableMap[collection]}?id=eq.${encodeURIComponent(id)}`, {
-    method: "DELETE",
+  // The spend history trigger can skip a row and still return HTTP 200.
+  // Only announce deletion when Postgres actually returned the requested ID.
+  const response = await supabaseFetch(`/rest/v1/${tableMap[collection]}?id=eq.${encodeURIComponent(id)}&select=id`, {
+    method: "DELETE", headers: { Prefer: "return=representation" },
   });
-  if (!response.ok) throw new Error((await response.json()).message || `No se pudo eliminar ${collection}`);
+  if (!response.ok) throw new HttpError(503, "No se pudo confirmar la eliminación.");
+  const rows = await response.json();
+  if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.id !== id) {
+    throw new HttpError(409, collection === "spend" ?
+      "No se eliminó el gasto. Los registros de Meta están protegidos. Actualiza el historial." :
+      "El registro ya no está disponible. Actualiza el historial.");
+  }
 }
 
 async function supabaseFetch(path: string, options: RequestInit = {}) {

@@ -212,8 +212,8 @@ function summary(row) {
     id:row.id, createdAt:row.ordered_at, status:row.status, carrier, service, amount, currency,
     ...(insured===true ? {insured,declaredValue,protectionAmount} : {}),
     recipientName:row.recipient_name ?? row.draft?.to?.name, folio:row.folio ?? row.draft?.folio,
-    message:row.message || "", tracking:row.tracking || "",
-    hasLabel:row.status !== "failed" && (row.has_label ?? Boolean(row.label_url)),
+    message:row.message || "", tracking:row.status === "ready" ? row.tracking || "" : "",
+    hasLabel:row.status === "ready" && (row.has_label ?? Boolean(row.label_url)),
     canRefresh:row.can_refresh ?? Boolean(row.shipment),
     retryDraft:row.status === "failed" ? row.retry_draft ?? row.draft : undefined,
   };
@@ -464,7 +464,7 @@ export async function shippingRoute(req, role, services) {
     const id = uuid(body.id);
     const {item} = await ledger("get",{id});
     if (action === "label") {
-      if (!item.label_url || item.status === "failed") fail(409,"La etiqueta aún no está disponible. Actualiza la guía.");
+      if (!item.label_url || item.status !== "ready") fail(409,"La etiqueta aún no está disponible. Actualiza la guía.");
       const pdf = await safeProvider(() => sky.download(item.label_url));
       return new Response(pdf,{headers:{...headers,"content-type":"application/pdf",
         "content-disposition":'attachment; filename="Guia-' + id + '.pdf"'}});

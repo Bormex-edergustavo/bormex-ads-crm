@@ -3,13 +3,13 @@ function replyItemReady(item) {
 }
 
 const shippingFlowText = "Para preparar tu guía de envío, completa los datos de quien recibe el paquete.";
-function shippingFlowRecipient({id,channel,contactId,phone,businessAccountId}) {
+function replyRecipientKey({id,channel,contactId,phone,businessAccountId}) {
   return JSON.stringify([id,channel,contactId,phone,businessAccountId]);
 }
 
 function shippingFlowProblem(draft) {
   const flow = draft.shippingFlow;
-  if (draft.conversation.channel !== "whatsapp" || flow.recipient !== shippingFlowRecipient(draft.conversation) ||
+  if (draft.conversation.channel !== "whatsapp" || flow.recipient !== replyRecipientKey(draft.conversation) ||
       !/^[a-f0-9]{64}$/.test(flow.token) || draft.reply || draft.items.length || draft.text !== shippingFlowText) {
     return "El borrador cambió. Retíralo y vuelve a pedir los datos desde Guías.";
   }
@@ -689,7 +689,7 @@ function createChatComposer({
     if (!canEdit() || active.conversation.id !== id || !canForwardTo(id) || !requestId ||
         !flowHeader || !flowButton || !byId("shippingFlowHint") || active.conversation.channel !== "whatsapp" ||
         !/^[a-f0-9]{64}$/.test(token) || !(Date.parse(expiresAt)>Date.now())) return false;
-    active.shippingFlow = {id:requestId,token,expiresAt,recipient:shippingFlowRecipient(active.conversation)};
+    active.shippingFlow = {id:requestId,token,expiresAt,recipient:replyRecipientKey(active.conversation)};
     active.text = shippingFlowText;
     if (!replyWindow.open && !replyWindow.pending) replyWindow.verify();
     form.querySelectorAll("details").forEach(menu => { menu.open = false; });
@@ -786,7 +786,7 @@ function createChatComposer({
     }
     // A paste or mobile autocomplete can update the control before its
     // input event. Preserve that text on the source chat when switching.
-    if (active && !locked(active) && !active.shippingFlow && input.value) (selected(active) || active).text = input.value;
+    if (active && !locked(active) && !active.shippingFlow) (selected(active) || active).text = input.value;
     leave();
     if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
@@ -853,7 +853,7 @@ function createChatComposer({
     field.addEventListener("cancel", () => { delete field.dataset.chat; });
   }
 
-  input.addEventListener("input", () => {
+  function syncInput() {
     if (!canEdit()) return;
     if (active.shippingFlow) return refresh();
     const item = selected(active) || active;
@@ -866,7 +866,8 @@ function createChatComposer({
     if (active.notice && !active.error) setFeedback(active);
     sizeInput();
     updateButtons();
-  });
+  }
+  input.addEventListener("input", syncInput);
   document.addEventListener("paste", event => {
     if (!canEdit() || !form.getClientRects().length || event.defaultPrevented) return;
     if (!panel.contains(event.target) && event.target !== document.body && event.target !== document) return;
@@ -1329,6 +1330,9 @@ function createChatComposer({
 
   async function submitDraft(withTemplate = false) {
     if (!canEdit()) return;
+    // A keyboard correction or deletion can precede its input event. Use
+    // the visible text, including for the selected caption in a batch.
+    if (!active.shippingFlow && input.value !== (selected(active) || active).text) syncInput();
     const marketing = withTemplate && templateCheck?.status === "marketing";
     if (withTemplate) {
       if (!active.shippingFlow || templateCheck?.flow !== active.shippingFlow ||
@@ -1338,6 +1342,7 @@ function createChatComposer({
           templateSend.hidden || templateSend.disabled || flowWindow.hidden) return;
     } else if (submit.disabled || submit.hidden) return;
     const draft = active, view = viewVersion;
+    const recipient = replyRecipientKey(draft.conversation);
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
     const pendingCheck = replyWindow.pending || messenger.pending;
@@ -1352,8 +1357,11 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
     }
-    if (draft.shippingFlow && ((!withTemplate && !replyWindow.open) || shippingFlowProblem(draft) ||
-        shippingFlowRecipient(getActiveConversation()) !== draft.shippingFlow.recipient)) {
+    if (recipient !== replyRecipientKey(draft.conversation) || recipient !== replyRecipientKey(getActiveConversation())) {
+      setFeedback(draft, "Cambió el destinatario. Revisa el chat antes de enviar.", true);
+      return;
+    }
+    if (draft.shippingFlow && ((!withTemplate && !replyWindow.open) || shippingFlowProblem(draft))) {
       updateButtons();
       return;
     }

@@ -298,3 +298,35 @@ test("Keyboard opens preview without changing chats and stale results cannot reo
   assert.equal(h.context.document.activeElement, filters.children[1]);
   assert.equal(h.context.opened, undefined);
 });
+
+test("La vista previa abierta actualiza el último mensaje aunque los totales sean iguales", async () => {
+  const h = harness();
+  await h.ui.refresh();
+  let latest = "En preparación";
+  const api = h.context.api;
+  h.context.api = async (...args) => {
+    const page = await api(...args);
+    if (page.conversations) page.conversations[0].lastMessage = latest;
+    return page;
+  };
+  const filters = h.get("stageFilters");
+  filters.handlers.pointerover({target:filters.children[1],pointerType:"mouse"});
+  await h.flush();
+  const rows = h.get("stagePreviewPages");
+  assert.match(rows.children[0].innerHTML,/En preparación/);
+  const count = () => h.calls.filter(c=>c.url.startsWith("/api/stages/chats?")).length;
+  await h.ui.refresh();
+  assert.equal(count(),1);
+  latest = "Ya salió";
+  h.ui.requestTotals();
+  h.ui.requestTotals();
+  await h.flush();
+  assert.match(rows.children[0].innerHTML,/Ya salió/);
+  assert.equal(count(),2);
+  assert.equal(h.context.opened, undefined);
+  assert.equal(h.context.state.conversations.length,2);
+  h.ui.closePreview();
+  h.ui.requestTotals();
+  await h.flush();
+  assert.equal(count(),2);
+});

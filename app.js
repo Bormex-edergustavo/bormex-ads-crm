@@ -197,6 +197,10 @@ function wait(ms) {
 function resetRemoteSessionState({ clearData = false } = {}) {
   remoteSession++;
   remoteRequestVersion++;
+  // A login must never wait on the previous user's state request.
+  syncInFlight = null;
+  syncQueued = false;
+  serverAvailable = false;
   inboxSync.reset();
   inboxSearch.reset();
   leadIndex = null;
@@ -221,6 +225,21 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   markingRead.clear();
   activeConversationId = "";
   if (clearData) {
+    const saleForm = document.getElementById("saleForm");
+    if (saleForm) {
+      saleForm.reset();
+      saleForm.elements.date.value = today();
+      const submit = saleForm.querySelector('button[type="submit"]');
+      if (submit && saleSaveInFlight) {
+        submit.disabled = false;
+        submit.textContent = "Guardar venta";
+      }
+    }
+    saleSaveInFlight = false;
+    const csvInput = document.getElementById("csvInput");
+    if (csvInput) csvInput.value = "";
+    const importButton = document.getElementById("importCsv");
+    if (importButton) importButton.disabled = false;
     const filters = structuredClone(state.filters || defaultState.filters);
     state = { ...structuredClone(defaultState), filters };
   } else {
@@ -522,10 +541,10 @@ async function syncFromServer() {
   if (!panelCode && new URL(API_BASE || "/", location.href).origin !== location.origin) return false;
   if (syncInFlight) {
     syncQueued = true;
-    return syncInFlight;
+    return syncInFlight.catch(() => false);
   }
   const requestVersion = ++remoteRequestVersion;
-  syncInFlight = (async () => {
+  const request = syncInFlight = (async () => {
     const statePath = `/api/state?compact=1${lastCompactSyncAt ? `&since=${encodeURIComponent(lastCompactSyncAt)}` : ""}`;
     const needsSetup = !Object.keys(remoteConfig || {}).length;
     const [config, remoteState] = await Promise.all([
@@ -561,7 +580,7 @@ async function syncFromServer() {
   })();
   let changed = false;
   try {
-    changed = Boolean(await syncInFlight);
+    changed = Boolean(await request);
   } catch {
     if (requestVersion !== remoteRequestVersion || inboxSync.healthy()) return;
     serverAvailable = false;
@@ -569,10 +588,12 @@ async function syncFromServer() {
     remoteCoexistenceSetup = null;
     renderConnectionStatus(null, null);
   } finally {
-    syncInFlight = null;
-    if (syncQueued) {
-      syncQueued = false;
-      changed = Boolean(await syncFromServer()) || changed;
+    if (syncInFlight === request) {
+      syncInFlight = null;
+      if (syncQueued) {
+        syncQueued = false;
+        changed = Boolean(await syncFromServer()) || changed;
+      }
     }
   }
   return changed;
@@ -1997,8 +2018,8 @@ function renderSalesTable() {
           <td>${attributionText}</td>
           <td>
             <div class="table-actions">
-              <button class="secondary-button compact" data-edit-sale-ad="${sale.id}" type="button">Editar ID</button>
-              <button class="danger-button compact" data-delete="sales" data-id="${sale.id}" type="button">Eliminar</button>
+              <button class="secondary-button compact" data-edit-sale-ad="${escapeHtml(sale.id)}" type="button">Editar ID</button>
+              <button class="danger-button compact" data-delete="sales" data-id="${escapeHtml(sale.id)}" type="button">Eliminar</button>
             </div>
           </td>
         </tr>
@@ -2025,7 +2046,7 @@ function renderLeadsTable() {
           <td>${escapeHtml(lead.campaign)}</td>
           <td>${escapeHtml(lead.ad)}</td>
           <td>${escapeHtml(lead.adId || "")}</td>
-          <td><button class="danger-button" data-delete="leads" data-id="${lead.id}" type="button">Eliminar</button></td>
+          <td><button class="danger-button" data-delete="leads" data-id="${escapeHtml(lead.id)}" type="button">Eliminar</button></td>
         </tr>
       `,
     )
@@ -2052,7 +2073,8 @@ function renderSpendTable() {
           <td>${escapeHtml(spend.adId || "")}</td>
           <td>${money.format(Number(spend.spend || 0))}</td>
           <td>${spend.dailyBudget ? money.format(Number(spend.dailyBudget || 0)) : ""}</td>
-          <td><button class="danger-button" data-delete="spend" data-id="${spend.id}" type="button">Eliminar</button></td>
+          <td>${spend.source === "meta" ? '<span title="Historial protegido de Meta Ads">Meta Ads</span>' :
+            `<button class="danger-button" data-delete="spend" data-id="${escapeHtml(spend.id)}" type="button">Eliminar</button>`}</td>
         </tr>
       `,
     )
@@ -3249,6 +3271,7 @@ async function handleSaleSubmit(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (saleSaveInFlight) return;
+  const session = remoteSession;
   const data = Object.fromEntries(new FormData(form));
   const products = new FormData(form).getAll("products");
   if (!products.length) {
@@ -3265,6 +3288,10 @@ async function handleSaleSubmit(event) {
     sourceConversationId: data.sourceConversationId || "",
   };
 
+  if (!sale.phone || !(sale.amount > 0)) {
+    toast("Revisa el número de WhatsApp y escribe un monto mayor que cero.");
+    return;
+  }
   const manualAdId = normalizeAdId(data.adId);
   let saveMessage = "Venta registrada";
   if (manualAdId && isPhoneUsedAsAdId(manualAdId, sale.phone)) {
@@ -3291,13 +3318,13 @@ async function handleSaleSubmit(event) {
       submitButton.textContent = "Guardando...";
     }
     const saved = await saveSale(sale, saveMessage);
-    if (saved) {
+    if (session === remoteSession && saved) {
       form.reset();
       form.elements.date.value = today();
     }
   } finally {
-    saleSaveInFlight = false;
-    if (submitButton) {
+    if (session === remoteSession) saleSaveInFlight = false;
+    if (session === remoteSession && submitButton) {
       submitButton.disabled = false;
       submitButton.textContent = originalButtonText;
     }
@@ -3331,65 +3358,63 @@ function applyManualAdAttribution(sale, adIdInput, options = {}) {
 }
 
 async function saveSale(sale, message) {
+  const session = remoteSession;
   try {
-    if (serverAvailable) {
-      const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
-      applyRemoteState(remoteState);
-    } else {
-      const index = state.sales.findIndex((item) => item.id === sale.id);
-      if (index >= 0) state.sales[index] = { ...state.sales[index], ...sale };
-      else state.sales.push(sale);
-      saveState();
+    // Only preferences are stored locally. An in-memory edit would disappear on reload.
+    const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
+    if (session !== remoteSession) return false;
+    if (!remoteState.sales?.some(row => row.id === sale.id)) {
+      throw new Error("El servidor no confirmó esta venta. Revisa el historial antes de repetirla.");
     }
+    applyRemoteState(remoteState);
     render();
     toast(message);
     return true;
   } catch (error) {
+    if (session !== remoteSession) return false;
     if (isMetaQuotaError(error) && (await recoverSaleSaveAfterMetaQuota(sale))) {
+      if (session !== remoteSession) return false;
       render();
       toast("Venta registrada. Meta Ads sigue sin cuota, pero no bloqueó la venta.");
       return true;
     }
-    if (isMetaQuotaError(error)) toast(formatActionError(error));
-    else toast(`No se guardó la venta: ${formatActionError(error)}`);
+    if (session === remoteSession) toast("No se confirmó la venta. " + formatActionError(error));
     return false;
   }
 }
 
 function formatActionError(error) {
-  const message = String(error?.message || "intenta de nuevo");
   if (isMetaQuotaError(error)) {
-    return "Meta Ads agotó su cuota. Revisé el servidor y no pude confirmar la venta; recarga y revisa el historial antes de capturarla otra vez.";
+    return "Meta Ads agotó su cuota. Revisa el historial antes de capturar la venta otra vez.";
   }
-  return message;
+  return String(error?.message || "Intenta de nuevo.");
 }
 
+// A provider error can arrive after the sale was committed. Check only the
+// exact row on the server. A second POST can repeat the Meta conversion.
 async function recoverSaleSaveAfterMetaQuota(sale) {
-  if (await confirmRemoteSaleSaved(sale, { attempts: 5, delayMs: 350 })) return true;
-  try {
-    const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
-    applyRemoteState(remoteState);
-    return saleExistsInState(sale);
-  } catch {
-    return confirmRemoteSaleSaved(sale, { attempts: 4, delayMs: 650 });
-  }
+  return confirmRemoteSaleSaved(sale, { attempts: 5, delayMs: 350 });
 }
 
 async function confirmRemoteSaleSaved(sale, options = {}) {
-  if (!sale) return false;
+  if (!sale?.id) return false;
+  const session = remoteSession;
   const attempts = Math.max(1, Number(options.attempts || 3));
   const delayMs = Math.max(0, Number(options.delayMs || 400));
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await wait(delayMs * attempt);
+    if (session !== remoteSession) return false;
     try {
       const remoteState = await api("/api/state?compact=1");
+      if (session !== remoteSession) return false;
+      const saved = remoteState.sales?.find(row => row.id === sale.id);
+      if (!saved || (sale.adId != null && String(saved.adId || "") !== sale.adId)) continue;
       serverAvailable = true;
-      mergeRemoteState(remoteState);
-      lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
+      mergeRemoteState({ partial:true, sales:[saved] });
       saveState();
-      if (saleExistsInState(sale)) return true;
+      return true;
     } catch {
-      // Meta quota errors can arrive after the sale write; retry the read before giving up.
+      if (session !== remoteSession) return false;
     }
   }
   return false;
@@ -3442,17 +3467,12 @@ async function saveConversationPatch(patch, message) {
   if (!conversation) return;
   const updated = { ...conversation, ...patch };
   try {
-    if (serverAvailable) {
-      const { crmAvatarUrl: _avatar, ...details } = updated;
-      const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
-        method: "POST",
-        body: JSON.stringify(details),
-      });
-      applyRemoteState(remoteState);
-    } else {
-      state.conversations = (state.conversations || []).map((item) => (item.id === conversation.id ? updated : item));
-      saveState();
-    }
+    const { crmAvatarUrl: _avatar, ...details } = updated;
+    const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
+      method: "POST",
+      body: JSON.stringify(details),
+    });
+    applyRemoteState(remoteState);
     renderCrm();
     toast(message);
   } catch (error) {
@@ -4085,7 +4105,10 @@ function parseCsv(text) {
   row.push(current);
   if (row.some((cell) => cell.trim() !== "")) rows.push(row);
 
+  if (quoted) throw new Error("Faltan comillas de cierre en el CSV.");
   const [headers = [], ...records] = rows;
+  const shifted = records.findIndex(row => row.length !== headers.length);
+  if (shifted !== -1) throw new Error(`El registro ${shifted + 1} tiene un número de columnas distinto al encabezado.`);
   return records.map((record) =>
     headers.reduce((item, header, index) => {
       item[header.trim()] = record[index] ?? "";
@@ -4102,29 +4125,44 @@ function importCsv() {
     toast("Selecciona un CSV primero");
     return;
   }
+  const button = document.getElementById("importCsv");
+  if (button.disabled) return;
+  button.disabled = true;
+  const session = remoteSession;
   const reader = new FileReader();
+  reader.onerror = reader.onabort = () => {
+    if (session !== remoteSession) return;
+    button.disabled = false;
+    toast("No se pudo leer el CSV. Revisa el archivo.");
+  };
   reader.onload = async () => {
-    const rows = parseCsv(String(reader.result || ""));
-    const normalized = rows.map((row) => normalizeImportedRow(type, row));
     try {
-      if (serverAvailable) {
-        const remoteState = await api("/api/import", {
-          method: "POST",
-          body: JSON.stringify({ type, rows: normalized }),
-        });
-        applyRemoteState(remoteState);
-      } else {
-        state[type].push(...normalized);
-        saveState();
+      if (session !== remoteSession || input.files[0] !== file ||
+          document.getElementById("importType").value !== type) return;
+      const rows = parseCsv(String(reader.result || ""));
+      const normalized = rows.map((row) => normalizeImportedRow(type, row));
+      if (!normalized.length) return toast("El CSV no contiene registros para importar.");
+      if (type === "sales") {
+        const invalid = normalized.findIndex(row => !row.phone || !(row.amount > 0));
+        if (invalid >= 0) return toast(`Revisa el teléfono y el importe del registro ${invalid + 1}. No se importaron ventas.`);
       }
-      input.value = "";
+      const remoteState = await api("/api/import", {
+        method: "POST",
+        body: JSON.stringify({ type, rows: normalized }),
+      });
+      if (session !== remoteSession) return;
+      if (!Array.isArray(remoteState[type])) throw new Error("El servidor no confirmó la importación.");
+      applyRemoteState(remoteState);
+      if (input.files[0] === file) input.value = "";
       render();
       toast(`Importados ${normalized.length} registros`);
     } catch (error) {
-      toast(error.message);
+      if (session === remoteSession) toast("No se confirmó la importación. " + error.message);
+    } finally {
+      if (session === remoteSession) button.disabled = false;
     }
   };
-  reader.readAsText(file);
+  try { reader.readAsText(file); } catch { reader.onerror(); }
 }
 
 function normalizeImportedRow(type, row) {
@@ -4342,13 +4380,14 @@ document.addEventListener("submit", (event) => {
 
 async function deleteRecord(collection, id) {
   try {
-    if (serverAvailable) {
-      const remoteState = await api(`/api/records/${collection}/${encodeURIComponent(id)}`, { method: "DELETE" });
-      applyRemoteState(remoteState);
-    } else {
-      state[collection] = state[collection].filter((item) => item.id !== id);
-      saveState();
+    const remoteState = await api(`/api/records/${collection}/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const deleted = remoteState.deleted;
+    const confirmed = deleted?.collection === collection && deleted.id === id;
+    const fullList = !remoteState.partial && Array.isArray(remoteState[collection]);
+    if (!confirmed && !(fullList && !remoteState[collection].some(row => row.id === id))) {
+      throw new Error("El servidor no confirmó la eliminación.");
     }
+    applyRemoteState(remoteState);
     render();
     toast("Registro eliminado");
   } catch (error) {

@@ -151,7 +151,8 @@ function shipmentResult(body, expectedId) {
   const tracking = field(pkg?.tracking_number) || field(attrs.master_tracking_number) || field(attrs.tracking_number);
   const labelUrl = safeLabel(pkg?.label_url || attrs.label_url);
   const state = field(attrs.workflow_status || attrs.status).toLowerCase();
-  const failed = ["failed", "error", "failure", "rejected", "cancelled", "canceled"].includes(state);
+  const failed = ["failed", "error", "failure", "rejected", "cancelled", "canceled"].includes(state) ||
+    field(attrs.payment_status).toLowerCase() === "refunded";
   const ready = tracking && labelUrl && !["pending", "processing", "queued"].includes(state);
   return { shipmentId, tracking, labelUrl: failed ? "" : labelUrl, status: failed ? "failed" : ready ? "ready" : "pending" };
 }

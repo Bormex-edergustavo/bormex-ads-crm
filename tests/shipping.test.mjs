@@ -513,3 +513,23 @@ test('Una reserva incierta permanece bloqueada al reabrir la cotización',async(
   assert.equal((await f.call('buy',buy)).shipment.status,'uncertain');
   assert.equal(f.purchases,1);
 });
+
+test('La URL y el rastreo provisionales no habilitan el documento y dejan de estar disponibles al cancelar',async()=>{
+  const f=fixture();
+  const issued={shipmentId:'private-id',tracking:'track',labelUrl:'https://app.skydropx.com/private-pdf'};
+  f.sky.buy=async()=>({...issued,status:'pending'});
+  await f.call('quote',{draft});
+  const pending=(await f.call('buy',buy)).shipment;
+  assert.equal(pending.hasLabel,false);
+  assert.equal(pending.tracking,'');
+  assert.equal(pending.canRefresh,true);
+  assert.equal((await f.call('label',{id})).status,409);
+  assert.equal((await f.call('refresh',{id})).shipment.hasLabel,true);
+  assert.equal((await f.call('label',{id})).status,200);
+  f.sky.refresh=async()=>({...issued,status:'failed'});
+  const failed=(await f.call('refresh',{id})).shipment;
+  assert.equal(failed.hasLabel,false);
+  assert.equal(failed.tracking,'');
+  assert.equal((await f.call('overview')).shipments[0].tracking,'');
+  assert.equal((await f.call('label',{id})).status,409);
+});

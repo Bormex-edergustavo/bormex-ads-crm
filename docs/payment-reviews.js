@@ -83,21 +83,22 @@ const paymentReviews = (() => {
   let previewVersion = 0, pdfTask, previewSource;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
-  const receiptKey = () => "bormex-review-receipt-"+kind;
-  function lastReceipt() {
-    try { return JSON.parse(sessionStorage.getItem(receiptKey())); } catch { return null; }
+  const receiptKey = (category = kind) => "bormex-review-receipt-"+category;
+  function lastReceipt(category = kind) {
+    try { return JSON.parse(sessionStorage.getItem(receiptKey(category))); } catch { return null; }
   }
   function focusSteps() {
     if (document.body.dataset.view === "reviews" && !workspace.hidden) $("reviewListTitle").focus();
   }
   async function request(path, options = {}, candidateKey) {
-    const session = epoch;
+    const session = epoch, access = candidateKey ?? key;
     const r = await fetch(endpoint + path, {...options,cache:"no-store",headers:{
-      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":candidateKey ?? key
+      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":access
     }});
     if (session !== epoch) throw new Error("El acceso ha cambiado.");
     if (!r.ok) {
       const data = await r.json().catch(()=>({}));
+      if (session !== epoch || (candidateKey === undefined && access !== key)) throw new Error("El acceso ha cambiado.");
       if (r.status === 401 && candidateKey === undefined) lock();
       throw Object.assign(new Error(data.error || "No se pudo completar la operación."), {status:r.status});
     }
@@ -257,7 +258,7 @@ const paymentReviews = (() => {
   }
   function beginReview(nextKind, replace = false) {
     if (!pendingChat?.valid() || uploading) return cancelChoice();
-    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind)) {
+    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind || (origin && !origin.valid()))) {
       if (!replace) {
         $("reviewConflict").hidden = false;
         $("reviewConflictText").textContent = "Hay un borrador de " + labels[kind][0] +
@@ -412,7 +413,8 @@ const paymentReviews = (() => {
   }, {rootMargin:"160px"}) : null;
 
   function resetThumbnails(keepOriginals = false) {
-    previewVersion++;
+    // A late list refresh must not invalidate the active PDF page controls.
+    if (!$("reviewDialog").open) previewVersion++;
     thumbnailObserver?.disconnect();
     thumbnailLoads.abort();
     thumbnailLoads = new AbortController();
@@ -647,6 +649,8 @@ const paymentReviews = (() => {
   $("reviewDialog").oncancel=e=>{e.preventDefault();dismissPreview();};
   const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
   async function changeMark(row, action, column) {
+    const session = epoch, sourceScope = scope;
+    const current = (group = sourceScope) => session === epoch && kind === row.kind && scope === group;
     const stamp = row[column];
     const path = "/records/"+row.id+"/"+(stamp ? "undo-" : "")+action;
     let updated;
@@ -655,13 +659,17 @@ const paymentReviews = (() => {
       if (stamp) options.body = JSON.stringify({marked_at:stamp});
       updated = await (await request(path,options)).json();
     } catch (error) {
-      if (error.status === 409) await list(false,true);
-      throw error;
+      if (error.status === 409 && current()) await list(false,true);
+      if (current()) throw error;
+      return;
     }
-    if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
+    if (session !== epoch) return;
+    if (updated.is_archived && row.id === lastReceipt(row.kind)?.id) sessionStorage.removeItem(receiptKey(row.kind));
+    if (!current()) return;
     const reopened = row.is_archived && !updated.is_archived;
-    if (reopened && kind === row.kind) { scope = "active"; resetFilters(); }
-    await list(false, !reopened && kind === row.kind);
+    if (reopened) { scope = "active"; resetFilters(); }
+    await list(false, !reopened);
+    if (!current(reopened ? "active" : sourceScope)) return;
     const saved = $("review-" + row.id + "-" + column);
     if (saved && saved.checked === Boolean(updated[column])) saved.closest(".review-mark").classList.add("review-saved");
     const result = updated.is_archived ? "Completado. Puedes consultarlo en Archivados."
@@ -1078,6 +1086,9 @@ const paymentReviews = (() => {
     e.preventDefault();
     if (uploading) return;
     const note = selectedNote, files = proofs.files(), session = epoch, chat = origin;
+    const checkOrigin = () => {
+      if (chat !== origin || (chat && !chat.valid())) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+    };
     if (!note?.size || note.size > fileLimit || !files.length) return uploadStatus("Adjunta la nota y al menos un comprobante, de hasta 16 MB cada uno.");
     if (choice.open || $("reviewChatPicker")?.open || workspace.hidden || !role) return;
     uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
@@ -1088,13 +1099,14 @@ const paymentReviews = (() => {
         uploadStatus("Comprobando el chat de origen…");
         const adId = await adLookup;
         if (session !== epoch) return;
-        if (chat !== origin || !chat.valid()) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+        checkOrigin();
         data.set("sourceConversationId",chat.chatId);
         if (kind === "sale" && adId) data.set("adId",adId);
       }
       if (files.length > 1) {
         uploadBatch ||= crypto.randomUUID();
         await stageFiles(requestId,uploadBatch,files.slice(1),uploadStatus,session);
+        checkOrigin();
         data.set("batch",uploadBatch); data.set("count",String(files.length-1));
       }
       uploadStatus("Guardando el folio…");

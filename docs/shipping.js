@@ -111,8 +111,19 @@ window.BormexShipping = (() => {
   function selectMessages(s,messages) {
     const rows = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
     s.candidate = rows.find(m => m.auto);
+    s.correction = rows.find(m => m.correction);
     s.addresses = new Map(rows.filter(m => Object.keys(m.fields).length).map(m => [String(m.id),m]));
     return s.candidate;
+  }
+
+  // A correction invalidates older address suggestions from every source,
+  // including a form and a past shipment. Never discard a manual draft.
+  function superseded(s,at) {
+    return !!s.correction && !(Date.parse(at)>Date.parse(s.correction.at));
+  }
+
+  function previousShipment(s) {
+    return s.overview.shipments.find(row=>["ready","pending"].includes(row.status));
   }
 
   function shortReference(text) {
@@ -310,7 +321,9 @@ window.BormexShipping = (() => {
     const {configured,canBuy} = s.overview;
     const note = s.applied ? "Datos recibidos por formulario. Revisa el domicilio antes de cotizar." :
       s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
-      s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." : s.overview.recipient ?
+      s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." :
+      superseded(s,previousShipment(s)?.createdAt) ? "El cliente indicó una corrección. Confirma el domicilio antes de cotizar." :
+      s.overview.recipient ?
       "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
     const originReady = from.street && from.name && from.postalCode;
     return `${connection(s)}
@@ -476,6 +489,9 @@ window.BormexShipping = (() => {
     </section>`;
   }
 
+  const labelReady = item => item?.status === "ready" && item.hasLabel;
+  const trackingReady = item => item?.status === "ready" && item.tracking;
+
   function history(s) {
     const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"Fallida", uncertain:"Por verificar"};
     return `<div class="ship-row"><h3>Guías de este chat</h3><button type="button" data-ship="reload">Recargar</button></div>
@@ -485,18 +501,18 @@ window.BormexShipping = (() => {
         <div class="ship-row"><strong>${esc(join([item.carrier,item.service]))}</strong><b>${price(item.amount)}</b></div>
         ${item.insured ? `<p>Protección solicitada · Valor declarado ${price(item.declaredValue)}</p>${premium(item)}` : ""}
         <p>${esc(item.recipientName)}${item.folio ? " · Folio "+esc(item.folio) : ""}</p>
-        ${item.tracking ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
+        ${trackingReady(item) ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
         ${item.message ? `<p>${esc(item.message)}</p>` : ""}
         ${["uncertain","buying"].includes(item.status) ? '<p class="ship-warn">Verifica el envío en Skydropx antes de comprar otra guía.</p>' : ""}
         <div class="ship-buttons">
-          ${item.hasLabel ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
-          ${item.hasLabel ? `<button type="button" data-ship="print" data-i="${index}">Imprimir</button>` : ""}
-          ${s.channel === "instagram" ? item.tracking ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar rastreo</button>` : "" :
-            item.hasLabel ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar guía</button>` : ""}
+          ${labelReady(item) ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
+          ${labelReady(item) ? `<button type="button" data-ship="print" data-i="${index}">Imprimir</button>` : ""}
+          ${s.channel === "instagram" ? trackingReady(item) ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar rastreo</button>` : "" :
+            labelReady(item) ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar guía</button>` : ""}
           ${item.canRefresh ? `<button type="button" data-ship="refresh" data-i="${index}">Actualizar</button>` : ""}
           ${item.retryDraft ? `<button type="button" data-ship="retry-quote" data-i="${index}">Recuperar datos</button>` : ""}
         </div>
-        ${item.hasLabel ? '<small>Revisa el mensaje en el chat y pulsa Enviar para compartirlo.</small>' : ""}
+        ${labelReady(item) ? '<small>Revisa el mensaje en el chat y pulsa Enviar para compartirlo.</small>' : ""}
       </section>`).join("") || `<p class="ship-card">${s.unverified ? "El resultado de la compra está pendiente de verificación." : "Todavía no hay guías en este chat."}</p>`}`;
   }
 
@@ -706,10 +722,10 @@ window.BormexShipping = (() => {
 
     function freshest(s) {
       const latest=s.overview.form?.latest;
-      const last=s.overview.shipments.find(row=>["ready","pending"].includes(row.status));
+      const last=previousShipment(s);
       if (!latest?.address || s.dirty || s.restored || s.quote || s.overview.form.pending) return;
       const date=Date.parse(latest.submittedAt);
-      if (date<=Date.parse(last?.createdAt) || date<=Date.parse(s.overview.quotes?.[0]?.createdAt) ||
+      if (superseded(s,latest.submittedAt) || date<=Date.parse(last?.createdAt) || date<=Date.parse(s.overview.quotes?.[0]?.createdAt) ||
           (s.candidate?.auto && date<=Date.parse(s.candidate.at))) return;
       return latest;
     }
@@ -804,10 +820,11 @@ window.BormexShipping = (() => {
         }
         if (!s.draft) {
           const m = s.candidate;
-          const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
-          s.autoFilled = m?.auto && (!data.recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
+          const last = previousShipment(s);
+          const recipient = superseded(s,last?.createdAt) ? null : data.recipient;
+          s.autoFilled = m?.auto && (!recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
           if (s.autoFilled) s.usedMessage = String(m.id);
-          s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
+          s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
           const latest=freshest(s);
           if (latest) fillForm(s,latest);
@@ -855,8 +872,10 @@ window.BormexShipping = (() => {
         readDraft(s);
         pendingDrafts.delete(s.draft);
         if (data.origin && !Object.values(s.draft.from).some(Boolean)) s.draft.from = address(data.origin);
-        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled) s.draft.to = address(data.recipient);
         s.overview = data;
+        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled && !superseded(s,previousShipment(s)?.createdAt)) {
+          s.draft.to = address(data.recipient);
+        }
         const latest=freshest(s);
         if (latest) fillForm(s,latest);
         render(s,"new","Equipo autorizado. Ya puedes consultar las guías de Ventas.");
@@ -1355,7 +1374,9 @@ window.BormexShipping = (() => {
             render(s,"history","Estado actualizado.");
             $(".ship-scroll").scrollTop = scroll;
           });
-        case "send-label": return stage(s,{labelId:item.id,tracking:item.tracking});
+        case "send-label":
+          if (s.channel==="instagram" ? !trackingReady(item) : !labelReady(item)) return;
+          return stage(s,{labelId:item.id,tracking:item.tracking});
         case "print": return run(s,"Preparando impresión…",() => print(s.conversationId,item.id,() => session===s),
           () => feedback("Si no se abrió la impresión, usa Descargar PDF."));
         case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id,() => session===s),() => {});

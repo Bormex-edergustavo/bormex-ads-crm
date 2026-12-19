@@ -167,6 +167,15 @@ function harness(overrides={}) {
       const key=url.searchParams.get('id')||url.searchParams.get('key');
       const ids=key?.startsWith('in.(')?new Set(JSON.parse('['+key.slice(4,-1)+']')):null;
       let rows=[...table].filter(([k])=>!key||ids?.has(k)||key===`eq.${k}`);
+      if(method==='DELETE'){
+        const deleted=[];
+        for(const [id,data] of rows) {
+          if(url.pathname.endsWith('bormex_spend') && data.source==='meta')continue;
+          table.delete(id);
+          deleted.push({id});
+        }
+        return response(deleted);
+      }
       for(const [k,v]of url.searchParams)if(k.startsWith('data->>'))rows=rows.filter(([,r])=>v===`eq.${r[k.slice(7)]}`);
       if(url.searchParams.get('or')?.includes('adId.neq')) rows=rows.filter(([,r])=>r.adId||r.ad_id||r.metaAdId);
       if(url.searchParams.get('or')?.includes('deliveryError->>code.eq.131047')){
@@ -224,6 +233,29 @@ function harness(overrides={}) {
   };
   return{c,env,tables,calls,request,upload,storedObjects,errorLogs,faqSessions,faqDispatches,reactionEvents};
 }
+await test('Un gasto protegido por Meta nunca aparece como eliminado y una baja manual se confirma',async()=>{
+  const h=harness();
+  const records=h.tables.bormex_spend;
+  records.set('auto',{id:'auto',source:'meta'});
+  records.set('manual',{id:'manual',source:'manual_import'});
+  const rejected=await h.request('/api/records/spend/auto','DELETE');
+  assert.equal(rejected.status,409);
+  assert(records.has('auto'));
+  const deleted=await h.request('/api/records/spend/manual','DELETE');
+  assert.equal(deleted.status,200);
+  assert.deepEqual((await deleted.json()).deleted,{id:'manual',collection:'spend'});
+  assert(!records.has('manual'));
+  assert.notEqual((await h.request('/api/records/spend/manual','DELETE')).status,200);
+});
+await test('La venta manual inválida no se registra ni dispara conversiones',async()=>{
+  const h=harness();
+  for(const invalid of [{phone:' '},{amount:0},{amount:-1},{amount:'letras'}]){
+    const result=await h.request('/api/sales','POST',{phone:'5512345678',amount:75,...invalid});
+    assert.equal(result.status,400);
+  }
+  assert.equal(h.tables.bormex_sales.size,0);
+  assert(!h.calls.some(call=>call.url.includes('graph.facebook.com')));
+});
 await test("A media ticket can only read one attachment, cannot renew itself, and contains no panel login",async()=>{
   const h=harness();
   const m={id:"msg:01",channel:"messenger",attachments:[{type:"image",url:"https://scontent.xx.fbcdn.net/pic.jpg"}]};

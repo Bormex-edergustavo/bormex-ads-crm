@@ -492,3 +492,148 @@ test("An initial sync requests the Meta setup only with a confirmed administrato
     assert.equal(calls.filter(p=>p==="/api/meta/coexistence").length,role==="ads" ? 1 : 0);
   }
 });
+
+test("Al salir, una sincronización lenta no bloquea la cuenta nueva ni libera su solicitud", async () => {
+  const old=deferred(), current=deferred();
+  let n=0;
+  const empty=()=>{}, reset={reset:empty};
+  const ctx=load(["syncFromServer","resetRemoteSessionState"],{
+    accessRole:"ads", panelCode:"test", remoteRequestVersion:0,remoteSession:1,remoteConfig:{role:"ads"},
+    remoteCoexistenceSetup:null,serverAvailable:true,lastCompactSyncAt:"",syncInFlight:null,syncQueued:false,
+    getActiveView:()=>"crm", activeConversationId:"", window:{},startTeam:empty,mergeRemoteState:empty,saveState:empty,
+    inboxSync:{...reset,start:empty,healthy:()=>false},renderConnectionStatus:empty,
+    inboxSearch:reset, paymentReviews:{lock:empty},shippingPanel:null,resetConversationAvatars:empty,clearTimeout,
+    crmSearchRequestVersion:0,crmSearchTimer:null,threadMedia:{leave:empty},messageTools:{close:empty},
+    messageActions:reset,chatComposer:reset,conversationMessageState:new Map(),nameDrafts:new Map(),
+    savingNames:new Set(),markingRead:new Set(),state:{messages:[]},document:{getElementById:()=>null},
+    api(path) { if(path==="/api/config")return {role:"sales"}; return ++n===1?old.promise:current.promise; },
+  });
+  const first=ctx.syncFromServer();
+  ctx.resetRemoteSessionState();
+  assert.equal(ctx.serverAvailable,false);
+  const second=ctx.syncFromServer();
+  assert.equal(n,2);
+  const active=ctx.syncInFlight;
+  old.reject(new Error("Sesión caducada"));
+  await first;
+  assert.equal(ctx.syncInFlight,active);
+  current.resolve({serverTime:stamp(2)});
+  assert.equal(await second,true);
+  assert.equal(ctx.accessRole,"sales");
+  assert.equal(ctx.lastCompactSyncAt,stamp(2));
+});
+
+test("Un fallo de conexión no confirma ventas o eliminaciones en memoria", async()=>{
+  const alerts=[], sale={id:"test",amount:200,phone:"525500000000"};
+  const ctx=load(["saveSale","deleteRecord","formatActionError","isMetaQuotaError"],{
+    state:{sales:[],leads:[{id:"a"}]}, remoteSession:1,serverAvailable:false, saveState(){},render(){},
+    toast:t=>alerts.push(t),api:async()=>{throw new Error("Sin conexión");},
+  });
+  assert.equal(await ctx.saveSale(sale,"Venta registrada"),false);
+  await ctx.deleteRecord("leads","a");
+  assert.equal(ctx.state.sales.length,0);
+  assert.equal(ctx.state.leads.length,1);
+  assert.ok(!alerts.some(x=>["Venta registrada","Registro eliminado"].includes(x)));
+});
+
+test("La venta necesita confirmación de su propio ID y un fallo de cuota no repite el POST",async()=>{
+  for(const mode of ["otro","cuota","confirmado","cerrar"]){
+    let posts=0;
+    const sale={id:"sale1",phone:"525500000000",amount:25};
+    const ctx=load(["saveSale","formatActionError","isMetaQuotaError","confirmRemoteSaleSaved","recoverSaleSaveAfterMetaQuota"],{
+      remoteSession:2, serverAvailable:true,state:{sales:[]},lastCompactSyncAt:"",
+      render(){},toast(){},applyRemoteState(){},saveState(){},mergeRemoteState(){},wait:async()=>{},
+      saleExistsInState:()=>false,
+      api:async(path,options)=>{
+        if(options?.method==="POST"){
+          posts++;
+          if(mode==="cerrar")ctx.remoteSession++;
+          if(mode!=="otro")throw new Error("Cuota agotada");
+          return {sales:[{...sale,id:"distinto"}]};
+        }
+        assert.notEqual(mode,"cerrar");
+        return {sales:mode==="confirmado"?[sale]:[]};
+      }
+    });
+    assert.equal(await ctx.saveSale(sale,"Venta registrada"),mode==="confirmado");
+    assert.equal(posts,1);
+  }
+});
+
+test("Importar CSV conserva el archivo si falla el servidor y cancela la lectura al cambiar de sesión",async()=>{
+  for(const same of [true,false]){
+    let reader,posts=0;
+    const input={value:"lote.csv",files:[{}]};
+    const ctx=load(["importCsv"],{
+      serverAvailable:false,remoteSession:4,state:{leads:[]},saveState(){},toast(){},render(){},
+      FileReader:class { readAsText(){reader=this;} },document:{getElementById:key=>key==="csvInput"?input:{value:"leads"}},
+      parseCsv:()=>[{}],normalizeImportedRow:()=>({id:"prueba"}),api:async()=>{posts++;throw Error("Sin conexión");}
+    });
+    ctx.importCsv();
+    if(!same)ctx.remoteSession++;
+    await reader.onload();
+    assert.equal(ctx.state.leads.length,0);
+    assert.equal(input.value,"lote.csv");
+    assert.equal(posts,same?1:0);
+  }
+});
+
+test("Dos clics sobre el mismo CSV producen una sola importación y se conserva ante rechazo",async()=>{
+  const button={disabled:false}, input={value:"carga.csv",files:[{}]}, readers=[],confirm=deferred();
+  let posts=0;
+  const ctx=load(["importCsv"],{
+    remoteSession:7,document:{getElementById:k=>k==="csvInput"?input:k==="importCsv"?button:{value:'sales'}},
+    FileReader:class {readAsText(){readers.push(this);}},parseCsv:()=>[{}],normalizeImportedRow:()=>({id:'1',phone:'525500000000',amount:25}),
+    toast(){},api:async()=>{posts++;await confirm.promise;throw Error("Sin red");}
+  });
+  ctx.importCsv();
+  ctx.importCsv();
+  const active=readers[0].onload();
+  ctx.importCsv();
+  confirm.resolve();await active;
+  assert.equal(readers.length,1);
+  assert.equal(posts,1);
+  assert.equal(input.value,"carga.csv");
+  assert.equal(button.disabled,false);
+});
+
+test("Un CSV con comillas sin cierre o columnas desplazadas no mezcla importes y teléfonos",()=>{
+  const ctx=load(["parseCsv"]);
+  for (const text of ['phone,amount\n555,"100','phone,amount\n555,1,250','phone,amount\n555']){
+    assert.throws(()=>ctx.parseCsv(text));
+  }
+  assert.equal(ctx.parseCsv('phone,amount\r\n555,"1,250"\r\n')[0].amount,'1,250');
+});
+
+function mediaScopeForTest() {
+  const media = readFileSync(new URL("../thread-media.js",import.meta.url),"utf8");
+  const ctx={URL, API_BASE:"https://mock.test/crm", document:{baseURI:"https://site.test/"}, renewals:[],
+    download:{}, async api(path) {ctx.renewals.push(path);return {ticket:"newTicket"};} };
+  const body=media.slice(media.indexOf("  async function refreshUrl"),media.indexOf('  thread.addEventListener("error"'));
+  runInNewContext(body,ctx);
+  return ctx;
+}
+
+test("Un reintento manual renueva el acceso aunque el reloj del equipo esté atrasado",async()=>{
+  const h=mediaScopeForTest();
+  const url=h.API_BASE+"/api/media/whatsapp/101/foto.jpg?ticket=9999999999.old&photo=1";
+  const fresh=new URL(await h.refreshUrl(url,true));
+  assert.equal(fresh.searchParams.get("ticket"),"newTicket");
+  assert.equal(fresh.searchParams.get("photo"),"1");
+  await h.refreshUrl("https://example.org/api/media/whatsapp/101/foto.jpg?ticket=1.t",true);
+  await h.refreshUrl(h.API_BASE+"/api/media/profile/user",true);
+  assert.deepEqual(h.renewals,["/api/media/whatsapp/101/foto.jpg?renew=1"]);
+});
+
+test("Una foto, nota o video que venció en la conversación recupera su vista previa y su descarga",async()=>{
+  const h=mediaScopeForTest();
+  for (const tagName of ["IMG","AUDIO","VIDEO"]) {
+    const file={},card={isConnected:true,matches:()=>false,querySelector:()=>file};
+    const media={tagName,src:h.API_BASE+"/api/media/message/msg/0/file?ticket=1.old",dataset:{},hasAttribute:()=>false};
+    await h.failed(media,card);
+    assert.equal(new URL(media.src).searchParams.get("ticket"),"newTicket");
+    assert.equal(file.href,media.src);
+    assert.equal(media.dataset.retried,"true");
+  }
+  assert.equal(h.renewals.length,3);
+});

@@ -187,3 +187,39 @@ test("Historical search matches retain the address button without changing the c
   assert.deepEqual(candidates([{...old,hidden:true},{...old,conversationId:"other"}]),[]);
   assert.equal(candidates([{...old,manualOnly:false}])[0].auto,true);
 });
+
+// Use the panel's actual initial data selection, stopping before DOM rendering.
+function openDraft(messages, {previous,submitted}={}) {
+  const code=readFileSync(new URL("../shipping.js",import.meta.url),"utf8");
+  const rows={
+    configured:true,
+    recipient:previous ? {street:"Domicilio de la guía anterior"} : null,
+    shipments:previous ? [{status:"ready",createdAt:previous}] : [],
+    form:submitted ? {latest:{id:"form",submittedAt:submitted,address:{street:"Calle del formulario"}}} : null
+  };
+  const s={conversationId:chat,contact:{name:"Contacto"},api:()=>rows};
+  const section=(start,end)=>code.slice(code.indexOf(start),code.indexOf(end,code.indexOf(start)));
+  runInNewContext([
+    section("  const addressKeys","  const packageIcon"),
+    section("  function selectMessages","  function shortReference"),
+    section("    function freshest","    function showForm"),
+    section("    function load(s,view)","    // Only poll"),
+    'selectMessages(s,messages); load(s,"new");'
+  ].join("\n"),{window:browser,s,messages,buying:new Set(),syncRequest:undefined,run:(_s,_label,read,success)=>success(read()),render(){}});
+  return s.draft.to.street;
+}
+
+test("Una corrección posterior del cliente también descarta sugerencias de guías y formularios anteriores",()=>{
+  const change=msg("Mi dirección cambió, no enviar ahí.",3);
+  const previous=msg("",1).at,submitted=msg("",2).at,newer=msg("",4).at;
+  assert.equal(openDraft([change],{previous}),"");
+  assert.equal(openDraft([change],{submitted}),"");
+  assert.equal(openDraft([change],{previous,submitted}),"");
+  assert.equal(openDraft([change],{previous:change.at,submitted:change.at}),"");
+  assert.equal(openDraft([change],{previous:newer}),"Domicilio de la guía anterior");
+  assert.equal(openDraft([change],{previous,submitted:newer}),"Calle del formulario");
+  assert.equal(openDraft([change,msg(labelled,4)],{previous,submitted}),"Calle de Ensayo 30");
+  for (const other of [{...change,manualOnly:true},{...change,conversationId:"otro"},{...change,direction:"outbound"},msg("Gracias",3)]) {
+    assert.equal(openDraft([other],{previous,submitted}),"Calle del formulario");
+  }
+});

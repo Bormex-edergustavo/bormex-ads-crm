@@ -68,9 +68,12 @@ const threadMedia = (() => {
     const base = new URL(API_BASE || "/", document.baseURI);
     const prefix = base.pathname.replace(/\/$/, "");
     const path = url.pathname.slice(prefix.length);
-    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/api/media/")) {
+    const scoped = /^\/api\/media\/(?:whatsapp\/\d{1,40}|message\/[^/]+\/\d+)\/[^/]+$/.test(path);
+    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/") && scoped) {
       const token = url.searchParams.get("ticket");
-      if (token && Number(token.split(".")[0]) <= Date.now()/1000 + 60) {
+      // On an explicit retry use the server's clock, even if the device's
+      // clock suggests the ticket is still valid.
+      if (retry || !token || !(Number(token.split(".")[0]) > Date.now()/1000 + 60)) {
         const fresh = await api(path + "?renew=1");
         url.searchParams.set("ticket", fresh.ticket);
       }
@@ -81,17 +84,22 @@ const threadMedia = (() => {
 
   async function failed(media, card) {
     if (card.hidden || !card.isConnected) return;
-    // A lazy photo may first come into view after its signed link expired.
-    if (media.tagName === "IMG" && !media.dataset.retried && media.src) {
+    // A lazy attachment may first come into view after its ticket expires.
+    if (!media.dataset.retried && media.src) {
       const url = new URL(media.src);
       const ticket = url.searchParams.get("ticket");
-      if (ticket && (!media.hasAttribute("data-old-photo") || Number(ticket.split(".")[0]) <= Date.now()/1000 + 60)) {
+      const expired = ticket && !(Number(ticket.split(".")[0]) > Date.now()/1000 + 60);
+      const recentPhoto = media.tagName === "IMG" && !media.hasAttribute("data-old-photo");
+      if (ticket && (recentPhoto || expired)) {
         media.dataset.retried = "true";
         try {
           const src = await refreshUrl(media.src, true);
           if (!card.isConnected) return;
           if (card === media) download.href = src;
-          else if (card.matches("a")) card.href = src;
+          else {
+            const link = card.matches("a") ? card : card.querySelector("[data-save-file]");
+            if (link) link.href = src;
+          }
           media.src = src;
           return;
         } catch { /* leave a manual retry in the message */ }
@@ -183,9 +191,21 @@ const threadMedia = (() => {
     anchor.setAttribute("aria-busy", "true");
     const url = anchor.href, filename = anchor.download;
     try {
-      const response = await fetch(await refreshUrl(url), { referrerPolicy: "no-referrer", cache: "no-store" });
+      const options = { referrerPolicy: "no-referrer", cache: "no-store" };
+      let src = await refreshUrl(url);
+      let response = await fetch(src, options);
+      if (response.status === 401 && src === url && anchor.isConnected) {
+        const fresh = await refreshUrl(src, true);
+        if (fresh !== src && anchor.isConnected && anchor.href === url) {
+          await response.body?.cancel();
+          src = fresh;
+          response = await fetch(src, options);
+        }
+      }
       if (!response.ok) throw Object.assign(new Error(), { status: response.status });
       const blob = await response.blob();
+      if (!anchor.isConnected || anchor.href !== url) return;
+      if (src !== url) anchor.href = src;
       if (!blob.size) throw new Error();
       const extension = blob.type.split(";")[0].split("/")[1];
       const link = document.createElement("a");
@@ -194,7 +214,8 @@ const threadMedia = (() => {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch (error) {
-      const message = error.status === 410 ? "El archivo ya no está disponible. Pide que lo reenvíen."
+      if (!anchor.isConnected || anchor.href !== url) return;
+      const message = error.status === 410 || error.status === 404 ? "El archivo ya no está disponible. Pide que lo reenvíen."
         : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
         : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
       const note = anchor.closest(".thread-media-recovery")?.querySelector("p");

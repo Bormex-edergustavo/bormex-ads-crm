@@ -1226,3 +1226,59 @@ test("The first inbound after an inconclusive WhatsApp check asks the server aga
   assert.equal(windowGuard.open, true);
   assert.equal(calls, 2);
 });
+
+test("Enviar usa el texto visible aunque el último cambio del teclado aún no notificó input", async () => {
+  const { composer, input, type, posts } = flowFixture();
+  await afterFlowCheck();
+  type("Precio anterior");
+  input.value = "Precio corregido";
+  await composer.submitDraft();
+  assert.deepEqual(posts.map(m => m.text), ["Precio corregido"]);
+  type("Quitado justo antes de Enviar");
+  input.value = "";
+  await composer.submitDraft();
+  assert.equal(posts.length, 1);
+  assert.equal(input.value, "");
+  composer.reset();
+});
+
+test("Borrar el texto y cambiar rápido de chat no resucita el borrador ni el pie anterior", () => {
+  const { composer, input, type, select } = forwardFixture();
+  select("a");
+  type("Borrador anterior");
+  input.value = "";
+  select("b");
+  type("Otro");
+  select("a");
+  assert.equal(input.value, "");
+  assert.equal(composer.canForwardTo("a"), true);
+  assert.ok(composer.prepareForward("a", {entries:[{text:"Uno"},{text:"Dos"}]}));
+  input.value = "";
+  select("b");
+  assert.equal(input.value, "Otro");
+  select("a");
+  assert.equal(input.value, "");
+  composer.reset();
+});
+
+test("El destinatario de una respuesta no cambia mientras se comprueba el plazo", async () => {
+  let release;
+  const posts = [];
+  const { composer, input, select, type } = forwardFixture({
+    async api(path, request) {
+      if (path.endsWith("/window")) return new Promise(resolve => { release=resolve; });
+      posts.push(JSON.parse(request.body));
+      return {messages:[{id:"respuesta",conversationId:"a"}]};
+    },
+    onAccepted(){}, onFinished(){},
+  });
+  select("a","whatsapp",{phone:"520000000001"});
+  type("Mensaje privado");
+  const pending = composer.submitDraft();
+  select("a","whatsapp",{phone:"520000000002"});
+  release({open:true});
+  await pending;
+  assert.equal(posts.length,0);
+  assert.equal(input.value,"Mensaje privado");
+  composer.reset();
+});

@@ -428,3 +428,12 @@ test("Una desconexión al leer una respuesta no acredita rechazo definitivo", as
   await assert.rejects(client.buy(draft, rate.id), error => !error.definitive);
   assert.equal(calls.length, 2);
 });
+
+test("Un reembolso impide reutilizar una etiqueta que conserva rastreo y PDF", async t => {
+  const {client}=fake(t,[asJson({data:{id:"s1",attributes:{
+    workflow_status:"success",payment_status:"refunded",master_tracking_number:"track",label_url:labelUrl,
+  }}})]);
+  const result=await client.refresh("s1");
+  assert.equal(result.status,"failed");
+  assert.equal(result.labelUrl,"");
+});

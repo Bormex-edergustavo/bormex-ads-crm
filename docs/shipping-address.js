@@ -119,7 +119,7 @@ window.BormexShippingAddress = (() => {
     const correction = /\b(?:correccion|me equivoque|direccion incorrecta|otra direccion|no enviar|no envies|no es (?:ese|esa|mi)|cambio de (?:domicilio|direccion)|(?:cp|codigo postal|telefono) correcto|(?:domicilio|direccion) cambio)\b/.test(normalize(text));
     const strong = fields.phone || fields.email || fields.colony || fields.city || fields.state;
     return {
-      fields:conflict ? {} : fields,
+      fields:conflict ? {} : fields, correction,
       complete:!!(fields.street && fields.postalCode && strong && !conflict && !incomplete && !correction),
       related:!!(Object.keys(fields).length || conflict || incomplete || correction)
     };
@@ -144,7 +144,7 @@ window.BormexShippingAddress = (() => {
     return messages.map(row => ({
       id:row.m.id ?? "", at:row.m.at ?? "", text:row.m.text,
       when:Number.isFinite(row.time) ? dates.format(row.time) : "",
-      fields:row.fields, auto:row === choice
+      fields:row.fields, auto:row === choice, correction:row.correction && !row.m.manualOnly
     }));
   }
 

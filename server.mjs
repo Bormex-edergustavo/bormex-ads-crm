@@ -147,6 +147,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const db = await readDb();
       const sale = normalizeSale(body);
+      if (!sale.phone || !Number.isFinite(sale.amount) || sale.amount <= 0) {
+        return json(res, { error: "Revisa el número de WhatsApp y escribe un monto mayor que cero." }, 400);
+      }
       db.sales = upsertById(db.sales, [sale]);
       await writeDb(db);
       return json(res, filterStateForRole(db, accessRole));
@@ -193,6 +196,10 @@ const server = http.createServer(async (req, res) => {
       if (!["sales", "leads", "spend"].includes(collection)) return text(res, "Not found", 404);
       const db = await readDb();
       const id = decodeURIComponent(rawId || "");
+      const record = db[collection].find((item) => item.id === id);
+      if (!record || (collection === "spend" && record.source === "meta")) {
+        return json(res, { error: "El registro está protegido o ya no está disponible." }, 409);
+      }
       db[collection] = db[collection].filter((item) => item.id !== id);
       await writeDb(db);
       return json(res, filterStateForRole(db, accessRole));

@@ -7223,9 +7223,12 @@ const threadMedia = (() => {
     const base = new URL(API_BASE || "/", document.baseURI);
     const prefix = base.pathname.replace(/\/$/, "");
     const path = url.pathname.slice(prefix.length);
-    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/api/media/")) {
+    const scoped = /^\/api\/media\/(?:whatsapp\/\d{1,40}|message\/[^/]+\/\d+)\/[^/]+$/.test(path);
+    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/") && scoped) {
       const token = url.searchParams.get("ticket");
-      if (token && Number(token.split(".")[0]) <= Date.now()/1000 + 60) {
+      // On an explicit retry use the server's clock, even if the device's
+      // clock suggests the ticket is still valid.
+      if (retry || !token || !(Number(token.split(".")[0]) > Date.now()/1000 + 60)) {
         const fresh = await api(path + "?renew=1");
         url.searchParams.set("ticket", fresh.ticket);
       }
@@ -7236,17 +7239,22 @@ const threadMedia = (() => {
 
   async function failed(media, card) {
     if (card.hidden || !card.isConnected) return;
-    // A lazy photo may first come into view after its signed link expired.
-    if (media.tagName === "IMG" && !media.dataset.retried && media.src) {
+    // A lazy attachment may first come into view after its ticket expires.
+    if (!media.dataset.retried && media.src) {
       const url = new URL(media.src);
       const ticket = url.searchParams.get("ticket");
-      if (ticket && (!media.hasAttribute("data-old-photo") || Number(ticket.split(".")[0]) <= Date.now()/1000 + 60)) {
+      const expired = ticket && !(Number(ticket.split(".")[0]) > Date.now()/1000 + 60);
+      const recentPhoto = media.tagName === "IMG" && !media.hasAttribute("data-old-photo");
+      if (ticket && (recentPhoto || expired)) {
         media.dataset.retried = "true";
         try {
           const src = await refreshUrl(media.src, true);
           if (!card.isConnected) return;
           if (card === media) download.href = src;
-          else if (card.matches("a")) card.href = src;
+          else {
+            const link = card.matches("a") ? card : card.querySelector("[data-save-file]");
+            if (link) link.href = src;
+          }
           media.src = src;
           return;
         } catch { /* leave a manual retry in the message */ }
@@ -7338,9 +7346,21 @@ const threadMedia = (() => {
     anchor.setAttribute("aria-busy", "true");
     const url = anchor.href, filename = anchor.download;
     try {
-      const response = await fetch(await refreshUrl(url), { referrerPolicy: "no-referrer", cache: "no-store" });
+      const options = { referrerPolicy: "no-referrer", cache: "no-store" };
+      let src = await refreshUrl(url);
+      let response = await fetch(src, options);
+      if (response.status === 401 && src === url && anchor.isConnected) {
+        const fresh = await refreshUrl(src, true);
+        if (fresh !== src && anchor.isConnected && anchor.href === url) {
+          await response.body?.cancel();
+          src = fresh;
+          response = await fetch(src, options);
+        }
+      }
       if (!response.ok) throw Object.assign(new Error(), { status: response.status });
       const blob = await response.blob();
+      if (!anchor.isConnected || anchor.href !== url) return;
+      if (src !== url) anchor.href = src;
       if (!blob.size) throw new Error();
       const extension = blob.type.split(";")[0].split("/")[1];
       const link = document.createElement("a");
@@ -7349,7 +7369,8 @@ const threadMedia = (() => {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch (error) {
-      const message = error.status === 410 ? "El archivo ya no está disponible. Pide que lo reenvíen."
+      if (!anchor.isConnected || anchor.href !== url) return;
+      const message = error.status === 410 || error.status === 404 ? "El archivo ya no está disponible. Pide que lo reenvíen."
         : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
         : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
       const note = anchor.closest(".thread-media-recovery")?.querySelector("p");
@@ -8713,13 +8734,13 @@ function replyItemReady(item) {
 }
 
 const shippingFlowText = "Para preparar tu guía de envío, completa los datos de quien recibe el paquete.";
-function shippingFlowRecipient({id,channel,contactId,phone,businessAccountId}) {
+function replyRecipientKey({id,channel,contactId,phone,businessAccountId}) {
   return JSON.stringify([id,channel,contactId,phone,businessAccountId]);
 }
 
 function shippingFlowProblem(draft) {
   const flow = draft.shippingFlow;
-  if (draft.conversation.channel !== "whatsapp" || flow.recipient !== shippingFlowRecipient(draft.conversation) ||
+  if (draft.conversation.channel !== "whatsapp" || flow.recipient !== replyRecipientKey(draft.conversation) ||
       !/^[a-f0-9]{64}$/.test(flow.token) || draft.reply || draft.items.length || draft.text !== shippingFlowText) {
     return "El borrador cambió. Retíralo y vuelve a pedir los datos desde Guías.";
   }
@@ -9399,7 +9420,7 @@ function createChatComposer({
     if (!canEdit() || active.conversation.id !== id || !canForwardTo(id) || !requestId ||
         !flowHeader || !flowButton || !byId("shippingFlowHint") || active.conversation.channel !== "whatsapp" ||
         !/^[a-f0-9]{64}$/.test(token) || !(Date.parse(expiresAt)>Date.now())) return false;
-    active.shippingFlow = {id:requestId,token,expiresAt,recipient:shippingFlowRecipient(active.conversation)};
+    active.shippingFlow = {id:requestId,token,expiresAt,recipient:replyRecipientKey(active.conversation)};
     active.text = shippingFlowText;
     if (!replyWindow.open && !replyWindow.pending) replyWindow.verify();
     form.querySelectorAll("details").forEach(menu => { menu.open = false; });
@@ -9496,7 +9517,7 @@ function createChatComposer({
     }
     // A paste or mobile autocomplete can update the control before its
     // input event. Preserve that text on the source chat when switching.
-    if (active && !locked(active) && !active.shippingFlow && input.value) (selected(active) || active).text = input.value;
+    if (active && !locked(active) && !active.shippingFlow) (selected(active) || active).text = input.value;
     leave();
     if (active && !active.items.length && !active.text && !active.reply && !active.sending && !active.uncertain && !active.error && !active.stopping) {
       drafts.delete(active.conversation.id);
@@ -9563,7 +9584,7 @@ function createChatComposer({
     field.addEventListener("cancel", () => { delete field.dataset.chat; });
   }
 
-  input.addEventListener("input", () => {
+  function syncInput() {
     if (!canEdit()) return;
     if (active.shippingFlow) return refresh();
     const item = selected(active) || active;
@@ -9576,7 +9597,8 @@ function createChatComposer({
     if (active.notice && !active.error) setFeedback(active);
     sizeInput();
     updateButtons();
-  });
+  }
+  input.addEventListener("input", syncInput);
   document.addEventListener("paste", event => {
     if (!canEdit() || !form.getClientRects().length || event.defaultPrevented) return;
     if (!panel.contains(event.target) && event.target !== document.body && event.target !== document) return;
@@ -10039,6 +10061,9 @@ function createChatComposer({
 
   async function submitDraft(withTemplate = false) {
     if (!canEdit()) return;
+    // A keyboard correction or deletion can precede its input event. Use
+    // the visible text, including for the selected caption in a batch.
+    if (!active.shippingFlow && input.value !== (selected(active) || active).text) syncInput();
     const marketing = withTemplate && templateCheck?.status === "marketing";
     if (withTemplate) {
       if (!active.shippingFlow || templateCheck?.flow !== active.shippingFlow ||
@@ -10048,6 +10073,7 @@ function createChatComposer({
           templateSend.hidden || templateSend.disabled || flowWindow.hidden) return;
     } else if (submit.disabled || submit.hidden) return;
     const draft = active, view = viewVersion;
+    const recipient = replyRecipientKey(draft.conversation);
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
     const pendingCheck = replyWindow.pending || messenger.pending;
@@ -10062,8 +10088,11 @@ function createChatComposer({
           value !== input.value || reply !== draft.reply || items.length !== draft.items.length ||
           items.some(({ item, text }, i) => item !== draft.items[i] || text !== item.text)) return;
     }
-    if (draft.shippingFlow && ((!withTemplate && !replyWindow.open) || shippingFlowProblem(draft) ||
-        shippingFlowRecipient(getActiveConversation()) !== draft.shippingFlow.recipient)) {
+    if (recipient !== replyRecipientKey(draft.conversation) || recipient !== replyRecipientKey(getActiveConversation())) {
+      setFeedback(draft, "Cambió el destinatario. Revisa el chat antes de enviar.", true);
+      return;
+    }
+    if (draft.shippingFlow && ((!withTemplate && !replyWindow.open) || shippingFlowProblem(draft))) {
       updateButtons();
       return;
     }
@@ -10812,7 +10841,7 @@ window.crmStages = (() => {
     page = null;
   }
 
-  function apply(next) {
+  function apply(next, refreshPreview = false) {
     if (!Array.isArray(next?.stages) || !next.stages.length || !next.assignments || !next.counts) throw new Error("Los estatus no están disponibles.");
     if (!next.stages.some(s => s.id === next.defaultStageId)) next.defaultStageId = (next.stages.find(s => s.id === "new") || next.stages[0]).id;
     if (!selected || !next.stages.some(s => s.id === selected)) selected = next.defaultStageId;
@@ -10821,7 +10850,7 @@ window.crmStages = (() => {
     // Moving chats across stages does not change a global search or its offset.
     if ((changed || moved) && !page?.q) clearPage();
     if (peek && data?.revision !== next.revision) closePreview();
-    const reload = peek && !peek.waiting && (moved || data?.counts[peek.id] !== next.counts[peek.id]
+    const reload = peek && !peek.waiting && (refreshPreview || moved || data?.counts[peek.id] !== next.counts[peek.id]
       || data?.unanswered?.[peek.id] !== next.unanswered?.[peek.id]);
     data = next;
     unavailable = false;
@@ -10851,18 +10880,22 @@ window.crmStages = (() => {
 
   async function refresh() {
     if (saving || reading || accessRole === "guest") return;
+    // Sending another answer can change the last message without changing
+    // any count. Refresh only a preview that was open for this inbox update.
+    const changedPreview = dirty ? peek : null;
     dirty = false;
     reading = true;
     const ticket = ++version;
     try {
       const result = await api("/api/stages");
       if (ticket !== version) return;
-      if (!unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
+      const refreshPreview = changedPreview && changedPreview === peek;
+      if (!refreshPreview && !unavailable && data && JSON.stringify(data) === JSON.stringify(result)) return;
       const totalsOnly = !unavailable && data && data.revision === result.revision &&
         JSON.stringify(data.assignments) === JSON.stringify(result.assignments) &&
         JSON.stringify(data.counts) === JSON.stringify(result.counts) &&
         JSON.stringify(data.countsByChannel) === JSON.stringify(result.countsByChannel);
-      apply(result);
+      apply(result, refreshPreview);
       if (totalsOnly) {
         renderFilters();
         return;
@@ -11850,21 +11883,22 @@ const paymentReviews = (() => {
   let previewVersion = 0, pdfTask, previewSource;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
-  const receiptKey = () => "bormex-review-receipt-"+kind;
-  function lastReceipt() {
-    try { return JSON.parse(sessionStorage.getItem(receiptKey())); } catch { return null; }
+  const receiptKey = (category = kind) => "bormex-review-receipt-"+category;
+  function lastReceipt(category = kind) {
+    try { return JSON.parse(sessionStorage.getItem(receiptKey(category))); } catch { return null; }
   }
   function focusSteps() {
     if (document.body.dataset.view === "reviews" && !workspace.hidden) $("reviewListTitle").focus();
   }
   async function request(path, options = {}, candidateKey) {
-    const session = epoch;
+    const session = epoch, access = candidateKey ?? key;
     const r = await fetch(endpoint + path, {...options,cache:"no-store",headers:{
-      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":candidateKey ?? key
+      authorization:"Bearer "+publicKey, apikey:publicKey, "x-review-key":access
     }});
     if (session !== epoch) throw new Error("El acceso ha cambiado.");
     if (!r.ok) {
       const data = await r.json().catch(()=>({}));
+      if (session !== epoch || (candidateKey === undefined && access !== key)) throw new Error("El acceso ha cambiado.");
       if (r.status === 401 && candidateKey === undefined) lock();
       throw Object.assign(new Error(data.error || "No se pudo completar la operación."), {status:r.status});
     }
@@ -12024,7 +12058,7 @@ const paymentReviews = (() => {
   }
   function beginReview(nextKind, replace = false) {
     if (!pendingChat?.valid() || uploading) return cancelChoice();
-    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind)) {
+    if (hasDraft() && (origin?.chatId !== pendingChat.chatId || nextKind !== kind || (origin && !origin.valid()))) {
       if (!replace) {
         $("reviewConflict").hidden = false;
         $("reviewConflictText").textContent = "Hay un borrador de " + labels[kind][0] +
@@ -12179,7 +12213,8 @@ const paymentReviews = (() => {
   }, {rootMargin:"160px"}) : null;
 
   function resetThumbnails(keepOriginals = false) {
-    previewVersion++;
+    // A late list refresh must not invalidate the active PDF page controls.
+    if (!$("reviewDialog").open) previewVersion++;
     thumbnailObserver?.disconnect();
     thumbnailLoads.abort();
     thumbnailLoads = new AbortController();
@@ -12414,6 +12449,8 @@ const paymentReviews = (() => {
   $("reviewDialog").oncancel=e=>{e.preventDefault();dismissPreview();};
   const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
   async function changeMark(row, action, column) {
+    const session = epoch, sourceScope = scope;
+    const current = (group = sourceScope) => session === epoch && kind === row.kind && scope === group;
     const stamp = row[column];
     const path = "/records/"+row.id+"/"+(stamp ? "undo-" : "")+action;
     let updated;
@@ -12422,13 +12459,17 @@ const paymentReviews = (() => {
       if (stamp) options.body = JSON.stringify({marked_at:stamp});
       updated = await (await request(path,options)).json();
     } catch (error) {
-      if (error.status === 409) await list(false,true);
-      throw error;
+      if (error.status === 409 && current()) await list(false,true);
+      if (current()) throw error;
+      return;
     }
-    if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
+    if (session !== epoch) return;
+    if (updated.is_archived && row.id === lastReceipt(row.kind)?.id) sessionStorage.removeItem(receiptKey(row.kind));
+    if (!current()) return;
     const reopened = row.is_archived && !updated.is_archived;
-    if (reopened && kind === row.kind) { scope = "active"; resetFilters(); }
-    await list(false, !reopened && kind === row.kind);
+    if (reopened) { scope = "active"; resetFilters(); }
+    await list(false, !reopened);
+    if (!current(reopened ? "active" : sourceScope)) return;
     const saved = $("review-" + row.id + "-" + column);
     if (saved && saved.checked === Boolean(updated[column])) saved.closest(".review-mark").classList.add("review-saved");
     const result = updated.is_archived ? "Completado. Puedes consultarlo en Archivados."
@@ -12845,6 +12886,9 @@ const paymentReviews = (() => {
     e.preventDefault();
     if (uploading) return;
     const note = selectedNote, files = proofs.files(), session = epoch, chat = origin;
+    const checkOrigin = () => {
+      if (chat !== origin || (chat && !chat.valid())) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+    };
     if (!note?.size || note.size > fileLimit || !files.length) return uploadStatus("Adjunta la nota y al menos un comprobante, de hasta 16 MB cada uno.");
     if (choice.open || $("reviewChatPicker")?.open || workspace.hidden || !role) return;
     uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
@@ -12855,13 +12899,14 @@ const paymentReviews = (() => {
         uploadStatus("Comprobando el chat de origen…");
         const adId = await adLookup;
         if (session !== epoch) return;
-        if (chat !== origin || !chat.valid()) throw new Error("El contacto cambió. Revisa el chat antes de continuar.");
+        checkOrigin();
         data.set("sourceConversationId",chat.chatId);
         if (kind === "sale" && adId) data.set("adId",adId);
       }
       if (files.length > 1) {
         uploadBatch ||= crypto.randomUUID();
         await stageFiles(requestId,uploadBatch,files.slice(1),uploadStatus,session);
+        checkOrigin();
         data.set("batch",uploadBatch); data.set("count",String(files.length-1));
       }
       uploadStatus("Guardando el folio…");
@@ -14694,7 +14739,7 @@ window.BormexShippingAddress = (() => {
     const correction = /\b(?:correccion|me equivoque|direccion incorrecta|otra direccion|no enviar|no envies|no es (?:ese|esa|mi)|cambio de (?:domicilio|direccion)|(?:cp|codigo postal|telefono) correcto|(?:domicilio|direccion) cambio)\b/.test(normalize(text));
     const strong = fields.phone || fields.email || fields.colony || fields.city || fields.state;
     return {
-      fields:conflict ? {} : fields,
+      fields:conflict ? {} : fields, correction,
       complete:!!(fields.street && fields.postalCode && strong && !conflict && !incomplete && !correction),
       related:!!(Object.keys(fields).length || conflict || incomplete || correction)
     };
@@ -14719,7 +14764,7 @@ window.BormexShippingAddress = (() => {
     return messages.map(row => ({
       id:row.m.id ?? "", at:row.m.at ?? "", text:row.m.text,
       when:Number.isFinite(row.time) ? dates.format(row.time) : "",
-      fields:row.fields, auto:row === choice
+      fields:row.fields, auto:row === choice, correction:row.correction && !row.m.manualOnly
     }));
   }
 
@@ -15105,8 +15150,19 @@ window.BormexShipping = (() => {
   function selectMessages(s,messages) {
     const rows = window.BormexShippingAddress.candidates({conversationId:s.conversationId,messages});
     s.candidate = rows.find(m => m.auto);
+    s.correction = rows.find(m => m.correction);
     s.addresses = new Map(rows.filter(m => Object.keys(m.fields).length).map(m => [String(m.id),m]));
     return s.candidate;
+  }
+
+  // A correction invalidates older address suggestions from every source,
+  // including a form and a past shipment. Never discard a manual draft.
+  function superseded(s,at) {
+    return !!s.correction && !(Date.parse(at)>Date.parse(s.correction.at));
+  }
+
+  function previousShipment(s) {
+    return s.overview.shipments.find(row=>["ready","pending"].includes(row.status));
   }
 
   function shortReference(text) {
@@ -15304,7 +15360,9 @@ window.BormexShipping = (() => {
     const {configured,canBuy} = s.overview;
     const note = s.applied ? "Datos recibidos por formulario. Revisa el domicilio antes de cotizar." :
       s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
-      s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." : s.overview.recipient ?
+      s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." :
+      superseded(s,previousShipment(s)?.createdAt) ? "El cliente indicó una corrección. Confirma el domicilio antes de cotizar." :
+      s.overview.recipient ?
       "Usamos los datos del último envío. Confirma la dirección con el cliente." : "Revisa que el nombre y el teléfono sean los de quien recibe.";
     const originReady = from.street && from.name && from.postalCode;
     return `${connection(s)}
@@ -15470,6 +15528,9 @@ window.BormexShipping = (() => {
     </section>`;
   }
 
+  const labelReady = item => item?.status === "ready" && item.hasLabel;
+  const trackingReady = item => item?.status === "ready" && item.tracking;
+
   function history(s) {
     const states = {ready:"Guía lista", pending:"En proceso", buying:"Compra en curso", failed:"Fallida", uncertain:"Por verificar"};
     return `<div class="ship-row"><h3>Guías de este chat</h3><button type="button" data-ship="reload">Recargar</button></div>
@@ -15479,18 +15540,18 @@ window.BormexShipping = (() => {
         <div class="ship-row"><strong>${esc(join([item.carrier,item.service]))}</strong><b>${price(item.amount)}</b></div>
         ${item.insured ? `<p>Protección solicitada · Valor declarado ${price(item.declaredValue)}</p>${premium(item)}` : ""}
         <p>${esc(item.recipientName)}${item.folio ? " · Folio "+esc(item.folio) : ""}</p>
-        ${item.tracking ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
+        ${trackingReady(item) ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
         ${item.message ? `<p>${esc(item.message)}</p>` : ""}
         ${["uncertain","buying"].includes(item.status) ? '<p class="ship-warn">Verifica el envío en Skydropx antes de comprar otra guía.</p>' : ""}
         <div class="ship-buttons">
-          ${item.hasLabel ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
-          ${item.hasLabel ? `<button type="button" data-ship="print" data-i="${index}">Imprimir</button>` : ""}
-          ${s.channel === "instagram" ? item.tracking ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar rastreo</button>` : "" :
-            item.hasLabel ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar guía</button>` : ""}
+          ${labelReady(item) ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
+          ${labelReady(item) ? `<button type="button" data-ship="print" data-i="${index}">Imprimir</button>` : ""}
+          ${s.channel === "instagram" ? trackingReady(item) ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar rastreo</button>` : "" :
+            labelReady(item) ? `<button type="button" data-ship="send-label" data-i="${index}">Enviar guía</button>` : ""}
           ${item.canRefresh ? `<button type="button" data-ship="refresh" data-i="${index}">Actualizar</button>` : ""}
           ${item.retryDraft ? `<button type="button" data-ship="retry-quote" data-i="${index}">Recuperar datos</button>` : ""}
         </div>
-        ${item.hasLabel ? '<small>Revisa el mensaje en el chat y pulsa Enviar para compartirlo.</small>' : ""}
+        ${labelReady(item) ? '<small>Revisa el mensaje en el chat y pulsa Enviar para compartirlo.</small>' : ""}
       </section>`).join("") || `<p class="ship-card">${s.unverified ? "El resultado de la compra está pendiente de verificación." : "Todavía no hay guías en este chat."}</p>`}`;
   }
 
@@ -15700,10 +15761,10 @@ window.BormexShipping = (() => {
 
     function freshest(s) {
       const latest=s.overview.form?.latest;
-      const last=s.overview.shipments.find(row=>["ready","pending"].includes(row.status));
+      const last=previousShipment(s);
       if (!latest?.address || s.dirty || s.restored || s.quote || s.overview.form.pending) return;
       const date=Date.parse(latest.submittedAt);
-      if (date<=Date.parse(last?.createdAt) || date<=Date.parse(s.overview.quotes?.[0]?.createdAt) ||
+      if (superseded(s,latest.submittedAt) || date<=Date.parse(last?.createdAt) || date<=Date.parse(s.overview.quotes?.[0]?.createdAt) ||
           (s.candidate?.auto && date<=Date.parse(s.candidate.at))) return;
       return latest;
     }
@@ -15798,10 +15859,11 @@ window.BormexShipping = (() => {
         }
         if (!s.draft) {
           const m = s.candidate;
-          const last = data.shipments.find(row => ["ready","pending"].includes(row.status));
-          s.autoFilled = m?.auto && (!data.recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
+          const last = previousShipment(s);
+          const recipient = superseded(s,last?.createdAt) ? null : data.recipient;
+          s.autoFilled = m?.auto && (!recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
           if (s.autoFilled) s.usedMessage = String(m.id);
-          s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : data.recipient || s.contact),
+          s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
           const latest=freshest(s);
           if (latest) fillForm(s,latest);
@@ -15849,8 +15911,10 @@ window.BormexShipping = (() => {
         readDraft(s);
         pendingDrafts.delete(s.draft);
         if (data.origin && !Object.values(s.draft.from).some(Boolean)) s.draft.from = address(data.origin);
-        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled) s.draft.to = address(data.recipient);
         s.overview = data;
+        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled && !superseded(s,previousShipment(s)?.createdAt)) {
+          s.draft.to = address(data.recipient);
+        }
         const latest=freshest(s);
         if (latest) fillForm(s,latest);
         render(s,"new","Equipo autorizado. Ya puedes consultar las guías de Ventas.");
@@ -16349,7 +16413,9 @@ window.BormexShipping = (() => {
             render(s,"history","Estado actualizado.");
             $(".ship-scroll").scrollTop = scroll;
           });
-        case "send-label": return stage(s,{labelId:item.id,tracking:item.tracking});
+        case "send-label":
+          if (s.channel==="instagram" ? !trackingReady(item) : !labelReady(item)) return;
+          return stage(s,{labelId:item.id,tracking:item.tracking});
         case "print": return run(s,"Preparando impresión…",() => print(s.conversationId,item.id,() => session===s),
           () => feedback("Si no se abrió la impresión, usa Descargar PDF."));
         case "pdf": return run(s,"Preparando PDF…",() => download(s.conversationId,item.id,() => session===s),() => {});
@@ -16685,6 +16751,10 @@ function wait(ms) {
 function resetRemoteSessionState({ clearData = false } = {}) {
   remoteSession++;
   remoteRequestVersion++;
+  // A login must never wait on the previous user's state request.
+  syncInFlight = null;
+  syncQueued = false;
+  serverAvailable = false;
   inboxSync.reset();
   inboxSearch.reset();
   leadIndex = null;
@@ -16709,6 +16779,21 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   markingRead.clear();
   activeConversationId = "";
   if (clearData) {
+    const saleForm = document.getElementById("saleForm");
+    if (saleForm) {
+      saleForm.reset();
+      saleForm.elements.date.value = today();
+      const submit = saleForm.querySelector('button[type="submit"]');
+      if (submit && saleSaveInFlight) {
+        submit.disabled = false;
+        submit.textContent = "Guardar venta";
+      }
+    }
+    saleSaveInFlight = false;
+    const csvInput = document.getElementById("csvInput");
+    if (csvInput) csvInput.value = "";
+    const importButton = document.getElementById("importCsv");
+    if (importButton) importButton.disabled = false;
     const filters = structuredClone(state.filters || defaultState.filters);
     state = { ...structuredClone(defaultState), filters };
   } else {
@@ -17010,10 +17095,10 @@ async function syncFromServer() {
   if (!panelCode && new URL(API_BASE || "/", location.href).origin !== location.origin) return false;
   if (syncInFlight) {
     syncQueued = true;
-    return syncInFlight;
+    return syncInFlight.catch(() => false);
   }
   const requestVersion = ++remoteRequestVersion;
-  syncInFlight = (async () => {
+  const request = syncInFlight = (async () => {
     const statePath = `/api/state?compact=1${lastCompactSyncAt ? `&since=${encodeURIComponent(lastCompactSyncAt)}` : ""}`;
     const needsSetup = !Object.keys(remoteConfig || {}).length;
     const [config, remoteState] = await Promise.all([
@@ -17049,7 +17134,7 @@ async function syncFromServer() {
   })();
   let changed = false;
   try {
-    changed = Boolean(await syncInFlight);
+    changed = Boolean(await request);
   } catch {
     if (requestVersion !== remoteRequestVersion || inboxSync.healthy()) return;
     serverAvailable = false;
@@ -17057,10 +17142,12 @@ async function syncFromServer() {
     remoteCoexistenceSetup = null;
     renderConnectionStatus(null, null);
   } finally {
-    syncInFlight = null;
-    if (syncQueued) {
-      syncQueued = false;
-      changed = Boolean(await syncFromServer()) || changed;
+    if (syncInFlight === request) {
+      syncInFlight = null;
+      if (syncQueued) {
+        syncQueued = false;
+        changed = Boolean(await syncFromServer()) || changed;
+      }
     }
   }
   return changed;
@@ -18485,8 +18572,8 @@ function renderSalesTable() {
           <td>${attributionText}</td>
           <td>
             <div class="table-actions">
-              <button class="secondary-button compact" data-edit-sale-ad="${sale.id}" type="button">Editar ID</button>
-              <button class="danger-button compact" data-delete="sales" data-id="${sale.id}" type="button">Eliminar</button>
+              <button class="secondary-button compact" data-edit-sale-ad="${escapeHtml(sale.id)}" type="button">Editar ID</button>
+              <button class="danger-button compact" data-delete="sales" data-id="${escapeHtml(sale.id)}" type="button">Eliminar</button>
             </div>
           </td>
         </tr>
@@ -18513,7 +18600,7 @@ function renderLeadsTable() {
           <td>${escapeHtml(lead.campaign)}</td>
           <td>${escapeHtml(lead.ad)}</td>
           <td>${escapeHtml(lead.adId || "")}</td>
-          <td><button class="danger-button" data-delete="leads" data-id="${lead.id}" type="button">Eliminar</button></td>
+          <td><button class="danger-button" data-delete="leads" data-id="${escapeHtml(lead.id)}" type="button">Eliminar</button></td>
         </tr>
       `,
     )
@@ -18540,7 +18627,8 @@ function renderSpendTable() {
           <td>${escapeHtml(spend.adId || "")}</td>
           <td>${money.format(Number(spend.spend || 0))}</td>
           <td>${spend.dailyBudget ? money.format(Number(spend.dailyBudget || 0)) : ""}</td>
-          <td><button class="danger-button" data-delete="spend" data-id="${spend.id}" type="button">Eliminar</button></td>
+          <td>${spend.source === "meta" ? '<span title="Historial protegido de Meta Ads">Meta Ads</span>' :
+            `<button class="danger-button" data-delete="spend" data-id="${escapeHtml(spend.id)}" type="button">Eliminar</button>`}</td>
         </tr>
       `,
     )
@@ -19737,6 +19825,7 @@ async function handleSaleSubmit(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (saleSaveInFlight) return;
+  const session = remoteSession;
   const data = Object.fromEntries(new FormData(form));
   const products = new FormData(form).getAll("products");
   if (!products.length) {
@@ -19753,6 +19842,10 @@ async function handleSaleSubmit(event) {
     sourceConversationId: data.sourceConversationId || "",
   };
 
+  if (!sale.phone || !(sale.amount > 0)) {
+    toast("Revisa el número de WhatsApp y escribe un monto mayor que cero.");
+    return;
+  }
   const manualAdId = normalizeAdId(data.adId);
   let saveMessage = "Venta registrada";
   if (manualAdId && isPhoneUsedAsAdId(manualAdId, sale.phone)) {
@@ -19779,13 +19872,13 @@ async function handleSaleSubmit(event) {
       submitButton.textContent = "Guardando...";
     }
     const saved = await saveSale(sale, saveMessage);
-    if (saved) {
+    if (session === remoteSession && saved) {
       form.reset();
       form.elements.date.value = today();
     }
   } finally {
-    saleSaveInFlight = false;
-    if (submitButton) {
+    if (session === remoteSession) saleSaveInFlight = false;
+    if (session === remoteSession && submitButton) {
       submitButton.disabled = false;
       submitButton.textContent = originalButtonText;
     }
@@ -19819,65 +19912,63 @@ function applyManualAdAttribution(sale, adIdInput, options = {}) {
 }
 
 async function saveSale(sale, message) {
+  const session = remoteSession;
   try {
-    if (serverAvailable) {
-      const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
-      applyRemoteState(remoteState);
-    } else {
-      const index = state.sales.findIndex((item) => item.id === sale.id);
-      if (index >= 0) state.sales[index] = { ...state.sales[index], ...sale };
-      else state.sales.push(sale);
-      saveState();
+    // Only preferences are stored locally. An in-memory edit would disappear on reload.
+    const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
+    if (session !== remoteSession) return false;
+    if (!remoteState.sales?.some(row => row.id === sale.id)) {
+      throw new Error("El servidor no confirmó esta venta. Revisa el historial antes de repetirla.");
     }
+    applyRemoteState(remoteState);
     render();
     toast(message);
     return true;
   } catch (error) {
+    if (session !== remoteSession) return false;
     if (isMetaQuotaError(error) && (await recoverSaleSaveAfterMetaQuota(sale))) {
+      if (session !== remoteSession) return false;
       render();
       toast("Venta registrada. Meta Ads sigue sin cuota, pero no bloqueó la venta.");
       return true;
     }
-    if (isMetaQuotaError(error)) toast(formatActionError(error));
-    else toast(`No se guardó la venta: ${formatActionError(error)}`);
+    if (session === remoteSession) toast("No se confirmó la venta. " + formatActionError(error));
     return false;
   }
 }
 
 function formatActionError(error) {
-  const message = String(error?.message || "intenta de nuevo");
   if (isMetaQuotaError(error)) {
-    return "Meta Ads agotó su cuota. Revisé el servidor y no pude confirmar la venta; recarga y revisa el historial antes de capturarla otra vez.";
+    return "Meta Ads agotó su cuota. Revisa el historial antes de capturar la venta otra vez.";
   }
-  return message;
+  return String(error?.message || "Intenta de nuevo.");
 }
 
+// A provider error can arrive after the sale was committed. Check only the
+// exact row on the server. A second POST can repeat the Meta conversion.
 async function recoverSaleSaveAfterMetaQuota(sale) {
-  if (await confirmRemoteSaleSaved(sale, { attempts: 5, delayMs: 350 })) return true;
-  try {
-    const remoteState = await api("/api/sales", { method: "POST", body: JSON.stringify(sale) });
-    applyRemoteState(remoteState);
-    return saleExistsInState(sale);
-  } catch {
-    return confirmRemoteSaleSaved(sale, { attempts: 4, delayMs: 650 });
-  }
+  return confirmRemoteSaleSaved(sale, { attempts: 5, delayMs: 350 });
 }
 
 async function confirmRemoteSaleSaved(sale, options = {}) {
-  if (!sale) return false;
+  if (!sale?.id) return false;
+  const session = remoteSession;
   const attempts = Math.max(1, Number(options.attempts || 3));
   const delayMs = Math.max(0, Number(options.delayMs || 400));
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await wait(delayMs * attempt);
+    if (session !== remoteSession) return false;
     try {
       const remoteState = await api("/api/state?compact=1");
+      if (session !== remoteSession) return false;
+      const saved = remoteState.sales?.find(row => row.id === sale.id);
+      if (!saved || (sale.adId != null && String(saved.adId || "") !== sale.adId)) continue;
       serverAvailable = true;
-      mergeRemoteState(remoteState);
-      lastCompactSyncAt = remoteState.serverTime || lastCompactSyncAt;
+      mergeRemoteState({ partial:true, sales:[saved] });
       saveState();
-      if (saleExistsInState(sale)) return true;
+      return true;
     } catch {
-      // Meta quota errors can arrive after the sale write; retry the read before giving up.
+      if (session !== remoteSession) return false;
     }
   }
   return false;
@@ -19930,17 +20021,12 @@ async function saveConversationPatch(patch, message) {
   if (!conversation) return;
   const updated = { ...conversation, ...patch };
   try {
-    if (serverAvailable) {
-      const { crmAvatarUrl: _avatar, ...details } = updated;
-      const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
-        method: "POST",
-        body: JSON.stringify(details),
-      });
-      applyRemoteState(remoteState);
-    } else {
-      state.conversations = (state.conversations || []).map((item) => (item.id === conversation.id ? updated : item));
-      saveState();
-    }
+    const { crmAvatarUrl: _avatar, ...details } = updated;
+    const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
+      method: "POST",
+      body: JSON.stringify(details),
+    });
+    applyRemoteState(remoteState);
     renderCrm();
     toast(message);
   } catch (error) {
@@ -20573,7 +20659,10 @@ function parseCsv(text) {
   row.push(current);
   if (row.some((cell) => cell.trim() !== "")) rows.push(row);
 
+  if (quoted) throw new Error("Faltan comillas de cierre en el CSV.");
   const [headers = [], ...records] = rows;
+  const shifted = records.findIndex(row => row.length !== headers.length);
+  if (shifted !== -1) throw new Error(`El registro ${shifted + 1} tiene un número de columnas distinto al encabezado.`);
   return records.map((record) =>
     headers.reduce((item, header, index) => {
       item[header.trim()] = record[index] ?? "";
@@ -20590,29 +20679,44 @@ function importCsv() {
     toast("Selecciona un CSV primero");
     return;
   }
+  const button = document.getElementById("importCsv");
+  if (button.disabled) return;
+  button.disabled = true;
+  const session = remoteSession;
   const reader = new FileReader();
+  reader.onerror = reader.onabort = () => {
+    if (session !== remoteSession) return;
+    button.disabled = false;
+    toast("No se pudo leer el CSV. Revisa el archivo.");
+  };
   reader.onload = async () => {
-    const rows = parseCsv(String(reader.result || ""));
-    const normalized = rows.map((row) => normalizeImportedRow(type, row));
     try {
-      if (serverAvailable) {
-        const remoteState = await api("/api/import", {
-          method: "POST",
-          body: JSON.stringify({ type, rows: normalized }),
-        });
-        applyRemoteState(remoteState);
-      } else {
-        state[type].push(...normalized);
-        saveState();
+      if (session !== remoteSession || input.files[0] !== file ||
+          document.getElementById("importType").value !== type) return;
+      const rows = parseCsv(String(reader.result || ""));
+      const normalized = rows.map((row) => normalizeImportedRow(type, row));
+      if (!normalized.length) return toast("El CSV no contiene registros para importar.");
+      if (type === "sales") {
+        const invalid = normalized.findIndex(row => !row.phone || !(row.amount > 0));
+        if (invalid >= 0) return toast(`Revisa el teléfono y el importe del registro ${invalid + 1}. No se importaron ventas.`);
       }
-      input.value = "";
+      const remoteState = await api("/api/import", {
+        method: "POST",
+        body: JSON.stringify({ type, rows: normalized }),
+      });
+      if (session !== remoteSession) return;
+      if (!Array.isArray(remoteState[type])) throw new Error("El servidor no confirmó la importación.");
+      applyRemoteState(remoteState);
+      if (input.files[0] === file) input.value = "";
       render();
       toast(`Importados ${normalized.length} registros`);
     } catch (error) {
-      toast(error.message);
+      if (session === remoteSession) toast("No se confirmó la importación. " + error.message);
+    } finally {
+      if (session === remoteSession) button.disabled = false;
     }
   };
-  reader.readAsText(file);
+  try { reader.readAsText(file); } catch { reader.onerror(); }
 }
 
 function normalizeImportedRow(type, row) {
@@ -20830,13 +20934,14 @@ document.addEventListener("submit", (event) => {
 
 async function deleteRecord(collection, id) {
   try {
-    if (serverAvailable) {
-      const remoteState = await api(`/api/records/${collection}/${encodeURIComponent(id)}`, { method: "DELETE" });
-      applyRemoteState(remoteState);
-    } else {
-      state[collection] = state[collection].filter((item) => item.id !== id);
-      saveState();
+    const remoteState = await api(`/api/records/${collection}/${encodeURIComponent(id)}`, { method: "DELETE" });
+    const deleted = remoteState.deleted;
+    const confirmed = deleted?.collection === collection && deleted.id === id;
+    const fullList = !remoteState.partial && Array.isArray(remoteState[collection]);
+    if (!confirmed && !(fullList && !remoteState[collection].some(row => row.id === id))) {
+      throw new Error("El servidor no confirmó la eliminación.");
     }
+    applyRemoteState(remoteState);
     render();
     toast("Registro eliminado");
   } catch (error) {
