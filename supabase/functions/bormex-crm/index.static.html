@@ -3558,52 +3558,94 @@ body:is([data-view="sales"], [data-view="reviews"]) {
 
 </style>
     <style>
-/* Keep the inbox and confirmation views on the same short easing curve.
-   Only stable panels or controls with an explicit open state get entrance effects. */
+#crmView #chatRows.has-chat-matches::before,
+#crmView #messageSearchResults h3 {
+  display:block; margin:0; padding:12px 13px 8px; font-size:14px; font-weight:600; color:#006b58;
+}
+#crmView #chatRows.has-chat-matches::before { content:"Chats"; }
+#crmView #chatRows.limit-chat-matches .stage-row:nth-child(n+5),
+#crmView #chatRows.limit-chat-matches [data-stage-more] { display:none; }
+#crmView #messageSearchResults { border-top:1px solid #e2e9ea; padding-bottom:12px; }
+#crmView #messageSearchResults .search-info { margin:6px 13px 12px; font-size:13px; color:#54656f; }
+#crmView :is([data-message-more],[data-expand-chats]) {
+  display:block; margin:6px auto 12px; padding:8px 15px; min-height:34px; font-size:13px;
+  background:#e5f5ef; color:#006653; border-radius:18px; border:none;
+}
+#crmView .message-search-hit {
+  display:grid; gap:5px; width:100%; padding:12px 13px; text-align:left;
+  background:transparent; color:#111b21; border:0; border-radius:11px; box-shadow:none;
+}
+#crmView .message-search-hit:hover { background:#f3f6f7; }
+#crmView .message-search-hit[aria-current=true] { background:#e3f4ef; }
+#crmView .message-search-hit[aria-busy=true] { opacity:.65; cursor:progress; }
+#crmView .hit-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
+#crmView .hit-title strong { flex:1; min-width:0; font-size:15px; font-weight:600; }
+#crmView .hit-title time { flex:none; font-size:11px; color:#54656f; }
+#crmView .hit-snippet { overflow-wrap:anywhere; font-size:13px; line-height:1.43; color:#334954; }
+#crmView .hit-meta { font-size:12px; color:#006b58; }
+#crmView :is(.hit-title strong,.hit-meta) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#crmView :is(.hit-snippet,.is-message-target) mark { background:#ffe58c; color:#18272c; border-radius:3px; }
+#crmView .message-bubble.is-message-target { outline:2px solid #088471; outline-offset:3px; }
+#crmView .search-gap { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin:10px 0; }
+#crmView .search-gap button { background:#fff; color:#006653; }
+@media (prefers-reduced-motion:no-preference) {
+  #crmView .message-bubble.is-message-target { animation:message-found .65s cubic-bezier(.22,1,.36,1); }
+  @keyframes message-found {
+    from { box-shadow:0 0 0 0 #08847155; }
+    to { box-shadow:0 0 0 14px #08847100; }
+  }
+}
+
+</style>
+    <style>
+/* Short responses to touch, gentler travel for larger surfaces. Keep
+   elements in the layout and let native dialogs manage focus and dismissal. */
 @keyframes crm-view-enter {
-  from { opacity: .68; transform: translateY(var(--crm-entry, 6px)); }
+  from { opacity: .65; transform: translateY(var(--crm-entry, 7px)); }
 }
 @keyframes crm-pop {
-  from { opacity: 0; transform: translateY(var(--crm-pop-y, 5px)) scale(.965); }
+  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.925); }
 }
 @keyframes crm-surface {
-  from { opacity: .38; transform: translateY(9px) scale(.988); }
+  from { opacity: .3; transform: translateY(15px) scale(.974); }
 }
 @keyframes crm-fade { from { opacity: 0; } }
 @keyframes crm-side {
-  from { opacity: .66; transform: translateX(var(--crm-slide, 18px)); }
+  from { opacity: .66; transform: translateX(var(--crm-slide, 25px)); }
 }
 @keyframes crm-icon {
-  from { opacity: .55; scale: .84; }
-  65% { scale: 1.035; }
+  from { opacity: .45; scale: .72; }
+  68% { scale: 1.045; }
 }
 @keyframes crm-lift {
-  from { opacity: .48; transform: translateY(5px); }
+  from { opacity: .42; transform: translateY(7px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   body {
-    --crm-ease: cubic-bezier(.22, 1, .36, 1);
-    --crm-control: 180ms var(--crm-ease);
+    --crm-ease: cubic-bezier(.18,.82,.21,1);
+    --crm-spring: cubic-bezier(.21,.93,.24,1.06);
+    --crm-control: 175ms var(--crm-ease);
+    --crm-release: 275ms var(--crm-spring);
   }
 
   @keyframes sidebar-enter { from { transform: translateX(-100%); } }
-  @keyframes sidebar-shade { from { opacity: 0; } }
-  #sidebarDrawer[open] { animation: sidebar-enter 190ms var(--crm-ease, ease-out); }
-  #sidebarDrawer[open]::backdrop { animation: sidebar-shade 160ms ease-out; }
+  #sidebarDrawer[open] { animation: sidebar-enter 305ms var(--crm-ease); }
+  #sidebarDrawer[open]::backdrop { animation: crm-fade 205ms ease-out; }
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item {
     transition: color var(--crm-control), background-color var(--crm-control),
-      box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-control);
+      box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-release);
   }
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item:active { scale: .96; }
   :is(#crmView, #guestCrmView, #reviewsView).active {
-    animation: crm-view-enter 220ms var(--crm-ease);
+    animation: crm-view-enter 265ms var(--crm-ease);
   }
-  #crmView.active, #guestCrmView.active { --crm-entry: -6px; }
-  .nav-item.active:is([data-view="crm"], [data-view="reviews"]) svg { animation: crm-icon 220ms var(--crm-ease); }
+  #crmView.active, #guestCrmView.active { --crm-entry: -7px; }
+  .nav-item.active:is([data-view="crm"], [data-view="reviews"]) svg { animation: crm-icon 265ms var(--crm-ease); }
 
-  #stageFilters { position: relative; isolation: isolate; }
-  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before {
+  #stageFilters, #crmView .inbox-read-filters { position: relative; isolation: isolate; }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before,
+  #crmView .inbox-read-filters.has-stage-highlight::before {
     content: "";
     position: absolute;
     inset: 0 auto auto 0;
@@ -3614,69 +3656,112 @@ body:is([data-view="sales"], [data-view="reviews"]) {
     height: var(--crm-stage-height);
     transform: translate(var(--crm-stage-x), var(--crm-stage-y));
     background: #dcf8e7;
-    transition: transform var(--crm-stage-duration) var(--crm-ease), width var(--crm-stage-duration) var(--crm-ease),
-      height var(--crm-stage-duration) var(--crm-ease);
+    box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #12856912;
+    transition: transform var(--crm-stage-duration) var(--crm-ease),
+      width var(--crm-stage-duration) var(--crm-ease), height var(--crm-stage-duration) var(--crm-ease);
   }
-  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"] {
-    background: transparent;
-  }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"],
+  #crmView .inbox-read-filters.has-stage-highlight .chat-filter-chip { background: transparent; }
+  #crmView .inbox-read-filters.has-stage-highlight .chat-filter-chip.active { border-color: transparent; }
+  #crmView .message-bubble.inbound { transform-origin: left bottom; }
+  #crmView .message-bubble.outbound { transform-origin: right bottom; }
 
   #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
-    .message-tools button, .message-reactions, .message-quote, #sendApiButton),
-  #stageBar button, #stageDialog button, #reactionPicker button, #mediaGallery button, #contactPhotoDialog button {
-    transition: scale var(--crm-control), transform var(--crm-control), color var(--crm-control),
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton, #recordVoice,
+    [data-ship-address], #forwardBar button),
+  #stageBar button, #stageDialog button, #reactionPicker button,
+  dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog) button {
+    transition: scale var(--crm-release), transform var(--crm-control), color var(--crm-control),
       background-color var(--crm-control), border-color var(--crm-control), box-shadow var(--crm-control);
   }
   #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
-    .message-tools button, .message-reactions, .message-quote, #sendApiButton):not(:disabled):active,
-  #stageBar button:not(:disabled):active, #stageDialog button:not(:disabled):active, #reactionPicker button:active,
-  #mediaGallery button:active, #contactPhotoDialog button:not(:disabled):active { scale: .955; }
-  #crmView .composer-pill { transition: border-color var(--crm-control), box-shadow var(--crm-control); }
-  #crmView .composer-pill:focus-within { box-shadow: 0 0 0 2px #0080690b; }
-  #crmView .inbox-search-wrap svg { transition: color var(--crm-control), transform var(--crm-control); }
-  #crmView .inbox-search-wrap:focus-within svg { color: #008069; transform: translateX(2px); }
-  #crmView .conversation-item, #stagePreview [role="option"] { transition: background-color var(--crm-control); }
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton,
+    [data-ship-address], #forwardBar button):not(:disabled):active,
+  #stageBar:not(.is-dragging) button:not(:disabled):active, #stageDialog button:not(:disabled):active,
+  #reactionPicker button:active,
+  dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog)
+    button:not(:disabled):active {
+    scale: .956;
+    transition-duration: 75ms;
+  }
+  #crmView :is(.composer-pill, .crm-search, #threadSearch), #shippingPane :is(input, select, textarea) {
+    transition: border-color var(--crm-control), box-shadow var(--crm-control), background-color var(--crm-control);
+  }
+  #crmView .composer-pill:focus-within { box-shadow: 0 0 0 2px #00806921; }
+  #crmView .crm-search:focus { background: #fff; box-shadow: 0 0 0 3px #00806922, inset 0 0 0 1px #00806988; }
+  #crmView .inbox-search-wrap svg { transition: color var(--crm-control), transform var(--crm-release); }
+  #crmView .inbox-search-wrap:focus-within svg { color: #008069; transform: translateX(2px) scale(1.06); }
+  #crmView :is(.conversation-item, .message-search-hit), #stagePreview [role="option"] {
+    transition: background-color var(--crm-control), box-shadow var(--crm-control);
+  }
+  #crmView :is(.conversation-item, .message-search-hit):active { background-color: #e5f4ef; }
+  #crmView :is(.chat-icon-button, [data-open-avatar]) svg, #reactionPicker [data-more] svg {
+    transition: transform var(--crm-release);
+  }
 
   #crmView .chat-popover[open] .chat-popover-content, #stagePreview:not([hidden]), #reactionPicker:not([hidden]) {
-    transform-origin: top center;
-    --crm-pop-y: -4px;
-    animation: crm-pop 185ms var(--crm-ease);
+    transform-origin: top right;
+    animation: crm-pop 245ms var(--crm-spring);
   }
+  #stagePreview:not([hidden]) { transform-origin: top center; }
   #crmView .reply-box .chat-popover[open] .chat-popover-content {
     transform-origin: bottom left;
-    --crm-pop-y: 5px;
+    --crm-pop-y: 6px;
   }
   #reactionPicker:not([hidden]) { transform-origin: center; --crm-pop-y: 2px; }
-  #crmView :is(.composer-quote, #threadSearchBar, #replyRecording):not([hidden]) {
-    animation: crm-lift 180ms var(--crm-ease);
-  }
-  #crmView #replyFilePreview:not([hidden]) { animation: crm-surface 220ms var(--crm-ease); }
-  #crmView #crmContactPanel:not([hidden]) { animation: crm-side 240ms var(--crm-ease); }
-  #crmView :is(#sendApiButton, #recordVoice):not([hidden]) { animation: crm-icon 185ms var(--crm-ease); }
-  :is(#stageDialog, #contactPhotoDialog, #replyCamera)[open] { animation: crm-surface 260ms var(--crm-ease); }
-  :is(#stageDialog, #contactPhotoDialog, #replyCamera, #mediaGallery)[open]::backdrop,
-  #mediaGallery[open] { animation: crm-fade 180ms var(--crm-ease); }
+  #crmView :is(.composer-quote, #forwardBar, #replyRecording):not([hidden]),
+  #reactionPicker .reaction-more:not([hidden]) { animation: crm-lift 210ms var(--crm-ease); }
+  #crmView #threadSearchBar:not([hidden]) { --crm-entry: -8px; animation: crm-view-enter 225ms var(--crm-ease); }
+  #crmView #replyFilePreview:not([hidden]) { animation: crm-surface 265ms var(--crm-ease); }
+  #crmView #crmContactPanel:not([hidden]) { animation: crm-side 280ms var(--crm-ease); }
+  #crmView :is(#sendApiButton, #recordVoice):not([hidden]) { animation: crm-icon 245ms var(--crm-ease); }
+  dialog:is(#stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer)[open] { animation: crm-surface 320ms var(--crm-spring); }
+  dialog:is(#stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer, #mediaGallery)[open]::backdrop,
+  #mediaGallery[open] { animation: crm-fade 205ms var(--crm-ease); }
+  #teamDialog[open][data-pane="detail"] .team-main { animation: crm-side 255ms var(--crm-ease); }
 }
 
 @media (prefers-reduced-motion: no-preference) and (max-width: 760px) {
-  #crmView .crm-shell.thread-open .crm-thread-panel { animation: crm-side 230ms var(--crm-ease); }
-  #crmView .crm-shell:not(.thread-open) .crm-list-panel {
-    --crm-slide: -14px;
-    animation: crm-side 220ms var(--crm-ease);
+  #crmView .crm-shell.thread-open > .crm-thread-panel { animation: crm-side 280ms var(--crm-ease); }
+  #crmView .crm-shell:not(.thread-open) > .crm-list-panel {
+    --crm-slide: -19px;
+    animation: crm-side 265ms var(--crm-ease);
   }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 740px) {
+  #teamDialog[open][data-pane="list"] aside { --crm-slide: -19px; animation: crm-side 255ms var(--crm-ease); }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   #reactionPicker .reaction-line button:not(:active):hover, #crmView .emoji-picker button:not(:active):hover {
-    scale: 1.09;
+    scale: 1.13;
+  }
+  #crmView :is(.chat-icon-button, [data-open-avatar]):not(:active):hover svg {
+    transform: translateY(-1px) scale(1.06);
   }
 }
 
-/* Include the existing view, sidebar, feedback and status transitions. */
+/* Keep a solid fallback when glass, contrast or motion effects are disabled.
+   Only small overlays use blur, never the scrolling chat or its messages. */
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports (backdrop-filter: blur(1px)) {
+    #crmView .chat-popover .chat-popover-content, #reactionPicker, #stagePreview {
+      background-color: rgb(255 255 255 / 91%);
+      backdrop-filter: blur(16px) saturate(1.2);
+      box-shadow: inset 0 1px 0 #fff, 0 3px 7px #0b141a0b, 0 10px 30px #0b141a24;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"])
     :is(.app-shell, .sidebar, .sidebar *, .topbar, .view.active, .toast),
   #crmView *, #crmView *::before, #crmView *::after,
-  #reactionPicker, #reactionPicker *, #mediaGallery, #mediaGallery *, #contactPhotoDialog, #contactPhotoDialog * {
+  :is(#sidebarDrawer, #stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer, #mediaGallery)::backdrop,
+  :is(#reactionPicker, #mediaGallery, #contactPhotoDialog, #messageToolDialog, #teamDialog, #teamViewer),
+  :is(#reactionPicker, #mediaGallery, #contactPhotoDialog, #messageToolDialog, #teamDialog, #teamViewer) * {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
@@ -3689,6 +3774,7 @@ body:is([data-view="sales"], [data-view="reviews"]) {
    actual button size, including when the labels wrap on a phone. */
 #reviewsView {
   --review-ease: cubic-bezier(.22, 1, .36, 1);
+  --review-spring: cubic-bezier(.22, .9, .29, 1.09);
   scroll-margin-top: 120px;
 }
 #reviewsView .review-tabs {
@@ -3705,83 +3791,104 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   pointer-events: none;
   border-radius: .5rem;
   background: var(--surface-strong);
-  box-shadow: 0 1px 5px color-mix(in srgb, var(--primary) 24%, transparent);
+  box-shadow: inset 0 1px 0 #ffffff90, 0 1px 2px #12273112,
+              0 3px 8px color-mix(in srgb, var(--primary) 12%, transparent);
   z-index: -1;
 }
 #reviewsView .review-tabs-ready button[aria-pressed="true"] {
   background: transparent;
   box-shadow: none;
 }
+#reviewsView .review-attachment:focus-within { box-shadow: var(--ring); }
+#reviewsView .review-mark[aria-busy] { cursor: progress; opacity: .8; }
+#reviewsView .review-zoom-stage { transform-origin: 0 0; }
+#reviewsView :is(.review-progress, #reviewZoomLevel, #reviewPageNumber) { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: no-preference) {
   #reviewsView .review-tabs-ready::before {
-    transition: transform 260ms var(--review-ease), width 260ms var(--review-ease), height 260ms var(--review-ease);
+    transition: transform 315ms var(--review-spring), width 315ms var(--review-spring),
+                height 315ms var(--review-spring), box-shadow 220ms ease;
   }
-  #reviewsView :is(button, .secondary-button, .review-mark, .review-attachment) {
-    transition: transform 180ms var(--review-ease), box-shadow 180ms ease, opacity 150ms ease,
+  #reviewsView :is(button, .secondary-button, .review-mark, .review-attachment, .review-local-file, select) {
+    transition: transform 245ms var(--review-spring), box-shadow 180ms ease, opacity 150ms ease,
                 border-color 180ms ease, background-color 180ms ease, color 160ms ease;
   }
-  #reviewsView :is(button:enabled, .secondary-button, .review-mark:has(input:enabled)):active {
+  #reviewsView :is(button:enabled, a.secondary-button, .review-local-file, .review-mark:has(input:enabled)):active {
     transform: scale(.975);
-    transition-duration: 85ms;
+    transition: transform 75ms ease-out;
   }
-  #reviewsView .review-attachment:focus-within {
-    box-shadow: var(--ring);
+  #reviewsView :is([data-review-kind] svg:last-child, [data-review-size] svg, .review-chat-media b) {
+    transition: transform 250ms var(--review-spring), background-color 155ms ease;
   }
-  #reviewsView .review-mark[aria-busy] {
-    cursor: progress;
-    opacity: .8;
+  #reviewsView [data-review-size][aria-pressed="true"] svg {
+    transform: scale(1.14);
   }
   #reviewsView .review-saved {
-    animation: review-mark-saved 380ms ease-out;
+    animation: review-mark-saved 520ms ease-out;
   }
-  #reviewsView .review-saved.done input {
-    animation: review-check 240ms var(--review-ease);
+  #reviewsView .review-saved.done input,
+  #reviewsView [data-review-pick][aria-pressed="true"] b {
+    animation: review-check 295ms var(--review-ease);
+  }
+  #reviewsView .review-saved :is(.review-step-status, time),
+  #reviewsView .review-row:has(.review-saved) .review-progress,
+  #reviewsView .review-proof-in,
+  #reviewsView #reviewNoteSelection:not([hidden]),
+  #reviewsView #reviewConflict:not([hidden]) {
+    animation: review-arrive 195ms var(--review-ease) backwards;
   }
   #reviewsView #reviewWorkspace:not([hidden]) > .panel,
   #reviewsView .review-arrival {
-    animation: review-arrive 220ms var(--review-ease) backwards;
+    animation: review-arrive 255ms var(--review-ease) backwards;
   }
-  #reviewsView #reviewListPanel, #reviewsView .review-arrival:nth-child(2) { animation-delay: 20ms; }
-  #reviewsView .review-arrival:nth-child(3) { animation-delay: 36ms; }
-  #reviewsView .review-arrival:nth-child(4) { animation-delay: 48ms; }
+  #reviewsView #reviewListPanel { animation-delay: 24ms; }
   #reviewsView .review-file-frame[aria-busy] {
     animation: review-wait 950ms ease-in-out 180ms infinite alternate;
   }
   #reviewsView .review-loaded canvas,
   #reviewsView .review-thumbnail:not([hidden]),
-  #reviewsView .review-selected-proofs li:last-child,
+  #reviewsView .review-chat-media img[src],
   #reviewsView .review-zoom-stage img {
     animation: review-show 180ms ease-out;
   }
   #reviewsView dialog[open] {
-    animation: review-present 260ms var(--review-ease);
+    animation: review-present 285ms var(--review-ease);
   }
   #reviewsView dialog[open]::backdrop {
     animation: review-show 200ms ease-out;
+  }
+  #reviewsView #reviewChatPicker.review-handoff[open],
+  #reviewsView #reviewChatPicker.review-handoff[open]::backdrop { animation: none; }
+  #reviewsView .review-handoff[open] :is(header > div, .review-chat-scroll, footer) {
+    --review-shift: 12px;
+    animation: review-arrive 230ms var(--review-ease);
   }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   #reviewsView .review-file-tile:enabled:hover:not(:active),
+  #reviewsView :is([data-review-pick], [data-review-kind]):enabled:hover:not(:active),
   #reviewsView .review-mark:has(input:enabled):hover:not(:active) {
     box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 12%, transparent);
     transform: translateY(-1px);
   }
+  #reviewsView [data-review-kind]:hover svg:last-child { transform: translateX(3px); }
 }
 
 @keyframes review-present {
-  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  from { opacity: .1; transform: translateY(10px) scale(.945); }
+  72% { opacity: 1; transform: translateY(-1px) scale(1.002); }
 }
 @keyframes review-arrive {
-  from { opacity: .2; transform: translateY(4px); }
+  from { opacity: .28; transform: translate(var(--review-shift, 0), 5px); }
 }
 @keyframes review-mark-saved {
   from { box-shadow: var(--ring); }
 }
 @keyframes review-check {
-  from { transform: scale(.82); }
-  65% { transform: scale(1.06); }
+  from { transform: scale(.72); }
+  52% { transform: scale(1.09); }
+  78% { transform: scale(.985); }
 }
 @keyframes review-show { from { opacity: 0; } }
 @keyframes review-wait { to { opacity: .6; } }
@@ -3854,9 +3961,6 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   #reviewUpload .review-attachment { flex-basis:100%; }
   #reviewKindDialog { padding:16px; }
   #reviewKindDialog [data-review-kind] { padding:14px 10px; gap:9px; }
-}
-@media(prefers-reduced-motion:no-preference) {
-  #reviewKindDialog[open] { animation: showMessageTool .16s ease-out; }
 }
 
 </style>
@@ -4732,7 +4836,7 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
               </header>
               <div class="inbox-search-wrap">
                 <i data-lucide="search"></i>
-                <input id="crmSearch" class="crm-search" type="search" aria-label="Buscar chats en todos los estatus" placeholder="Buscar en todos los estatus" autocomplete="off" />
+                <input id="crmSearch" class="crm-search" type="search" aria-label="Buscar chats y mensajes en todos los estatus" placeholder="Buscar chats y mensajes" autocomplete="off" />
               </div>
               <div class="inbox-read-filters" aria-label="Filtrar por lectura">
                 <button class="chat-filter-chip active" data-read-filter="all" aria-pressed="true" type="button">Todos</button>
@@ -4747,7 +4851,10 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
                   <option value="all">Todos los canales</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="instagram">Instagram</option>
                 </select>
               </div>
-              <div class="conversation-list" id="conversationList" aria-label="Conversaciones"></div>
+              <div class="conversation-list" id="conversationList" aria-label="Conversaciones">
+                <div id="chatRows"></div>
+                <section id="messageSearchResults" aria-label="Mensajes encontrados" hidden></section>
+              </div>
             </div>
             <div class="crm-thread-panel">
               <div class="thread-header" id="threadHeader"></div>
@@ -9573,11 +9680,12 @@ window.reviewChatPicker = (() => {
     try { s.onChoose(files); } finally { handoff = null; }
   }
 
-  function open({chatId,name,slot,valid,onChoose}) {
+  function open({chatId,name,slot,valid,onChoose,glide}) {
     close();
     if (!chatId || !valid() || !["note","proof"].includes(slot)) return;
     const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,seed:handoff};
     dialog.dataset.slot = slot;
+    dialog.classList.toggle("review-handoff", Boolean(handoff));
     const title = slot === "note" ? "Elige la nota" : "Elige los comprobantes";
     const kind = document.body.dataset.reviewKind === "supplement" ? "Complemento" : "Venta";
     dialog.innerHTML = `<header><div><h2 id="reviewPickerTitle" tabindex="-1" autofocus>${title}</h2>
@@ -9611,15 +9719,19 @@ window.reviewChatPicker = (() => {
     const filters = dialog.querySelectorAll("[data-review-filter]");
     for (const filter of filters) filter.onclick = () => {
       if (!active(s) || s.busy) return;
+      const changed = s.filter !== filter.dataset.reviewFilter;
       filters.forEach(button => button.setAttribute("aria-pressed",String(button === filter)));
       s.filter = filter.dataset.reviewFilter;
       scroll.scrollTop = 0;
       paint(s);
+      if (changed) glide?.(scroll,{opacity:.55,transform:"translateY(5px)"},180);
     };
     const size = $("[data-review-size]");
     size.onclick = () => {
       const large = scroll.classList.toggle("review-chat-large");
       size.setAttribute("aria-pressed",String(large));
+      // Animate the visible viewport only. The grid may contain years of media.
+      glide?.(scroll,{opacity:.7,transform:large ? "scale(.97)" : "scale(1.025)"},210);
     };
     $("[data-review-use]").onclick = () => choose(s);
     const meta = getConversationMessageState(chatId);
@@ -9687,6 +9799,36 @@ const paymentReviews = (() => {
     }
   }
   const $ = id => document.getElementById(id);
+  // Motion never owns the focus, the file URL or the completion of an action.
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const moving = new Map();
+  function stopMotion() {
+    for (const animation of moving.values()) animation.cancel();
+    moving.clear();
+  }
+  reduceMotion.addEventListener?.("change", stopMotion);
+  function glide(node, from, duration = 230) {
+    if (reduceMotion.matches || !node?.animate || !node.isConnected) return;
+    moving.get(node)?.cancel();
+    const animation = node.animate([from, {transform:"none", opacity:1}], {
+      duration, easing:"cubic-bezier(.2,.86,.24,1)"
+    });
+    moving.set(node, animation);
+    animation.onfinish = animation.oncancel = () => {
+      if (moving.get(node) === animation) moving.delete(node);
+    };
+  }
+  // Only interpolate visible records that actually moved after a mark.
+  function recordPositions(area) {
+    const positions = new Map();
+    if (reduceMotion.matches) return positions;
+    for (const item of area.children) {
+      const box = item.getBoundingClientRect();
+      if (box.top >= innerHeight) break;
+      if (box.bottom > 0) positions.set(item.dataset.recordId, {item,top:box.top});
+    }
+    return positions;
+  }
   const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
   const message = text => { $("reviewMessage").textContent = text; };
   const uploadStatus = text => { $("reviewUploadStatus").textContent = text; };
@@ -9695,7 +9837,7 @@ const paymentReviews = (() => {
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
-  let previewVersion = 0, pdfTask;
+  let previewVersion = 0, pdfTask, previewSource;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
@@ -9720,6 +9862,8 @@ const paymentReviews = (() => {
   }
   function closePreview() {
     previewVersion++;
+    previewSource = null;
+    moving.get($("reviewPreview").firstElementChild)?.cancel();
     pdfTask?.destroy().catch(()=>{});
     pdfTask = null;
     $("reviewPages").hidden = true;
@@ -9836,6 +9980,7 @@ const paymentReviews = (() => {
     showOrigin();
   }
   function leave() {
+    stopMotion();
     pendingChat = null;
     startSelection = false;
     if (choice.open) choice.close();
@@ -9904,7 +10049,7 @@ const paymentReviews = (() => {
       !workspace.hidden && !uploading && document.body.dataset.view === "reviews" && chat.valid();
     if (!valid()) return uploadStatus("Vuelve a abrir el chat para seleccionar sus archivos.");
     window.reviewChatPicker.open({
-      chatId:chat.chatId, name:chat.name, slot, valid,
+      chatId:chat.chatId, name:chat.name, slot, valid, glide,
       onChoose(files) {
         if (!valid() || !files.length) return;
         if (slot === "note") {
@@ -9973,13 +10118,16 @@ const paymentReviews = (() => {
   }
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
+    const changing = b.getAttribute("aria-pressed") !== "true";
+    const shift = b.dataset.kind === "sale" || b.dataset.scope === "active" ? -12 : 12;
     if (b.dataset.kind && kind !== b.dataset.kind) {
       if (hasDraft() && !window.confirm("Hay archivos sin enviar. ¿Descartar el borrador de "+labels[kind][0]+" y cambiar de tipo?")) return;
       form.reset();
       selectKind(b.dataset.kind);
+      glide($("reviewUploadTitle"), {opacity:.5,transform:"translateX("+shift+"px)"});
     }
     if (b.dataset.scope) { scope = b.dataset.scope; resetFilters(); }
-    message(""); list();
+    message(""); list(false, !changing, changing ? shift : 0);
   });
   $("reviewFilters").onchange = () => { message(""); list(); };
   function button(label, action) {
@@ -10059,7 +10207,7 @@ const paymentReviews = (() => {
 
   function attachmentTile(row,slot,name,type,label,thumbnails) {
     const path = "/records/"+row.id+"/"+slot;
-    const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label));
+    const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label,null,tile));
     tile.className = "review-file-tile";
     tile.setAttribute("aria-label", "Ver "+label.toLowerCase());
     tile.title = name;
@@ -10091,6 +10239,7 @@ const paymentReviews = (() => {
     const stage = viewport.firstElementChild;
     const media = stage?.firstElementChild;
     if (!media || !viewport.clientWidth || !viewport.clientHeight) return;
+    const before = !reduceMotion.matches && index !== zoomIndex && stage.getBoundingClientRect();
     const oldWidth = stage.offsetWidth, oldHeight = stage.offsetHeight;
     const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - stage.offsetLeft) / Math.max(oldWidth, 1);
     const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - stage.offsetTop) / Math.max(oldHeight, 1);
@@ -10102,6 +10251,7 @@ const paymentReviews = (() => {
       width = w * fit;
       height = h * fit;
     }
+    if (before) moving.get(stage)?.cancel();
     zoomIndex = index;
     const factor = zoomLevels[index];
     stage.style.width = Math.round(width * factor)+"px";
@@ -10113,6 +10263,15 @@ const paymentReviews = (() => {
     }
     viewport.scrollLeft = index ? stage.offsetLeft + centerX * stage.offsetWidth - viewport.clientWidth / 2 : 0;
     viewport.scrollTop = index ? stage.offsetTop + centerY * stage.offsetHeight - viewport.clientHeight / 2 : 0;
+    // The final scroll position is ready immediately. Repeated zooms start
+    // from the current visible frame, including any in-flight transform.
+    if (before?.width && before.height) {
+      const after = stage.getBoundingClientRect();
+      if (after.width && after.height) {
+        const x = before.left - after.left, y = before.top - after.top;
+        glide(stage,{transform:`translate(${x}px,${y}px) scale(${before.width/after.width},${before.height/after.height})`},200);
+      }
+    }
     $("reviewZoomLevel").textContent = Math.round(factor * 100)+"%";
     $("reviewZoomOut").disabled = index === 0;
     $("reviewZoomFit").disabled = index === 0;
@@ -10144,6 +10303,7 @@ const paymentReviews = (() => {
       pdfTask = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
       const doc = await pdfTask.promise;
       if (!active()) return;
+      let currentPage = 0;
       async function draw(number) {
         prev.disabled = next.disabled = true;
         const page = await doc.getPage(number);
@@ -10165,12 +10325,15 @@ const paymentReviews = (() => {
         prev.onclick = () => draw(number-1).catch(failed);
         next.onclick = () => draw(number+1).catch(failed);
         sizePreview(0);
+        const shift = currentPage ? Math.sign(number - currentPage) * 14 : 0;
+        glide(canvas,{opacity:.35,transform:"translateX("+shift+"px)"},180);
+        currentPage = number;
       }
       await draw(1);
     } catch { failed(); }
   }
 
-  async function preview(path,name,label,localFile) {
+  async function preview(path,name,label,localFile,source) {
     const selection = ++previewVersion;
     let blob;
     try {
@@ -10221,11 +10384,24 @@ const paymentReviews = (() => {
         img.src = previewUrl;
       }
     } else area.textContent="Descarga este archivo para revisarlo.";
-    $("reviewDialog").showModal();
+    const dialog = $("reviewDialog");
+    previewSource = source;
+    const rect = source.getBoundingClientRect();
+    const x = (rect.left + rect.width/2) / innerWidth;
+    const y = (rect.top + rect.height/2) / innerHeight;
+    dialog.style.transformOrigin = rect.width ? x*100+"% "+y*100+"%" : "center";
+    dialog.showModal();
     sizePreview(0);
   }
-  $("reviewClose").onclick=closePreview;
-  $("reviewDialog").oncancel=e=>{e.preventDefault();closePreview();};
+  function dismissPreview() {
+    const source = previewSource;
+    closePreview();
+    if (!source?.isConnected) return;
+    source.focus({preventScroll:true});
+    glide(source,{transform:"scale(.965)"},185);
+  }
+  $("reviewClose").onclick=dismissPreview;
+  $("reviewDialog").oncancel=e=>{e.preventDefault();dismissPreview();};
   const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
   async function changeMark(row, action, column) {
     const stamp = row[column];
@@ -10350,7 +10526,7 @@ const paymentReviews = (() => {
     }
     return el;
   }
-  async function list(more=false, preserve=false) {
+  async function list(more=false, preserve=false, shift=0) {
     syncFilters();
     if (role === "upload_only") {
       resetThumbnails();
@@ -10402,14 +10578,28 @@ const paymentReviews = (() => {
         }
         resetThumbnails(true);
       }
+      const positions = preserve && recordPositions(area);
       if (!more) area.replaceChildren();
+      const start = area.children.length;
       const visible = new Set(Array.from(area.children, el => el.dataset.recordId));
       for (const row of data.items) if (!visible.has(row.id)) {
         const item = renderRow(row, thumbnails);
-        if (!preserve && area.children.length < 4) item.classList.add("review-arrival");
+        const order = area.children.length - start;
+        if (!preserve && order < 4) {
+          item.style.setProperty("--review-shift", shift+"px");
+          item.style.animationDelay = order*16+"ms";
+          item.classList.add("review-arrival");
+        }
         area.append(item);
       }
       if (preserve) {
+        if (positions.size) {
+          for (const [id, {item,top}] of recordPositions(area)) {
+            if (!positions.has(id)) continue;
+            const dy = positions.get(id).top - top;
+            if (Math.abs(dy) >= 1) glide(item, {transform:"translateY("+Math.max(-48,Math.min(48,dy))+"px)"});
+          }
+        }
         for (const path of originals.keys()) {
           if (!thumbnails.get(path)?.isConnected) originals.delete(path);
         }
@@ -10493,7 +10683,7 @@ const paymentReviews = (() => {
     control.setAttribute("aria-label","Revisar "+label.toLowerCase()+" · "+file.name);
     control.title = "Revisar " + file.name;
     control.querySelector("span").textContent = text;
-    control.onclick = () => preview(null,file.name,label,file).catch(()=>uploadStatus("No se pudo abrir el archivo."));
+    control.onclick = () => preview(null,file.name,label,file,control).catch(()=>uploadStatus("No se pudo abrir el archivo."));
   }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
   const addMessage = text => { $("reviewAddStatus").textContent = text; };
@@ -10536,7 +10726,7 @@ const paymentReviews = (() => {
   function proofPicker(input,onChange,feedback) {
     const list = input.closest(".review-attachment").querySelector("ol");
     let selected = [];
-    function render() {
+    function render(firstNew = selected.length) {
       for (const img of list.querySelectorAll("img")) URL.revokeObjectURL(img.src);
       list.replaceChildren();
       // Keep native file selection and pasted images in the same order.
@@ -10549,6 +10739,7 @@ const paymentReviews = (() => {
       input.required = selected.length === 0;
       selected.forEach((file,index)=>{
         const li = document.createElement("li");
+        if (index >= firstNew && index < firstNew + 4) li.classList.add("review-proof-in");
         const inspect = document.createElement("button");
         inspect.type = "button";
         if (file.type.startsWith("image/")) {
@@ -10577,7 +10768,12 @@ const paymentReviews = (() => {
         used.add(id);
         return true;
       });
-      if (additions.length) { selected.push(...additions); render(); onChange(); }
+      if (additions.length) {
+        const firstNew = selected.length;
+        selected.push(...additions);
+        render(firstNew);
+        onChange();
+      }
       feedback((selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.") +
         (files.length !== additions.length ? " Se omitieron los comprobantes repetidos del chat." : ""));
     }
@@ -10681,18 +10877,331 @@ const paymentReviews = (() => {
 </script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
     <script>
-// Stable containers survive polling. Only animate a changed selection or one
-// appended message, never the entire list of contacts or a page of history.
+// The main inbox search keeps conversations and individual message hits separate.
+// The normal thread still owns recent history, read status, drafts and sending.
+const inboxSearch = (() => {
+  const list = document.getElementById("conversationList");
+  const rows = document.getElementById("chatRows");
+  const results = document.getElementById("messageSearchResults");
+  const input = document.getElementById("crmSearch");
+  const thread = document.getElementById("messageThread");
+  const date = new Intl.DateTimeFormat("es-MX", {day:"numeric",month:"short",year:"2-digit",hour:"2-digit",minute:"2-digit"});
+  let page, opening, target, selected, gapId, timer, lastHtml;
+  const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function highlight(text, query) {
+    // Normalize one code point at a time so emojis before a match and
+    // decomposed accents do not shift the highlighted range.
+    let normalized = "", start = 0;
+    const offsets = [];
+    for (const ch of text) {
+      const part = fold(ch);
+      for (let i=0; i<part.length; i++) offsets.push(start);
+      normalized += part;
+      start += ch.length;
+    }
+    offsets.push(start);
+    const needle = fold(query);
+    const where = normalized.indexOf(needle);
+    if (!needle || where < 0) return escapeHtml(text);
+    const a = offsets[where], b = offsets[where + needle.length];
+    return escapeHtml(text.slice(0,a)) + "<mark>" + escapeHtml(text.slice(a,b)) + "</mark>" + escapeHtml(text.slice(b));
+  }
+
+  function renderResults() {
+    if (!page) return;
+    const chats = new Map(state.conversations.map(c => [c.id,c]));
+    const loaded = new Map(state.messages.map(m => [m.id,m]));
+    const hits = page.matches.filter(hit => {
+      const m = loaded.get(hit.id);
+      const chat = chats.get(hit.conversationId) || hit.conversation;
+      return !messageTools.isRemoved(hit.id) &&
+        (!m || (!messageTools.isHidden(m) && fold(String(m.text || "")).includes(fold(page.query)))) &&
+        (page.read==="all" || (page.read==="unread")===(Number(chat.unread)>0));
+    });
+    const controls = page.loading ? '<div class="stage-loading" role="status">Buscando mensajes…</div>'
+      : page.error ? '<button type="button" data-message-more>No se pudo buscar · Reintentar</button>'
+      : page.more ? (hits.length ? '<button type="button" data-message-more>Ver más mensajes</button>'
+        : '<p class="search-info">Sin coincidencias en los mensajes revisados.</p><button type="button" data-message-more>Buscar en mensajes anteriores</button>')
+      : hits.length ? "" : '<p class="search-info" role="status">No se encontraron mensajes.</p>';
+    const html = '<h3>Mensajes</h3>' + hits.map(hit => {
+      const chat = chats.get(hit.conversationId) || hit.conversation;
+      const name = getConversationDisplayName(chat);
+      const stamp = Number.isFinite(Date.parse(hit.at)) ? date.format(new Date(hit.at)) : "";
+      const stage = window.crmStages?.stageNameFor(chat.id);
+      const meta = [getChannelLabel(chat.channel),stage].filter(Boolean).join(" · ");
+      return `<button type="button" class="message-search-hit" data-message-id="${escapeHtml(hit.id)}"
+          aria-current="${target?.id===hit.id}" aria-busy="${opening?.id===hit.id}">
+        <span class="hit-title"><strong dir="auto">${escapeHtml(name)}</strong><time>${escapeHtml(stamp)}</time></span>
+        <span class="hit-snippet" dir="auto">${["out","outbound"].includes(hit.direction) ? "Tú · " : ""}${highlight(hit.text,page.query)}</span>
+        <span class="hit-meta">${escapeHtml(meta)}</span>
+      </button>`;
+    }).join("") + controls;
+    if (lastHtml !== html) {
+      const focused = results.contains(document.activeElement) ? document.activeElement.dataset.messageId : null;
+      lastHtml = html;
+      results.innerHTML = html;
+      if (focused) [...results.querySelectorAll("[data-message-id]")].find(b=>b.dataset.messageId===focused)?.focus({preventScroll:true});
+    }
+    results.hidden = false;
+  }
+
+  async function search(current) {
+    if (current !== page || current.request) return;
+    const request = current.request = new AbortController();
+    current.loading = true;
+    current.error = false;
+    renderResults();
+    try {
+      const {query,channel,read} = current;
+      const seen = new Set(current.matches.map(m=>m.id));
+      // Short or very frequent terms can fill a block without matching the
+      // current filters. Follow a few empty blocks without stalling the UI.
+      for (let block=0; block<3; block++) {
+        const cursor = current.cursor;
+        const response = await api("/api/inbox/search", { method:"POST",signal:request.signal,
+          body:JSON.stringify({query,channel,read,before:cursor?.at || "",beforeId:cursor?.id || ""}) });
+        if (current !== page) return;
+        if (!Array.isArray(response.matches) || response.matches.some(hit =>
+          !hit?.id || !hit.conversationId || hit.conversationId!==hit.conversation?.id || typeof hit.text!=="string")) throw new Error();
+        const additions = response.matches.filter(m=>!seen.has(m.id));
+        const next = response.nextCursor || response.matches.at(-1);
+        if (response.hasMore && (!next?.at || !next.id || next.id===cursor?.id)) throw new Error();
+        current.matches.push(...additions);
+        current.cursor = next;
+        current.more = response.hasMore;
+        if (!current.more || additions.length) break;
+      }
+    } catch {
+      current.error = true;
+    } finally {
+      current.request = null;
+      current.loading = false;
+      if (current===page) renderResults();
+    }
+  }
+
+  function sync(chatCount) {
+    const query = input.value.trim();
+    const channel = document.getElementById("crmChannelFilter").value || "all";
+    const read = document.getElementById("crmUnreadFilter").value || "all";
+    const key = JSON.stringify([query,channel,read]);
+    if (!query || accessRole==="guest") {
+      if (page) reset();
+      return;
+    }
+    if (page?.key !== key) {
+      reset();
+      page = {key,query,channel,read,matches:[],loading:true};
+      if (Array.from(fold(query)).length<2 || query.length>160) {
+        results.hidden = false;
+        results.innerHTML = '<p class="search-info">Escribe de 2 a 160 caracteres para buscar en los mensajes.</p>';
+        return;
+      }
+      const current = page;
+      timer = setTimeout(()=>search(current),400);
+    }
+    if (!timer) return;
+    rows.classList.toggle("has-chat-matches",chatCount>0);
+    if (chatCount>4) {
+      rows.classList.toggle("limit-chat-matches",!page.expanded);
+      const more = document.createElement("button");
+      more.type = "button";
+      more.dataset.expandChats = "";
+      more.textContent = page.expanded ? "Mostrar menos chats" : "Ver todos los chats";
+      rows.append(more);
+    } else rows.classList.remove("limit-chat-matches");
+    renderResults();
+  }
+
+  function clearMark() {
+    if (!selected) return;
+    selected.classList.remove("is-message-target");
+    selected.removeAttribute("tabindex");
+    for (const mark of selected.querySelectorAll("mark")) mark.replaceWith(mark.textContent);
+    selected = null;
+  }
+  function leave() {
+    opening?.controller.abort();
+    opening = null;
+    target?.controller?.abort();
+    target = null;
+    clearMark();
+    gapId = "";
+    if (page && timer) renderResults();
+  }
+  function reset() {
+    clearTimeout(timer);
+    timer = null;
+    page?.request?.abort();
+    page = null;
+    leave();
+    rows.classList.remove("has-chat-matches","limit-chat-matches");
+    results.replaceChildren();
+    results.hidden = true;
+    lastHtml = null;
+  }
+
+  async function openHit(id) {
+    const hit = page?.matches.find(m=>m.id===id);
+    if (!hit || messageTools.isRemoved(id)) return;
+    opening?.controller.abort();
+    const action = opening = {id,controller:new AbortController()};
+    renderResults();
+    try {
+      const conversationId = hit.conversationId;
+      const context = await api("/api/inbox/context", {method:"POST",signal:action.controller.signal,
+        body:JSON.stringify({conversationId,messageId:id})});
+      if (opening!==action || getActiveView()!=="crm") return;
+      if (context.conversationId!==conversationId || !Array.isArray(context.messages) ||
+        context.messages.some(m=>m.conversationId!==conversationId)) throw new Error();
+      const row = context.messages.find(m=>m.id===id);
+      if (!row || messageTools.isHidden(row) || !fold(row.text || "").includes(fold(page.query))) {
+        throw Object.assign(new Error(),{status:404});
+      }
+      clearMark();
+      target?.controller?.abort();
+      target = {id, conversationId, context, query:page.query, pending:true};
+      if (!state.conversations.some(chat=>chat.id===conversationId)) {
+        mergeRemoteState({partial:true,conversations:[hit.conversation]});
+      }
+      crmContactInfoOpen = false;
+      document.getElementById("threadSearchBar").hidden = true;
+      document.getElementById("threadSearch").value = "";
+      openInboxConversation(conversationId,{searchHit:true});
+    } catch (error) {
+      if (opening!==action) return;
+      if (error.status===404) page.matches = page.matches.filter(m=>m.id!==id);
+      toast(error.status===404 ? "Este mensaje ya no está disponible." : "No se pudo abrir el mensaje. Inténtalo de nuevo.");
+    } finally {
+      if (opening===action) { opening=null; renderResults(); }
+    }
+  }
+
+  // Keep search context separate from the continuous history cache and its cursor.
+  // Nothing between the context and recent messages is silently skipped.
+  function history(id, live, meta) {
+    gapId = "";
+    if (!target || target.conversationId!==id || !meta.loaded) return live;
+    // A recent page may begin at the match itself. Retain the earlier
+    // context in that case, even though the target is already cached.
+    const loaded = new Set(live.map(m=>m.id));
+    if (target.context.messages.every(m=>loaded.has(m.id))) return live;
+    const windowIds = new Set(target.context.messages.map(m=>m.id));
+    if (target.context.hasNewer && live.length && !live.some(m=>windowIds.has(m.id))) {
+      gapId = messageTools.threadRows(live)[0]?.id;
+    }
+    return mergeRemoteRows(target.context.messages, live, ["at"]);
+  }
+  function earlierControl() {
+    return target?.context.hasMore ? '<div class="thread-history-action" data-thread-key="context-start"><button type="button" class="secondary-button compact" data-extend-context="older">Cargar mensajes anteriores</button></div>' : "";
+  }
+  function gap(id) {
+    return gapId && gapId===id ? '<div class="thread-history-action search-gap" data-thread-key="context-gap"><button type="button" class="secondary-button compact" data-extend-context="newer">Cargar mensajes intermedios</button><button type="button" class="secondary-button compact" data-return-recent>Ir al más reciente</button></div>' : "";
+  }
+  async function extend(older) {
+    const current = target;
+    if (!current || current.controller) return;
+    const context = current.context;
+    const edge = older ? context.messages[0] : context.messages.at(-1);
+    // Deleted bubbles remain in history but cannot be opened as a target.
+    const available = m => !messageTools.isDeleted(m) && !messageTools.isRevoke(m) && m.type!=="reaction";
+    const pivot = older ? context.messages.find(available) : [...context.messages].reverse().find(available);
+    if (!pivot) return;
+    current.controller = new AbortController();
+    try {
+      const response = await api("/api/inbox/context", {method:"POST",signal:current.controller.signal,
+        body:JSON.stringify({conversationId:current.conversationId,messageId:pivot.id})});
+      if (current!==target || current.conversationId!==activeConversationId) return;
+      if (response.conversationId!==current.conversationId || response.messages.some(m=>m.conversationId!==current.conversationId)) throw new Error();
+      const idx = response.messages.findIndex(m=>m.id===edge.id);
+      if (idx<0) throw new Error();
+      const anchor = [...thread.children].find(node=>node.dataset.threadKey==="msg:"+edge.id);
+      const top = anchor?.getBoundingClientRect().top;
+      if (older) {
+        context.messages.unshift(...response.messages.slice(0,idx));
+        context.hasMore=response.hasMore;
+      } else {
+        context.messages.push(...response.messages.slice(idx+1));
+        context.hasNewer=response.hasNewer;
+      }
+      renderCrm();
+      if (anchor?.isConnected) thread.scrollTop += anchor.getBoundingClientRect().top-top;
+    } catch {
+      if (current===target) toast("No se pudo ampliar el historial. Inténtalo de nuevo.");
+    } finally { current.controller=null; }
+  }
+
+  function position() {
+    if (!target || activeConversationId!==target.conversationId) return;
+    const node = [...thread.children].find(n=>n.dataset.threadKey==="msg:"+target.id);
+    if (!node || node.classList.contains("message-hidden")) { leave(); return; }
+    if (selected!==node) {
+      clearMark();
+      selected=node;
+      node.classList.add("is-message-target");
+      const text = node.querySelector(":scope > p:not([class])");
+      if (text) text.innerHTML = highlight(text.textContent,target.query);
+    }
+    if (!target.pending) return;
+    target.pending=false;
+    thread.dataset.followBottom="false";
+    node.tabIndex=-1;
+    node.focus({preventScroll:true});
+    const align = () => {
+      if (selected!==node || !node.isConnected) return;
+      thread.dataset.followBottom="false";
+      const rect = (node.querySelector("mark") || node).getBoundingClientRect();
+      thread.scrollTop += rect.top - thread.getBoundingClientRect().top - (thread.clientHeight-rect.height)/2;
+    };
+    align();
+    requestAnimationFrame(align);
+    target.realign = align;
+    setTimeout(()=>{ if (target?.realign===align) target.realign=null; },2500);
+  }
+  for (const event of ["load","loadedmetadata"]) thread.addEventListener(event,()=>target?.realign?.(),true);
+  for (const event of ["wheel","touchstart","pointerdown","keydown"]) thread.addEventListener(event,()=>{
+    if (target) target.realign=null;
+  },{passive:true});
+  list.addEventListener("click",event=>{
+    const hit = event.target.closest("[data-message-id].message-search-hit");
+    if (hit) openHit(hit.dataset.messageId);
+    else if (page && event.target.closest("[data-message-more]")) search(page);
+    else if (page && event.target.closest("[data-expand-chats]")) {
+      page.expanded=!page.expanded;
+      if (!page.expanded) list.scrollTop=0;
+      renderCrm({listOnly:true});
+    }
+  });
+  thread.addEventListener("click",event=>{
+    const more = event.target.closest("[data-extend-context]");
+    if (more) extend(more.dataset.extendContext==="older");
+    if (event.target.closest("[data-return-recent]")) {
+      leave();
+      renderCrm();
+      thread.scrollTop=thread.scrollHeight;
+    }
+  });
+  return {sync,history,earlierControl,gap,position,reset,leave};
+})();
+
+</script>
+    <script>
+// Animate state changes on stable surfaces. Rebuilding rows during an inbox
+// refresh must never replay entrances or disturb the reading position.
 window.crmMotion = (() => {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const small = window.matchMedia("(max-width: 760px)");
   const running = new Map();
   const inbox = document.getElementById("crmView");
   const list = document.getElementById("conversationList");
-  const filters = document.getElementById("stageFilters");
   const panel = inbox.querySelector(".crm-thread-panel");
-  const ease = "cubic-bezier(.22, 1, .36, 1)";
+  const threadNode = document.getElementById("messageThread");
+  const ease = "cubic-bezier(.18,.82,.21,1)";
+  const spring = "cubic-bezier(.21,.93,.24,1.06)";
 
+  function enabled() {
+    return !reduced.matches && !document.hidden && inbox.classList.contains("active");
+  }
   function cancel() {
     for (const motion of running.values()) motion.cancel();
     running.clear();
@@ -10700,77 +11209,167 @@ window.crmMotion = (() => {
   reduced.addEventListener("change", cancel);
   document.addEventListener("visibilitychange", cancel);
 
-  function enter(element, from, duration) {
-    if (reduced.matches || document.hidden || !inbox.classList.contains("active") || !element?.animate) return;
+  function enter(element, from, duration, easing = ease, delay = 0) {
+    if (!enabled() || !element?.animate) return;
     running.get(element)?.cancel();
-    const motion = element.animate([from, { transform: "none", opacity: 1 }], { duration, easing: ease });
+    const motion = element.animate([from, { transform: "none", opacity: 1 }],
+      { duration, easing, delay, fill: "backwards" });
     running.set(element, motion);
     motion.onfinish = motion.oncancel = () => {
       if (running.get(element) === motion) running.delete(element);
     };
   }
-
-  // The highlight belongs to the scrollable strip, not to a replaceable
-  // button. Its offset stays aligned while the strip scrolls on phones.
-  let stage = "";
-  function alignStage() {
-    const button = filters.querySelector('[data-stage-filter][aria-pressed="true"]');
-    const next = button?.dataset.stageFilter || "";
-    const changed = stage && next && stage !== next;
-    stage = next;
-    if (!button?.offsetWidth || reduced.matches) {
-      filters.classList.remove("has-stage-highlight");
-      return;
-    }
-    // Realign immediately on resize or count updates; move only on selection.
-    filters.style.setProperty("--crm-stage-duration", changed ? "230ms" : "0ms");
-    filters.style.setProperty("--crm-stage-x", button.offsetLeft + "px");
-    filters.style.setProperty("--crm-stage-y", button.offsetTop + "px");
-    filters.style.setProperty("--crm-stage-width", button.offsetWidth + "px");
-    filters.style.setProperty("--crm-stage-height", button.offsetHeight + "px");
-    filters.classList.add("has-stage-highlight");
-    if (changed) enter(list, { transform: "translateY(5px)", opacity: .68 }, 200);
+  function slide(element, x) {
+    enter(element, { transform: "translateX(" + x + "px)", opacity: .64 }, 265);
   }
-  const selection = new MutationObserver(alignStage);
-  selection.observe(filters, { childList: true });
-  new ResizeObserver(alignStage).observe(filters);
-  reduced.addEventListener("change", alignStage);
 
-  inbox.querySelector(".inbox-read-filters").addEventListener("click", event => {
-    if (event.target.closest('[data-read-filter][aria-pressed="false"]')) {
-      enter(list, { transform: "translateY(4px)", opacity: .72 }, 180);
+  // Each sliding highlight belongs to the scrollable strip. Counters, window
+  // resizes and returning from another view should realign it without sliding.
+  function trackSelection(strip, attribute) {
+    let selected, left, top;
+    function align() {
+      const button = strip.querySelector("[" + attribute + '][aria-pressed="true"]');
+      const next = button?.getAttribute(attribute);
+      const changed = selected && next && selected !== next;
+      selected = next;
+      if (!enabled() || !button?.offsetWidth) {
+        strip.classList.remove("has-stage-highlight");
+        left = top = undefined;
+        return;
+      }
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = button;
+      const direction = changed && left !== undefined && Math.sign(offsetTop - top || offsetLeft - left);
+      top = offsetTop;
+      left = offsetLeft;
+      const style = strip.style;
+      style.setProperty("--crm-stage-duration", direction ? "310ms" : "0ms");
+      style.setProperty("--crm-stage-x", left + "px");
+      style.setProperty("--crm-stage-y", offsetTop + "px");
+      style.setProperty("--crm-stage-width", offsetWidth + "px");
+      style.setProperty("--crm-stage-height", offsetHeight + "px");
+      strip.classList.add("has-stage-highlight");
+      if (direction) slide(list, direction * 10);
     }
-  });
+    new MutationObserver(align).observe(strip, { childList: true, subtree: true,
+      attributes: true, attributeFilter: ["aria-pressed"] });
+    new ResizeObserver(align).observe(strip);
+    reduced.addEventListener("change", align);
+    document.addEventListener("visibilitychange", align);
+  }
+  trackSelection(document.getElementById("stageFilters"), "data-stage-filter");
+  trackSelection(inbox.querySelector(".inbox-read-filters"), "data-read-filter");
   document.getElementById("crmChannelFilter").addEventListener("change", () => {
-    enter(list, { transform: "translateY(4px)", opacity: .72 }, 180);
+    enter(list, { transform: "translateY(6px)", opacity: .7 }, 205);
   });
 
-  // Animate a chat switch immediately, even if its first page takes time to
-  // arrive. The mobile layout handles its own forward/back panel transition.
+  // Reveal just the first few matches in reading order. No message text or
+  // duplicate nodes are needed, and paging the same search stays still.
+  const results = document.getElementById("messageSearchResults");
+  if (results) {
+    let first;
+    new MutationObserver(() => {
+      const hits = results.hidden ? [] : results.querySelectorAll(".message-search-hit");
+      const next = hits[0]?.dataset.messageId;
+      if (next === first) return;
+      first = next;
+      if (!enabled() || !next) return;
+      for (let i = 0; i < Math.min(5, hits.length); i++) {
+        enter(hits[i], { transform: "translateY(6px)", opacity: .45 }, 205, ease, 16 * i);
+      }
+    }).observe(results, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  }
+
+  // Let the mobile layout handle forward/back. Keep the scroll container in
+  // place on desktop so exact-message navigation has a stable target.
   let conversation = "";
-  const threadNode = document.getElementById("messageThread");
-  const switched = new MutationObserver(() => {
+  new MutationObserver(() => {
     const next = threadNode.dataset.conversationId;
     if (next === conversation) return;
     if (conversation && next && !small.matches) {
-      enter(panel, { transform: "translateX(8px)", opacity: .72 }, 220);
+      enter(threadNode, { opacity: .48 }, 215);
+      slide(document.getElementById("threadHeader"), 10);
     }
     conversation = next;
-  });
-  switched.observe(threadNode, { attributes: true, attributeFilter: ["data-conversation-id"] });
+  }).observe(threadNode, { attributes: true, attributeFilter: ["data-conversation-id"] });
 
   let previous;
   function thread(container, id, messages, following) {
     const tail = messages.at(-1)?.id;
-    const appended = previous?.id === id && messages.length === previous.length + 1 &&
+    const appended = previous?.id === id && previous.tail && messages.length === previous.length + 1 &&
       messages.at(-2)?.id === previous.tail && tail !== previous.tail;
     previous = { id, length: messages.length, tail };
-    if (!appended || !following || !tail || reduced.matches || document.hidden) return;
-    if (small.matches && !panel.parentElement.classList.contains("thread-open")) return;
+    if (!appended || !following || !tail || !enabled()) return;
+    if (small.matches && !panel.parentElement.classList.contains("thread-open") &&
+        !panel.closest(".ship-chat-open")) return;
     const bubble = container.lastElementChild;
     if (bubble?.dataset.threadKey !== "msg:" + tail) return;
-    enter(bubble, { transform: "translateY(6px) scale(.986)", opacity: .6 }, 200);
+    enter(bubble, { transform: "translateY(7px) scale(.964)", opacity: .55 }, 305, spring);
   }
+
+  // The shipping dialog is mounted on first use. Track its view rather than
+  // individual form renders, which may occur as postal or SAT data arrives.
+  function watchShipping(dialog) {
+    const order = ["new", "quotes", "rates", "review", "history", "devices"];
+    const narrow = window.matchMedia("(max-width: 900px)");
+    let page = -1, chat = false;
+    new MutationObserver(() => {
+      const next = dialog.open ? order.indexOf(dialog.dataset.shipView) : -1;
+      const showChat = dialog.classList.contains("ship-chat-open");
+      if (next >= 0 && page >= 0) {
+        if (narrow.matches && chat !== showChat) {
+          slide(showChat ? panel : dialog.querySelector(".ship-body"), showChat ? -24 : 24);
+        } else if (next !== page && !(narrow.matches && showChat)) {
+          slide(dialog.querySelector(".ship-scroll"), next > page ? 16 : -16);
+        }
+      }
+      page = next;
+      chat = showChat;
+    }).observe(dialog, { attributes: true, attributeFilter: ["open", "data-ship-view", "class"] });
+  }
+  const mount = new MutationObserver(() => {
+    const dialog = document.getElementById("shippingDialog");
+    if (!dialog) return;
+    mount.disconnect();
+    watchShipping(dialog);
+  });
+  mount.observe(inbox, { childList: true });
+
+  // Use the media viewer already opened by thread-media.js. Animate its
+  // viewport, not the zoomable image or its scroll coordinates.
+  const gallery = document.getElementById("mediaGallery");
+  const viewport = gallery.querySelector(".gallery-viewport");
+  let source;
+  threadNode.addEventListener("click", event => {
+    if (!enabled() || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const thumb = event.target.closest(".message-media-link")?.querySelector("img") ||
+      event.target.closest("[data-expand-video]")?.closest(".message-video-card")?.querySelector("video");
+    source = thumb?.getBoundingClientRect();
+  }, true);
+  threadNode.addEventListener("click", () => {
+    if (!gallery.open || !source?.width) return;
+    const frame = viewport.getBoundingClientRect();
+    if (!frame.width) return;
+    const x = source.left - frame.left + (source.width - frame.width) / 2;
+    const y = source.top - frame.top + (source.height - frame.height) / 2;
+    const scale = Math.max(.18, Math.min(.9, source.width / (viewport.firstElementChild?.offsetWidth || frame.width)));
+    enter(viewport, { transform: `translate(${x}px,${y}px) scale(${scale})`, opacity: .6 }, 345, spring);
+    source = null;
+  });
+  gallery.addEventListener("click", event => {
+    const shift = event.target.closest("[data-shift]");
+    if (shift) slide(viewport, Number(shift.dataset.shift) * 26);
+    if (event.target.closest("[data-zoom],.gallery-viewport img")) {
+      const scale = viewport.classList.contains("zoomed") ? .87 : 1.1;
+      enter(viewport, { transform: "scale(" + scale + ")" }, 235);
+    }
+  });
+  gallery.addEventListener("keydown", event => {
+    if (event.target.tagName === "VIDEO" || viewport.classList.contains("zoomed")) return;
+    const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (direction && !gallery.querySelector('[data-shift="' + direction + '"]').hidden) {
+      slide(viewport, direction * 26);
+    }
+  }, true);
   return { thread };
 })();
 
@@ -13330,6 +13929,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   remoteSession++;
   remoteRequestVersion++;
   inboxSync.reset();
+  inboxSearch.reset();
   leadIndex = null;
   paymentReviews.lock();
   shippingPanel?.clear();
@@ -15198,6 +15798,7 @@ function fillRules() {
 }
 
 function setView(view, reviewChat) {
+  if (view !== "crm") inboxSearch.leave();
   if (view !== "crm") shippingPanel?.close();
   sidebar.close();
   const guest = accessRole === "guest";
@@ -15874,7 +16475,8 @@ async function markChatRead(id) {
   }
 }
 
-function openInboxConversation(id) {
+function openInboxConversation(id, { searchHit = false } = {}) {
+  if (!searchHit) inboxSearch.leave();
   const changed = activeConversationId !== id;
   if (changed) { messageTools.close(); shippingPanel?.close(); }
   const refresh = changed && conversationMessageState.get(id)?.loaded;
@@ -15883,7 +16485,7 @@ function openInboxConversation(id) {
   renderCrm();
   if (changed) inboxSync.wake();
   if (refresh) loadConversationMessages(id, { force:true, silent:true }).catch(() => {});
-  focusReplyComposer();
+  if (!searchHit) focusReplyComposer();
 }
 
 const messageDayFormat = new Intl.DateTimeFormat("es-MX", { year:"numeric", month:"long", day:"numeric" });
@@ -15896,7 +16498,7 @@ function renderCrm({ listOnly = false } = {}) {
     button.setAttribute("aria-pressed", String(selected));
   });
   renderSocialInboxStatus();
-  const list = document.getElementById("conversationList");
+  const list = document.getElementById("chatRows");
   const thread = document.getElementById("messageThread");
   const header = document.getElementById("threadHeader");
   if (!list || !thread || !header) return;
@@ -15912,7 +16514,7 @@ function renderCrm({ listOnly = false } = {}) {
     document.addEventListener("dragend", redrawAfterDrag, { once:true });
   } else if (!conversations.length) {
     const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
-    list.innerHTML = footer || `<div class="empty">${empty}</div>`;
+    list.innerHTML = footer || (searching ? "" : `<div class="empty">${empty}</div>`);
   } else {
     list.innerHTML = conversations
       .map((conversation) => {
@@ -15937,6 +16539,7 @@ function renderCrm({ listOnly = false } = {}) {
       .join("") + footer;
   }
 
+  inboxSearch.sync(conversations.length);
   if (shippingPanel && document.querySelector("#shippingDialog[open]")) {
     try { shippingGuard(activeConversationId); }
     catch { shippingPanel.close(); }
@@ -15961,7 +16564,8 @@ function renderCrm({ listOnly = false } = {}) {
   const activeAttribution = getConversationAttribution(active);
   const messageLoad = getConversationMessageState(activeConversationId);
   messageLoad.lastAccess = Date.now();
-  const history = messageTools.history(activeConversationId);
+  const liveHistory = messageTools.history(activeConversationId);
+  const history = inboxSearch.history(activeConversationId, liveHistory, messageLoad);
   const messages = messageTools.threadRows(history);
   chatComposer.observeWindow(messages.filter(m => !messageTools.isDeleted(m)));
   const displayName = getConversationDisplayName(active);
@@ -16032,6 +16636,7 @@ function renderCrm({ listOnly = false } = {}) {
 
   const historyControl = messageLoad.error
     ? `<div class="thread-history-action" data-thread-key="history"><span>${escapeHtml(messageLoad.error)}</span><button class="secondary-button compact" data-retry-message-history type="button">Reintentar</button></div>`
+    : history !== liveHistory ? inboxSearch.earlierControl()
     : messageLoad.hasMore
       ? `<div class="thread-history-action" data-thread-key="history"><button class="secondary-button compact" data-load-older-messages type="button" ${messageLoad.loading ? "disabled" : ""}>${messageLoad.loading ? "Cargando..." : "Cargar mensajes anteriores"}</button></div>`
       : "";
@@ -16040,7 +16645,7 @@ function renderCrm({ listOnly = false } = {}) {
     ? messages.map(message => {
       const date = new Date(message.at || Date.now());
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
-      const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
+      const divider = inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
       previousDay = day;
       if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
@@ -16072,6 +16677,7 @@ function renderCrm({ listOnly = false } = {}) {
     if (thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
   });
   highlightThreadSearch(false);
+  inboxSearch.position(thread);
 }
 
 function updateMessageThread(thread, html, conversationId) {
@@ -17479,6 +18085,7 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    inboxSearch.leave();
     messageTools.close();
     chatComposer.leave();
     threadMedia.leave();
@@ -17510,7 +18117,9 @@ document.getElementById("threadSearch").addEventListener("input", () => highligh
 const crmMessageThread = document.getElementById("messageThread");
 function keepLoadedMediaAtBottom() {
   if (crmMessageThread.dataset.followBottom !== "true") return;
-  requestAnimationFrame(() => { crmMessageThread.scrollTop = crmMessageThread.scrollHeight; });
+  requestAnimationFrame(() => {
+    if (crmMessageThread.dataset.followBottom === "true") crmMessageThread.scrollTop = crmMessageThread.scrollHeight;
+  });
 }
 crmMessageThread.addEventListener("load", keepLoadedMediaAtBottom, true);
 crmMessageThread.addEventListener("loadedmetadata", keepLoadedMediaAtBottom, true);

@@ -198,6 +198,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   remoteSession++;
   remoteRequestVersion++;
   inboxSync.reset();
+  inboxSearch.reset();
   leadIndex = null;
   paymentReviews.lock();
   shippingPanel?.clear();
@@ -2066,6 +2067,7 @@ function fillRules() {
 }
 
 function setView(view, reviewChat) {
+  if (view !== "crm") inboxSearch.leave();
   if (view !== "crm") shippingPanel?.close();
   sidebar.close();
   const guest = accessRole === "guest";
@@ -2742,7 +2744,8 @@ async function markChatRead(id) {
   }
 }
 
-function openInboxConversation(id) {
+function openInboxConversation(id, { searchHit = false } = {}) {
+  if (!searchHit) inboxSearch.leave();
   const changed = activeConversationId !== id;
   if (changed) { messageTools.close(); shippingPanel?.close(); }
   const refresh = changed && conversationMessageState.get(id)?.loaded;
@@ -2751,7 +2754,7 @@ function openInboxConversation(id) {
   renderCrm();
   if (changed) inboxSync.wake();
   if (refresh) loadConversationMessages(id, { force:true, silent:true }).catch(() => {});
-  focusReplyComposer();
+  if (!searchHit) focusReplyComposer();
 }
 
 const messageDayFormat = new Intl.DateTimeFormat("es-MX", { year:"numeric", month:"long", day:"numeric" });
@@ -2764,7 +2767,7 @@ function renderCrm({ listOnly = false } = {}) {
     button.setAttribute("aria-pressed", String(selected));
   });
   renderSocialInboxStatus();
-  const list = document.getElementById("conversationList");
+  const list = document.getElementById("chatRows");
   const thread = document.getElementById("messageThread");
   const header = document.getElementById("threadHeader");
   if (!list || !thread || !header) return;
@@ -2780,7 +2783,7 @@ function renderCrm({ listOnly = false } = {}) {
     document.addEventListener("dragend", redrawAfterDrag, { once:true });
   } else if (!conversations.length) {
     const empty = state.conversations.length || window.crmStages?.filtered ? "No hay chats que coincidan con estos filtros." : "Aquí aparecerán las conversaciones de WhatsApp, Messenger e Instagram.";
-    list.innerHTML = footer || `<div class="empty">${empty}</div>`;
+    list.innerHTML = footer || (searching ? "" : `<div class="empty">${empty}</div>`);
   } else {
     list.innerHTML = conversations
       .map((conversation) => {
@@ -2805,6 +2808,7 @@ function renderCrm({ listOnly = false } = {}) {
       .join("") + footer;
   }
 
+  inboxSearch.sync(conversations.length);
   if (shippingPanel && document.querySelector("#shippingDialog[open]")) {
     try { shippingGuard(activeConversationId); }
     catch { shippingPanel.close(); }
@@ -2829,7 +2833,8 @@ function renderCrm({ listOnly = false } = {}) {
   const activeAttribution = getConversationAttribution(active);
   const messageLoad = getConversationMessageState(activeConversationId);
   messageLoad.lastAccess = Date.now();
-  const history = messageTools.history(activeConversationId);
+  const liveHistory = messageTools.history(activeConversationId);
+  const history = inboxSearch.history(activeConversationId, liveHistory, messageLoad);
   const messages = messageTools.threadRows(history);
   chatComposer.observeWindow(messages.filter(m => !messageTools.isDeleted(m)));
   const displayName = getConversationDisplayName(active);
@@ -2900,6 +2905,7 @@ function renderCrm({ listOnly = false } = {}) {
 
   const historyControl = messageLoad.error
     ? `<div class="thread-history-action" data-thread-key="history"><span>${escapeHtml(messageLoad.error)}</span><button class="secondary-button compact" data-retry-message-history type="button">Reintentar</button></div>`
+    : history !== liveHistory ? inboxSearch.earlierControl()
     : messageLoad.hasMore
       ? `<div class="thread-history-action" data-thread-key="history"><button class="secondary-button compact" data-load-older-messages type="button" ${messageLoad.loading ? "disabled" : ""}>${messageLoad.loading ? "Cargando..." : "Cargar mensajes anteriores"}</button></div>`
       : "";
@@ -2908,7 +2914,7 @@ function renderCrm({ listOnly = false } = {}) {
     ? messages.map(message => {
       const date = new Date(message.at || Date.now());
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
-      const divider = day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "";
+      const divider = inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
       previousDay = day;
       if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
@@ -2940,6 +2946,7 @@ function renderCrm({ listOnly = false } = {}) {
     if (thread.dataset.followBottom === "true") thread.scrollTop = thread.scrollHeight;
   });
   highlightThreadSearch(false);
+  inboxSearch.position(thread);
 }
 
 function updateMessageThread(thread, html, conversationId) {
@@ -4347,6 +4354,7 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    inboxSearch.leave();
     messageTools.close();
     chatComposer.leave();
     threadMedia.leave();
@@ -4378,7 +4386,9 @@ document.getElementById("threadSearch").addEventListener("input", () => highligh
 const crmMessageThread = document.getElementById("messageThread");
 function keepLoadedMediaAtBottom() {
   if (crmMessageThread.dataset.followBottom !== "true") return;
-  requestAnimationFrame(() => { crmMessageThread.scrollTop = crmMessageThread.scrollHeight; });
+  requestAnimationFrame(() => {
+    if (crmMessageThread.dataset.followBottom === "true") crmMessageThread.scrollTop = crmMessageThread.scrollHeight;
+  });
 }
 crmMessageThread.addEventListener("load", keepLoadedMediaAtBottom, true);
 crmMessageThread.addEventListener("loadedmetadata", keepLoadedMediaAtBottom, true);

@@ -1,0 +1,37 @@
+#crmView #chatRows.has-chat-matches::before,
+#crmView #messageSearchResults h3 {
+  display:block; margin:0; padding:12px 13px 8px; font-size:14px; font-weight:600; color:#006b58;
+}
+#crmView #chatRows.has-chat-matches::before { content:"Chats"; }
+#crmView #chatRows.limit-chat-matches .stage-row:nth-child(n+5),
+#crmView #chatRows.limit-chat-matches [data-stage-more] { display:none; }
+#crmView #messageSearchResults { border-top:1px solid #e2e9ea; padding-bottom:12px; }
+#crmView #messageSearchResults .search-info { margin:6px 13px 12px; font-size:13px; color:#54656f; }
+#crmView :is([data-message-more],[data-expand-chats]) {
+  display:block; margin:6px auto 12px; padding:8px 15px; min-height:34px; font-size:13px;
+  background:#e5f5ef; color:#006653; border-radius:18px; border:none;
+}
+#crmView .message-search-hit {
+  display:grid; gap:5px; width:100%; padding:12px 13px; text-align:left;
+  background:transparent; color:#111b21; border:0; border-radius:11px; box-shadow:none;
+}
+#crmView .message-search-hit:hover { background:#f3f6f7; }
+#crmView .message-search-hit[aria-current=true] { background:#e3f4ef; }
+#crmView .message-search-hit[aria-busy=true] { opacity:.65; cursor:progress; }
+#crmView .hit-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
+#crmView .hit-title strong { flex:1; min-width:0; font-size:15px; font-weight:600; }
+#crmView .hit-title time { flex:none; font-size:11px; color:#54656f; }
+#crmView .hit-snippet { overflow-wrap:anywhere; font-size:13px; line-height:1.43; color:#334954; }
+#crmView .hit-meta { font-size:12px; color:#006b58; }
+#crmView :is(.hit-title strong,.hit-meta) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#crmView :is(.hit-snippet,.is-message-target) mark { background:#ffe58c; color:#18272c; border-radius:3px; }
+#crmView .message-bubble.is-message-target { outline:2px solid #088471; outline-offset:3px; }
+#crmView .search-gap { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; margin:10px 0; }
+#crmView .search-gap button { background:#fff; color:#006653; }
+@media (prefers-reduced-motion:no-preference) {
+  #crmView .message-bubble.is-message-target { animation:message-found .65s cubic-bezier(.22,1,.36,1); }
+  @keyframes message-found {
+    from { box-shadow:0 0 0 0 #08847155; }
+    to { box-shadow:0 0 0 14px #08847100; }
+  }
+}

@@ -532,6 +532,40 @@ Deno.serve(async (req) => {
       return json(configPayload(accessRole));
     }
 
+    if (pathname === "/api/inbox/search" && req.method === "POST") {
+      // Keep names and message text out of URLs, referrers and HTTP caches.
+      const { query, channel="all", read="all", before="", beforeId="" } = await readJson(req) ?? {};
+      const needle = typeof query === "string" ? normalizeSearchValue(query) : "";
+      if (Array.from(needle).length < 2 || needle.length > 160 || needle.includes("\0") ||
+          !["all","whatsapp","messenger","instagram"].includes(channel) || !["all","read","unread"].includes(read) ||
+          typeof before !== "string" || before.length > 64 ||
+          (before !== "" ? !normalizeSyncCursor(before) || !validActionId(beforeId) : beforeId !== ""))
+        throw new HttpError(400,"Revisa las palabras y los filtros de búsqueda.");
+      const page = await inboxRpc("bormex_search_messages", {
+        p_query:needle, p_channel:channel, p_read:read, p_before:before, p_before_id:beforeId,
+      });
+      if (!Array.isArray(page?.matches) || page.matches.some((m:any) => !validActionId(m.id) ||
+          !validActionId(m.conversationId) || m.conversationId !== m.conversation?.id))
+        throw new HttpError(502,"No se pudieron consultar los mensajes.");
+      return teamJson(page);
+    }
+
+    if (pathname === "/api/inbox/context" && req.method === "POST") {
+      const { conversationId, messageId } = await readJson(req) ?? {};
+      if (!validActionId(conversationId) || !validActionId(messageId)) throw new HttpError(400,"Elige un mensaje válido.");
+      const page = await inboxRpc("bormex_message_context", { p_chat:conversationId, p_id:messageId });
+      if (page?.missing) throw new HttpError(404,"Este mensaje ya no está disponible.");
+      if (page?.conversationId !== conversationId || !Array.isArray(page.messages) ||
+          !page.messages.some((m:any) => m.id === messageId) ||
+          page.messages.some((m:any) => m.conversationId !== conversationId))
+        throw new HttpError(502,"No se pudo abrir este mensaje.");
+      const [reactions] = await Promise.all([
+        chatReactions(conversationId).catch(() => ({})), hydrateQuotes(page.messages, conversationId),
+      ]);
+      applyChatReactions(page.messages,reactions);
+      return teamJson(await withMediaTickets({ ...page, reactionsByMessage:reactions }));
+    }
+
     if (pathname === "/api/inbox/mark-read" && req.method === "POST") {
       const body = await readJson(req);
       const { conversationId, lastAt, unread, messageIds } = body ?? {};
@@ -1140,6 +1174,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "PUT" && /^\/api\/conversations\/[^/]+\/avatar$/.test(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/whatsapp/")) return true;
   if (method === "POST" && ["/api/messages", "/api/messages/reaction", "/api/inbox/changes", "/api/inbox/mark-read"].includes(pathname)) return true;
+  if (method === "POST" && ["/api/inbox/search","/api/inbox/context"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/media/whatsapp") return true;
   if (method === "POST" && ["/api/media/upload", "/api/media/upload/session", "/api/media/upload/part", "/api/media/upload/finish", "/api/media/upload/cancel"].includes(pathname)) return true;
   if (method === "GET" && pathname.startsWith("/api/media/message/")) return true;
@@ -1213,7 +1248,7 @@ async function readDb() {
   };
 }
 
-async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name" | "bormex_mark_chat_read", body: Record<string, unknown>) {
+async function inboxRpc(name: "bormex_inbox_changes" | "bormex_commit_sent_message" | "bormex_set_contact_name" | "bormex_mark_chat_read" | "bormex_search_messages" | "bormex_message_context", body: Record<string, unknown>) {
   const response = await supabaseFetch("/rest/v1/rpc/" + name, {
     method: "POST", body: JSON.stringify(body),
   });

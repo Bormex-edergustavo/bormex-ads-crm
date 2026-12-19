@@ -42,6 +42,36 @@ const paymentReviews = (() => {
     }
   }
   const $ = id => document.getElementById(id);
+  // Motion never owns the focus, the file URL or the completion of an action.
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const moving = new Map();
+  function stopMotion() {
+    for (const animation of moving.values()) animation.cancel();
+    moving.clear();
+  }
+  reduceMotion.addEventListener?.("change", stopMotion);
+  function glide(node, from, duration = 230) {
+    if (reduceMotion.matches || !node?.animate || !node.isConnected) return;
+    moving.get(node)?.cancel();
+    const animation = node.animate([from, {transform:"none", opacity:1}], {
+      duration, easing:"cubic-bezier(.2,.86,.24,1)"
+    });
+    moving.set(node, animation);
+    animation.onfinish = animation.oncancel = () => {
+      if (moving.get(node) === animation) moving.delete(node);
+    };
+  }
+  // Only interpolate visible records that actually moved after a mark.
+  function recordPositions(area) {
+    const positions = new Map();
+    if (reduceMotion.matches) return positions;
+    for (const item of area.children) {
+      const box = item.getBoundingClientRect();
+      if (box.top >= innerHeight) break;
+      if (box.bottom > 0) positions.set(item.dataset.recordId, {item,top:box.top});
+    }
+    return positions;
+  }
   const gate = $("reviewGate"), workspace = $("reviewWorkspace"), form = $("reviewUpload");
   const message = text => { $("reviewMessage").textContent = text; };
   const uploadStatus = text => { $("reviewUploadStatus").textContent = text; };
@@ -50,7 +80,7 @@ const paymentReviews = (() => {
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
-  let previewVersion = 0, pdfTask;
+  let previewVersion = 0, pdfTask, previewSource;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = () => "bormex-review-receipt-"+kind;
@@ -75,6 +105,8 @@ const paymentReviews = (() => {
   }
   function closePreview() {
     previewVersion++;
+    previewSource = null;
+    moving.get($("reviewPreview").firstElementChild)?.cancel();
     pdfTask?.destroy().catch(()=>{});
     pdfTask = null;
     $("reviewPages").hidden = true;
@@ -191,6 +223,7 @@ const paymentReviews = (() => {
     showOrigin();
   }
   function leave() {
+    stopMotion();
     pendingChat = null;
     startSelection = false;
     if (choice.open) choice.close();
@@ -259,7 +292,7 @@ const paymentReviews = (() => {
       !workspace.hidden && !uploading && document.body.dataset.view === "reviews" && chat.valid();
     if (!valid()) return uploadStatus("Vuelve a abrir el chat para seleccionar sus archivos.");
     window.reviewChatPicker.open({
-      chatId:chat.chatId, name:chat.name, slot, valid,
+      chatId:chat.chatId, name:chat.name, slot, valid, glide,
       onChoose(files) {
         if (!valid() || !files.length) return;
         if (slot === "note") {
@@ -328,13 +361,16 @@ const paymentReviews = (() => {
   }
   workspace.querySelectorAll("[data-kind],[data-scope]").forEach(b=>b.onclick=()=>{
     if (uploading) return;
+    const changing = b.getAttribute("aria-pressed") !== "true";
+    const shift = b.dataset.kind === "sale" || b.dataset.scope === "active" ? -12 : 12;
     if (b.dataset.kind && kind !== b.dataset.kind) {
       if (hasDraft() && !window.confirm("Hay archivos sin enviar. ¿Descartar el borrador de "+labels[kind][0]+" y cambiar de tipo?")) return;
       form.reset();
       selectKind(b.dataset.kind);
+      glide($("reviewUploadTitle"), {opacity:.5,transform:"translateX("+shift+"px)"});
     }
     if (b.dataset.scope) { scope = b.dataset.scope; resetFilters(); }
-    message(""); list();
+    message(""); list(false, !changing, changing ? shift : 0);
   });
   $("reviewFilters").onchange = () => { message(""); list(); };
   function button(label, action) {
@@ -414,7 +450,7 @@ const paymentReviews = (() => {
 
   function attachmentTile(row,slot,name,type,label,thumbnails) {
     const path = "/records/"+row.id+"/"+slot;
-    const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label));
+    const tile = button("Ver "+label.toLowerCase(), () => preview(path,name,label,null,tile));
     tile.className = "review-file-tile";
     tile.setAttribute("aria-label", "Ver "+label.toLowerCase());
     tile.title = name;
@@ -446,6 +482,7 @@ const paymentReviews = (() => {
     const stage = viewport.firstElementChild;
     const media = stage?.firstElementChild;
     if (!media || !viewport.clientWidth || !viewport.clientHeight) return;
+    const before = !reduceMotion.matches && index !== zoomIndex && stage.getBoundingClientRect();
     const oldWidth = stage.offsetWidth, oldHeight = stage.offsetHeight;
     const centerX = (viewport.scrollLeft + viewport.clientWidth / 2 - stage.offsetLeft) / Math.max(oldWidth, 1);
     const centerY = (viewport.scrollTop + viewport.clientHeight / 2 - stage.offsetTop) / Math.max(oldHeight, 1);
@@ -457,6 +494,7 @@ const paymentReviews = (() => {
       width = w * fit;
       height = h * fit;
     }
+    if (before) moving.get(stage)?.cancel();
     zoomIndex = index;
     const factor = zoomLevels[index];
     stage.style.width = Math.round(width * factor)+"px";
@@ -468,6 +506,15 @@ const paymentReviews = (() => {
     }
     viewport.scrollLeft = index ? stage.offsetLeft + centerX * stage.offsetWidth - viewport.clientWidth / 2 : 0;
     viewport.scrollTop = index ? stage.offsetTop + centerY * stage.offsetHeight - viewport.clientHeight / 2 : 0;
+    // The final scroll position is ready immediately. Repeated zooms start
+    // from the current visible frame, including any in-flight transform.
+    if (before?.width && before.height) {
+      const after = stage.getBoundingClientRect();
+      if (after.width && after.height) {
+        const x = before.left - after.left, y = before.top - after.top;
+        glide(stage,{transform:`translate(${x}px,${y}px) scale(${before.width/after.width},${before.height/after.height})`},200);
+      }
+    }
     $("reviewZoomLevel").textContent = Math.round(factor * 100)+"%";
     $("reviewZoomOut").disabled = index === 0;
     $("reviewZoomFit").disabled = index === 0;
@@ -499,6 +546,7 @@ const paymentReviews = (() => {
       pdfTask = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
       const doc = await pdfTask.promise;
       if (!active()) return;
+      let currentPage = 0;
       async function draw(number) {
         prev.disabled = next.disabled = true;
         const page = await doc.getPage(number);
@@ -520,12 +568,15 @@ const paymentReviews = (() => {
         prev.onclick = () => draw(number-1).catch(failed);
         next.onclick = () => draw(number+1).catch(failed);
         sizePreview(0);
+        const shift = currentPage ? Math.sign(number - currentPage) * 14 : 0;
+        glide(canvas,{opacity:.35,transform:"translateX("+shift+"px)"},180);
+        currentPage = number;
       }
       await draw(1);
     } catch { failed(); }
   }
 
-  async function preview(path,name,label,localFile) {
+  async function preview(path,name,label,localFile,source) {
     const selection = ++previewVersion;
     let blob;
     try {
@@ -576,11 +627,24 @@ const paymentReviews = (() => {
         img.src = previewUrl;
       }
     } else area.textContent="Descarga este archivo para revisarlo.";
-    $("reviewDialog").showModal();
+    const dialog = $("reviewDialog");
+    previewSource = source;
+    const rect = source.getBoundingClientRect();
+    const x = (rect.left + rect.width/2) / innerWidth;
+    const y = (rect.top + rect.height/2) / innerHeight;
+    dialog.style.transformOrigin = rect.width ? x*100+"% "+y*100+"%" : "center";
+    dialog.showModal();
     sizePreview(0);
   }
-  $("reviewClose").onclick=closePreview;
-  $("reviewDialog").oncancel=e=>{e.preventDefault();closePreview();};
+  function dismissPreview() {
+    const source = previewSource;
+    closePreview();
+    if (!source?.isConnected) return;
+    source.focus({preventScroll:true});
+    glide(source,{transform:"scale(.965)"},185);
+  }
+  $("reviewClose").onclick=dismissPreview;
+  $("reviewDialog").oncancel=e=>{e.preventDefault();dismissPreview();};
   const date=s=>new Date(s).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"});
   async function changeMark(row, action, column) {
     const stamp = row[column];
@@ -705,7 +769,7 @@ const paymentReviews = (() => {
     }
     return el;
   }
-  async function list(more=false, preserve=false) {
+  async function list(more=false, preserve=false, shift=0) {
     syncFilters();
     if (role === "upload_only") {
       resetThumbnails();
@@ -757,14 +821,28 @@ const paymentReviews = (() => {
         }
         resetThumbnails(true);
       }
+      const positions = preserve && recordPositions(area);
       if (!more) area.replaceChildren();
+      const start = area.children.length;
       const visible = new Set(Array.from(area.children, el => el.dataset.recordId));
       for (const row of data.items) if (!visible.has(row.id)) {
         const item = renderRow(row, thumbnails);
-        if (!preserve && area.children.length < 4) item.classList.add("review-arrival");
+        const order = area.children.length - start;
+        if (!preserve && order < 4) {
+          item.style.setProperty("--review-shift", shift+"px");
+          item.style.animationDelay = order*16+"ms";
+          item.classList.add("review-arrival");
+        }
         area.append(item);
       }
       if (preserve) {
+        if (positions.size) {
+          for (const [id, {item,top}] of recordPositions(area)) {
+            if (!positions.has(id)) continue;
+            const dy = positions.get(id).top - top;
+            if (Math.abs(dy) >= 1) glide(item, {transform:"translateY("+Math.max(-48,Math.min(48,dy))+"px)"});
+          }
+        }
         for (const path of originals.keys()) {
           if (!thumbnails.get(path)?.isConnected) originals.delete(path);
         }
@@ -848,7 +926,7 @@ const paymentReviews = (() => {
     control.setAttribute("aria-label","Revisar "+label.toLowerCase()+" · "+file.name);
     control.title = "Revisar " + file.name;
     control.querySelector("span").textContent = text;
-    control.onclick = () => preview(null,file.name,label,file).catch(()=>uploadStatus("No se pudo abrir el archivo."));
+    control.onclick = () => preview(null,file.name,label,file,control).catch(()=>uploadStatus("No se pudo abrir el archivo."));
   }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
   const addMessage = text => { $("reviewAddStatus").textContent = text; };
@@ -891,7 +969,7 @@ const paymentReviews = (() => {
   function proofPicker(input,onChange,feedback) {
     const list = input.closest(".review-attachment").querySelector("ol");
     let selected = [];
-    function render() {
+    function render(firstNew = selected.length) {
       for (const img of list.querySelectorAll("img")) URL.revokeObjectURL(img.src);
       list.replaceChildren();
       // Keep native file selection and pasted images in the same order.
@@ -904,6 +982,7 @@ const paymentReviews = (() => {
       input.required = selected.length === 0;
       selected.forEach((file,index)=>{
         const li = document.createElement("li");
+        if (index >= firstNew && index < firstNew + 4) li.classList.add("review-proof-in");
         const inspect = document.createElement("button");
         inspect.type = "button";
         if (file.type.startsWith("image/")) {
@@ -932,7 +1011,12 @@ const paymentReviews = (() => {
         used.add(id);
         return true;
       });
-      if (additions.length) { selected.push(...additions); render(); onChange(); }
+      if (additions.length) {
+        const firstNew = selected.length;
+        selected.push(...additions);
+        render(firstNew);
+        onChange();
+      }
       feedback((selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.") +
         (files.length !== additions.length ? " Se omitieron los comprobantes repetidos del chat." : ""));
     }

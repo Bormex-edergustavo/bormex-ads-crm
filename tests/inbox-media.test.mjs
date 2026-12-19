@@ -102,6 +102,16 @@ function harness(overrides={}) {
       }
       return response(result);
     }
+    // Stand in for the read-only database pages. Keep the HTTP handler,
+    // validation, quote hydration and media signing under test.
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_search_messages'){
+      assert.equal(method,'POST');
+      return response(env.TEST_SEARCH_PAGE);
+    }
+    if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_message_context'){
+      assert.equal(method,'POST');
+      return response(env.TEST_CONTEXT_PAGE);
+    }
     if(url.hostname==='storage.test'&&url.pathname==='/rest/v1/rpc/bormex_mark_chat_read'){
       const {p_id,p_last_at,p_unread}=JSON.parse(options.body);
       const chat=tables.bormex_conversations.get(p_id);
@@ -936,6 +946,98 @@ await test("An archive error after Meta acceptance preserves the receipt and pre
   assert.equal(r.status,200);
   const result=await r.json();assert(result.messages[0].id);assert.match(result.historyError,/No lo reenvíes/);
   assert.equal(h.calls.filter(c=>c.url.endsWith("/messages")).length,1);
+});
+
+await test('Inbox search and context reject missing sessions and invalid input before querying any chat',async()=>{
+  const h=harness();
+  const before='2026-10-27T12:00:00Z';
+  for(const [path,body,invalid] of [
+    ['/api/inbox/search',{query:'pedido'},[
+      {query:null},{query:'  '},{query:'é'},{query:'📦'},{query:'x'.repeat(161)},{query:'guía\0'},
+      {channel:'otro'},{read:'pending'},{before},{beforeId:'id'},{before:'ayer',beforeId:'id'},
+      {before,beforeId:'id inválido'},
+    ]],
+    ['/api/inbox/context',{conversationId:'whatsapp_contact',messageId:'wamid.2'},[
+      {conversationId:''},{conversationId:{}},{messageId:null},{messageId:'a b'},{messageId:'x'.repeat(513)},
+    ]],
+  ]){
+    assert(h.c.isPathAllowed(path,'POST','sales'));
+    assert(!h.c.isPathAllowed(path,'GET','sales'));
+    assert(!h.c.isPathAllowed(path,'POST','guest'));
+    assert.equal((await h.request(path,'POST',body,false)).status,401);
+    for(const patch of invalid)assert.equal((await h.request(path,'POST',{...body,...patch})).status,400);
+  }
+  assert.equal(h.calls.length,0);
+});
+
+await test('Sales can search all stages privately, with normalized text, filters and a stable page cursor',async()=>{
+  const path='/api/inbox/search', before='2026-10-27T12:00:00Z';
+  const match={conversationId:'instagram_contact',conversation:{id:'instagram_contact',channel:'instagram'},
+    id:'msg.1',direction:'outbound',at:before,text:'¡Ya llegó la guía!'};
+  const page={matches:[match],hasMore:true};
+  const h=harness({SALES_PANEL_PASSWORD:'test-sales',TEST_SEARCH_PAGE:page});
+  const query='  LLEGÓ la GuÍa  ';
+  const result=await h.request(path,'POST',{query},true,{authorization:'Basic '+btoa('sales:test-sales')});
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await result.json(),page);
+  h.env.TEST_SEARCH_PAGE={matches:[],hasMore:false};
+  const next=await h.request(path,'POST',{query,channel:'instagram',read:'unread',before,beforeId:'msg.1'});
+  assert.equal(next.status,200);
+  assert.deepEqual(await next.json(),h.env.TEST_SEARCH_PAGE);
+  assert.deepEqual(h.calls.map(c=>JSON.parse(c.options.body)),[
+    {p_query:'llego la guia',p_channel:'all',p_read:'all',p_before:'',p_before_id:''},
+    {p_query:'llego la guia',p_channel:'instagram',p_read:'unread',p_before:before,p_before_id:'msg.1'},
+  ]);
+  assert(h.calls.every(c=>c.url==='https://storage.test/rest/v1/rpc/bormex_search_messages'));
+});
+
+await test('Opening a hit as Sales returns its private context, quotes, reactions and media without marking or sending',async()=>{
+  const conversationId='whatsapp_contact', at='2026-10-27T12:00:00Z';
+  const original={id:'wamid.1',conversationId,channel:'whatsapp',direction:'inbound',text:'Pedido',at};
+  const hit={...original,id:'wamid.2',direction:'outbound',text:'Guía',replyToId:original.id,attachments:[{type:'image',id:'123'}]};
+  const page={conversationId,messages:[original,hit],hasMore:true,hasNewer:true,nextBefore:at,nextBeforeId:original.id};
+  const h=harness({SALES_PANEL_PASSWORD:'test-sales',TEST_CONTEXT_PAGE:page});
+  h.reactionEvents.set('r1',{conversationId,targetId:hit.id,actor:'inbound',emoji:'👍',at,version:1});
+  const result=await h.request('/api/inbox/context','POST',{conversationId,messageId:hit.id},
+    true,{authorization:'Basic '+btoa('sales:test-sales')});
+  assert.equal(result.status,200);
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  const data=await result.json();
+  assert.equal(data.conversationId,conversationId);
+  assert.deepEqual(data.messages.map(m=>m.id),[original.id,hit.id]);
+  assert(data.hasMore && data.hasNewer);
+  assert.equal(data.nextBeforeId,original.id);
+  assert.equal(data.messages[1].replyTo.text,original.text);
+  assert.equal(data.messages[1].reactions.inbound,'👍');
+  assert(data.messages[1].attachments[0].ticket);
+  assert.equal(h.tables.bormex_conversations.get(conversationId).unread,3);
+  assert.deepEqual(h.calls.map(c=>[c.url,JSON.parse(c.options.body)]),[
+    ['https://storage.test/rest/v1/rpc/bormex_message_context',{p_chat:conversationId,p_id:hit.id}],
+    ['https://storage.test/rest/v1/rpc/bormex_chat_reactions',{p_chat:conversationId}],
+  ]);
+});
+
+await test('Search and context withhold mixed chats, missing messages and pages without the selected hit',async()=>{
+  const conversationId='whatsapp_contact', other='messenger_contact';
+  const hit={id:'msg.2',conversationId,text:'texto de prueba'};
+  const h=harness({TEST_SEARCH_PAGE:{matches:[{...hit,conversation:{id:other}}]}});
+  const result=await h.request('/api/inbox/search','POST',{query:'prueba'});
+  assert.equal(result.status,502);
+  assert.doesNotMatch(await result.text(),/texto de prueba|messenger_contact/);
+  for(const [status,page] of [
+    [404,{missing:true}],
+    [502,{conversationId:other,messages:[hit]}],
+    [502,{conversationId,messages:[hit,{...hit,id:'msg.3',conversationId:other}]}],
+    [502,{conversationId,messages:[{...hit,id:'msg.1'}]}],
+  ]){
+    h.env.TEST_CONTEXT_PAGE=page;
+    const response=await h.request('/api/inbox/context','POST',{conversationId,messageId:hit.id});
+    assert.equal(response.status,status);
+    assert.doesNotMatch(await response.text(),/texto de prueba|messenger_contact/);
+  }
+  assert.equal(h.calls.length,5);
+  assert(h.calls.every(c=>c.url.endsWith('/rpc/bormex_search_messages')||c.url.endsWith('/rpc/bormex_message_context')));
 });
 
 await test('Manual read is a single CRM-only call for staff and never sends a reply or receipt',async()=>{

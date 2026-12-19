@@ -1,49 +1,51 @@
-/* Keep the inbox and confirmation views on the same short easing curve.
-   Only stable panels or controls with an explicit open state get entrance effects. */
+/* Short responses to touch, gentler travel for larger surfaces. Keep
+   elements in the layout and let native dialogs manage focus and dismissal. */
 @keyframes crm-view-enter {
-  from { opacity: .68; transform: translateY(var(--crm-entry, 6px)); }
+  from { opacity: .65; transform: translateY(var(--crm-entry, 7px)); }
 }
 @keyframes crm-pop {
-  from { opacity: 0; transform: translateY(var(--crm-pop-y, 5px)) scale(.965); }
+  from { opacity: 0; transform: translateY(var(--crm-pop-y, -5px)) scale(.925); }
 }
 @keyframes crm-surface {
-  from { opacity: .38; transform: translateY(9px) scale(.988); }
+  from { opacity: .3; transform: translateY(15px) scale(.974); }
 }
 @keyframes crm-fade { from { opacity: 0; } }
 @keyframes crm-side {
-  from { opacity: .66; transform: translateX(var(--crm-slide, 18px)); }
+  from { opacity: .66; transform: translateX(var(--crm-slide, 25px)); }
 }
 @keyframes crm-icon {
-  from { opacity: .55; scale: .84; }
-  65% { scale: 1.035; }
+  from { opacity: .45; scale: .72; }
+  68% { scale: 1.045; }
 }
 @keyframes crm-lift {
-  from { opacity: .48; transform: translateY(5px); }
+  from { opacity: .42; transform: translateY(7px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   body {
-    --crm-ease: cubic-bezier(.22, 1, .36, 1);
-    --crm-control: 180ms var(--crm-ease);
+    --crm-ease: cubic-bezier(.18,.82,.21,1);
+    --crm-spring: cubic-bezier(.21,.93,.24,1.06);
+    --crm-control: 175ms var(--crm-ease);
+    --crm-release: 275ms var(--crm-spring);
   }
 
   @keyframes sidebar-enter { from { transform: translateX(-100%); } }
-  @keyframes sidebar-shade { from { opacity: 0; } }
-  #sidebarDrawer[open] { animation: sidebar-enter 190ms var(--crm-ease, ease-out); }
-  #sidebarDrawer[open]::backdrop { animation: sidebar-shade 160ms ease-out; }
+  #sidebarDrawer[open] { animation: sidebar-enter 305ms var(--crm-ease); }
+  #sidebarDrawer[open]::backdrop { animation: crm-fade 205ms ease-out; }
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item {
     transition: color var(--crm-control), background-color var(--crm-control),
-      box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-control);
+      box-shadow var(--crm-control), transform var(--crm-control), scale var(--crm-release);
   }
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"]) .nav-item:active { scale: .96; }
   :is(#crmView, #guestCrmView, #reviewsView).active {
-    animation: crm-view-enter 220ms var(--crm-ease);
+    animation: crm-view-enter 265ms var(--crm-ease);
   }
-  #crmView.active, #guestCrmView.active { --crm-entry: -6px; }
-  .nav-item.active:is([data-view="crm"], [data-view="reviews"]) svg { animation: crm-icon 220ms var(--crm-ease); }
+  #crmView.active, #guestCrmView.active { --crm-entry: -7px; }
+  .nav-item.active:is([data-view="crm"], [data-view="reviews"]) svg { animation: crm-icon 265ms var(--crm-ease); }
 
-  #stageFilters { position: relative; isolation: isolate; }
-  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before {
+  #stageFilters, #crmView .inbox-read-filters { position: relative; isolation: isolate; }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight::before,
+  #crmView .inbox-read-filters.has-stage-highlight::before {
     content: "";
     position: absolute;
     inset: 0 auto auto 0;
@@ -54,69 +56,112 @@
     height: var(--crm-stage-height);
     transform: translate(var(--crm-stage-x), var(--crm-stage-y));
     background: #dcf8e7;
-    transition: transform var(--crm-stage-duration) var(--crm-ease), width var(--crm-stage-duration) var(--crm-ease),
-      height var(--crm-stage-duration) var(--crm-ease);
+    box-shadow: inset 0 1px 0 #ffffff80, inset 0 0 0 1px #12856912;
+    transition: transform var(--crm-stage-duration) var(--crm-ease),
+      width var(--crm-stage-duration) var(--crm-ease), height var(--crm-stage-duration) var(--crm-ease);
   }
-  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"] {
-    background: transparent;
-  }
+  #stageBar:not(.is-dragging) #stageFilters.has-stage-highlight button[aria-pressed="true"],
+  #crmView .inbox-read-filters.has-stage-highlight .chat-filter-chip { background: transparent; }
+  #crmView .inbox-read-filters.has-stage-highlight .chat-filter-chip.active { border-color: transparent; }
+  #crmView .message-bubble.inbound { transform-origin: left bottom; }
+  #crmView .message-bubble.outbound { transform-origin: right bottom; }
 
   #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
-    .message-tools button, .message-reactions, .message-quote, #sendApiButton),
-  #stageBar button, #stageDialog button, #reactionPicker button, #mediaGallery button, #contactPhotoDialog button {
-    transition: scale var(--crm-control), transform var(--crm-control), color var(--crm-control),
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton, #recordVoice,
+    [data-ship-address], #forwardBar button),
+  #stageBar button, #stageDialog button, #reactionPicker button,
+  dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog) button {
+    transition: scale var(--crm-release), transform var(--crm-control), color var(--crm-control),
       background-color var(--crm-control), border-color var(--crm-control), box-shadow var(--crm-control);
   }
   #crmView :is(.chat-icon-button, .chat-filter-chip, .chat-popover-content button, [data-stage-move],
-    .message-tools button, .message-reactions, .message-quote, #sendApiButton):not(:disabled):active,
-  #stageBar button:not(:disabled):active, #stageDialog button:not(:disabled):active, #reactionPicker button:active,
-  #mediaGallery button:active, #contactPhotoDialog button:not(:disabled):active { scale: .955; }
-  #crmView .composer-pill { transition: border-color var(--crm-control), box-shadow var(--crm-control); }
-  #crmView .composer-pill:focus-within { box-shadow: 0 0 0 2px #0080690b; }
-  #crmView .inbox-search-wrap svg { transition: color var(--crm-control), transform var(--crm-control); }
-  #crmView .inbox-search-wrap:focus-within svg { color: #008069; transform: translateX(2px); }
-  #crmView .conversation-item, #stagePreview [role="option"] { transition: background-color var(--crm-control); }
+    .message-tools button, .message-reactions, .message-quote, #sendApiButton,
+    [data-ship-address], #forwardBar button):not(:disabled):active,
+  #stageBar:not(.is-dragging) button:not(:disabled):active, #stageDialog button:not(:disabled):active,
+  #reactionPicker button:active,
+  dialog:is(#mediaGallery, #messageToolDialog, #contactPhotoDialog, #teamDialog, #teamViewer, #shippingDialog)
+    button:not(:disabled):active {
+    scale: .956;
+    transition-duration: 75ms;
+  }
+  #crmView :is(.composer-pill, .crm-search, #threadSearch), #shippingPane :is(input, select, textarea) {
+    transition: border-color var(--crm-control), box-shadow var(--crm-control), background-color var(--crm-control);
+  }
+  #crmView .composer-pill:focus-within { box-shadow: 0 0 0 2px #00806921; }
+  #crmView .crm-search:focus { background: #fff; box-shadow: 0 0 0 3px #00806922, inset 0 0 0 1px #00806988; }
+  #crmView .inbox-search-wrap svg { transition: color var(--crm-control), transform var(--crm-release); }
+  #crmView .inbox-search-wrap:focus-within svg { color: #008069; transform: translateX(2px) scale(1.06); }
+  #crmView :is(.conversation-item, .message-search-hit), #stagePreview [role="option"] {
+    transition: background-color var(--crm-control), box-shadow var(--crm-control);
+  }
+  #crmView :is(.conversation-item, .message-search-hit):active { background-color: #e5f4ef; }
+  #crmView :is(.chat-icon-button, [data-open-avatar]) svg, #reactionPicker [data-more] svg {
+    transition: transform var(--crm-release);
+  }
 
   #crmView .chat-popover[open] .chat-popover-content, #stagePreview:not([hidden]), #reactionPicker:not([hidden]) {
-    transform-origin: top center;
-    --crm-pop-y: -4px;
-    animation: crm-pop 185ms var(--crm-ease);
+    transform-origin: top right;
+    animation: crm-pop 245ms var(--crm-spring);
   }
+  #stagePreview:not([hidden]) { transform-origin: top center; }
   #crmView .reply-box .chat-popover[open] .chat-popover-content {
     transform-origin: bottom left;
-    --crm-pop-y: 5px;
+    --crm-pop-y: 6px;
   }
   #reactionPicker:not([hidden]) { transform-origin: center; --crm-pop-y: 2px; }
-  #crmView :is(.composer-quote, #threadSearchBar, #replyRecording):not([hidden]) {
-    animation: crm-lift 180ms var(--crm-ease);
-  }
-  #crmView #replyFilePreview:not([hidden]) { animation: crm-surface 220ms var(--crm-ease); }
-  #crmView #crmContactPanel:not([hidden]) { animation: crm-side 240ms var(--crm-ease); }
-  #crmView :is(#sendApiButton, #recordVoice):not([hidden]) { animation: crm-icon 185ms var(--crm-ease); }
-  :is(#stageDialog, #contactPhotoDialog, #replyCamera)[open] { animation: crm-surface 260ms var(--crm-ease); }
-  :is(#stageDialog, #contactPhotoDialog, #replyCamera, #mediaGallery)[open]::backdrop,
-  #mediaGallery[open] { animation: crm-fade 180ms var(--crm-ease); }
+  #crmView :is(.composer-quote, #forwardBar, #replyRecording):not([hidden]),
+  #reactionPicker .reaction-more:not([hidden]) { animation: crm-lift 210ms var(--crm-ease); }
+  #crmView #threadSearchBar:not([hidden]) { --crm-entry: -8px; animation: crm-view-enter 225ms var(--crm-ease); }
+  #crmView #replyFilePreview:not([hidden]) { animation: crm-surface 265ms var(--crm-ease); }
+  #crmView #crmContactPanel:not([hidden]) { animation: crm-side 280ms var(--crm-ease); }
+  #crmView :is(#sendApiButton, #recordVoice):not([hidden]) { animation: crm-icon 245ms var(--crm-ease); }
+  dialog:is(#stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer)[open] { animation: crm-surface 320ms var(--crm-spring); }
+  dialog:is(#stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer, #mediaGallery)[open]::backdrop,
+  #mediaGallery[open] { animation: crm-fade 205ms var(--crm-ease); }
+  #teamDialog[open][data-pane="detail"] .team-main { animation: crm-side 255ms var(--crm-ease); }
 }
 
 @media (prefers-reduced-motion: no-preference) and (max-width: 760px) {
-  #crmView .crm-shell.thread-open .crm-thread-panel { animation: crm-side 230ms var(--crm-ease); }
-  #crmView .crm-shell:not(.thread-open) .crm-list-panel {
-    --crm-slide: -14px;
-    animation: crm-side 220ms var(--crm-ease);
+  #crmView .crm-shell.thread-open > .crm-thread-panel { animation: crm-side 280ms var(--crm-ease); }
+  #crmView .crm-shell:not(.thread-open) > .crm-list-panel {
+    --crm-slide: -19px;
+    animation: crm-side 265ms var(--crm-ease);
   }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 740px) {
+  #teamDialog[open][data-pane="list"] aside { --crm-slide: -19px; animation: crm-side 255ms var(--crm-ease); }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   #reactionPicker .reaction-line button:not(:active):hover, #crmView .emoji-picker button:not(:active):hover {
-    scale: 1.09;
+    scale: 1.13;
+  }
+  #crmView :is(.chat-icon-button, [data-open-avatar]):not(:active):hover svg {
+    transform: translateY(-1px) scale(1.06);
   }
 }
 
-/* Include the existing view, sidebar, feedback and status transitions. */
+/* Keep a solid fallback when glass, contrast or motion effects are disabled.
+   Only small overlays use blur, never the scrolling chat or its messages. */
+@media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+  @supports (backdrop-filter: blur(1px)) {
+    #crmView .chat-popover .chat-popover-content, #reactionPicker, #stagePreview {
+      background-color: rgb(255 255 255 / 91%);
+      backdrop-filter: blur(16px) saturate(1.2);
+      box-shadow: inset 0 1px 0 #fff, 0 3px 7px #0b141a0b, 0 10px 30px #0b141a24;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   body:is([data-view="crm"], [data-view="guestCrm"], [data-view="reviews"])
     :is(.app-shell, .sidebar, .sidebar *, .topbar, .view.active, .toast),
   #crmView *, #crmView *::before, #crmView *::after,
-  #reactionPicker, #reactionPicker *, #mediaGallery, #mediaGallery *, #contactPhotoDialog, #contactPhotoDialog * {
+  :is(#sidebarDrawer, #stageDialog, #contactPhotoDialog, #replyCamera, #messageToolDialog,
+    #shippingDialog, #teamDialog, #teamViewer, #mediaGallery)::backdrop,
+  :is(#reactionPicker, #mediaGallery, #contactPhotoDialog, #messageToolDialog, #teamDialog, #teamViewer),
+  :is(#reactionPicker, #mediaGallery, #contactPhotoDialog, #messageToolDialog, #teamDialog, #teamViewer) * {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;

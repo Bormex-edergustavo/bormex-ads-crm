@@ -267,11 +267,12 @@ window.reviewChatPicker = (() => {
     try { s.onChoose(files); } finally { handoff = null; }
   }
 
-  function open({chatId,name,slot,valid,onChoose}) {
+  function open({chatId,name,slot,valid,onChoose,glide}) {
     close();
     if (!chatId || !valid() || !["note","proof"].includes(slot)) return;
     const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,seed:handoff};
     dialog.dataset.slot = slot;
+    dialog.classList.toggle("review-handoff", Boolean(handoff));
     const title = slot === "note" ? "Elige la nota" : "Elige los comprobantes";
     const kind = document.body.dataset.reviewKind === "supplement" ? "Complemento" : "Venta";
     dialog.innerHTML = `<header><div><h2 id="reviewPickerTitle" tabindex="-1" autofocus>${title}</h2>
@@ -305,15 +306,19 @@ window.reviewChatPicker = (() => {
     const filters = dialog.querySelectorAll("[data-review-filter]");
     for (const filter of filters) filter.onclick = () => {
       if (!active(s) || s.busy) return;
+      const changed = s.filter !== filter.dataset.reviewFilter;
       filters.forEach(button => button.setAttribute("aria-pressed",String(button === filter)));
       s.filter = filter.dataset.reviewFilter;
       scroll.scrollTop = 0;
       paint(s);
+      if (changed) glide?.(scroll,{opacity:.55,transform:"translateY(5px)"},180);
     };
     const size = $("[data-review-size]");
     size.onclick = () => {
       const large = scroll.classList.toggle("review-chat-large");
       size.setAttribute("aria-pressed",String(large));
+      // Animate the visible viewport only. The grid may contain years of media.
+      glide?.(scroll,{opacity:.7,transform:large ? "scale(.97)" : "scale(1.025)"},210);
     };
     $("[data-review-use]").onclick = () => choose(s);
     const meta = getConversationMessageState(chatId);

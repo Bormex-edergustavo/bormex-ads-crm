@@ -61,6 +61,26 @@ estatus de cada coincidencia. Respeta los filtros de canal y lectura. Borrar
 la búsqueda vuelve a mostrar el estatus seleccionado. La búsqueda de cada
 vista previa sigue limitada a su propio estatus.
 
+**Buscar chats y mensajes** muestra por separado los chats y los fragmentos
+de mensajes enviados o recibidos. Admite de 2 a 160 caracteres para mensajes,
+con o sin acentos. Al elegir una coincidencia abre su conversación por ID y
+resalta el texto aun cuando esté fuera del historial reciente. Se puede cargar
+el tramo intermedio o ir al más reciente. Los borradores siguen en su chat.
+El buscador usa el texto guardado, sin transcribir audios ni leer archivos.
+
+Los POST privados `/api/inbox/search` y `/api/inbox/context` requieren
+las migraciones `crm_message_search` y `crm_search_inbox_text`. En bases
+pobladas crear primero los dos índices de la segunda migración usando
+`CREATE INDEX CONCURRENTLY` fuera de una transacción y comprobar `indisvalid`.
+Las consultas frecuentes o cortas avanzan por fecha e ID en bloques. Seguir
+`nextCursor` cuando exista, incluso si los filtros dejan el bloque vacío.
+Las palabras poco frecuentes usan el índice de trigramas. Las pruebas SQL en
+`tests/sql/inbox-search.sql` revierten los datos al terminar.
+
+Las transiciones de la bandeja, Guías y Confirmaciones respetan la preferencia
+del sistema para reducir el movimiento. Una actualización de fondo conserva
+el punto de lectura y no repite la entrada del historial.
+
 En el menú **⋮** de cada chat, **Marcar como leído** retira el aviso de
 lectura y los mensajes pendientes de respuesta del estatus para todo el equipo.
 Abrir el chat o reaccionar conserva los pendientes. Si llega otro mensaje
