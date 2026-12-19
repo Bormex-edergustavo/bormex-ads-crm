@@ -42,6 +42,32 @@ test("El historial de solicitudes muestra cada imagen en la nota y conserva los 
   assert.doesNotMatch(pdf, /<img\b/);
 });
 
+test("El visor de PDF cancela la lectura al cerrar y ofrece la descarga si falla", async () => {
+  const part = source.slice(source.indexOf("async function displayPdf("), source.indexOf("async function viewFile("));
+  let destroyCount = 0, ready;
+  const opened = new Promise(resolve => { ready = resolve; });
+  const lib = {GlobalWorkerOptions:{}, getDocument() {
+    let reject;
+    const promise = new Promise((_,fail) => { reject = fail; });
+    ready();
+    return {promise,async destroy() { destroyCount++; reject(new Error("closed")); }};
+  }};
+  const display = runInNewContext(part.replace(/import\("[^"]+pdf\.min\.mjs"\)/,"mock") + "\ndisplayPdf", {
+    URL,document:{baseURI:"https://crm.test/"},mock:lib
+  });
+  const view = {innerHTML:"Sin cambios"}, controller = new AbortController();
+  const pdf = new Blob(["%PDF-1.4"],{type:"application/pdf"});
+  const pending = display(pdf,view,controller.signal);
+  await opened;
+  controller.abort();
+  await pending;
+  assert.equal(destroyCount,1);
+  assert.equal(view.innerHTML,"Sin cambios");
+  lib.getDocument = () => { throw new Error("PDF inválido"); };
+  await display(pdf,view,new AbortController().signal);
+  assert.match(view.innerHTML,/Abrir PDF.*descarga/);
+});
+
 test("La miniatura y el visor comparten la descarga privada hasta liberar la imagen", async () => {
   const paths = [];
   const { team, urls } = mount(async path => { paths.push(path); return photo; });

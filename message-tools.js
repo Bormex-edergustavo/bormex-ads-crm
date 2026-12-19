@@ -44,7 +44,7 @@ const messageTools = (() => {
   // The list and stage previews share this index. A history page or inbox
   // delta replaces the array, so the old index can be collected on logout.
   const histories = new WeakMap();
-  function history(chatId) {
+  function history(chatId, { includeSearch = false } = {}) {
     if (!state.messages) return [];
     let index = histories.get(state.messages);
     if (!index) {
@@ -55,8 +55,13 @@ const messageTools = (() => {
       }
       histories.set(state.messages, index);
     }
-    return index.get(chatId) || [];
+    const live = index.get(chatId) || [];
+    if (!includeSearch || typeof inboxSearch === "undefined") return live;
+    return inboxSearch.withContext(chatId, live);
   }
+  // A bubble opened from search can be outside the latest history page.
+  // Only tools operating on the current thread should see those extra rows.
+  const visibleRows = id => history(id, { includeSearch:true });
   function threadRows(rows) {
     if (session && !current(session)) close();
     return rows.filter(m => {
@@ -143,7 +148,7 @@ const messageTools = (() => {
       s.tiles[i].remove();
       releasePhoto(s,i);
     }
-    return state.messages.find(m => m.id === s.id && m.conversationId === s.chat && canRemove(m));
+    return visibleRows(s.chat).find(m => m.id === s.id && canRemove(m));
   }
   function close() {
     if (session?.inline) endSelection();
@@ -183,7 +188,7 @@ const messageTools = (() => {
     const button = event.target.closest("[data-message-undo]");
     if (!button) return;
     const id = button.closest("[data-thread-key]").dataset.threadKey.slice(4);
-    const m = state.messages.find(row => row.id === id && row.conversationId === activeConversationId);
+    const m = visibleRows(activeConversationId).find(row => row.id === id);
     if (m && !isDeleted(m) && !isRevoke(m) && isRemoved(id)) save(m, false);
   });
   window.addEventListener("storage", event => {
@@ -233,13 +238,13 @@ const messageTools = (() => {
   // Each tile points at one attachment, including when several photos belong
   // to a single message. Indices stay stable while older history is appended.
   function chatPhotos(chat) {
-    const rows = history(chat).filter(hasPhotos).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const rows = visibleRows(chat).filter(hasPhotos).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     return rows.flatMap(m => attachments(m).flatMap((a, index) => isPhoto(a)
       ? [{ id:m.id, at:m.at, index, key:signature(m), channel:m.channel }] : []));
   }
 
   function sourceRow(s, item) {
-    const rows = history(s.chat);
+    const rows = visibleRows(s.chat);
     if (s.rows !== rows) {
       s.rows = rows;
       s.byId = new Map(rows.map(m => [m.id, m]));
@@ -528,7 +533,7 @@ const messageTools = (() => {
     if (!s?.inline) return;
     if (!current(s)) return close();
     const order = new Map([...s.inline.keys()].map((key,i) => [key,i+1]));
-    const rows = new Map(history(s.chat).map(m => [m.id, m]));
+    const rows = new Map(visibleRows(s.chat).map(m => [m.id, m]));
     for (const bubble of thread.querySelectorAll(".message-bubble")) {
       const id = bubble.dataset.threadKey.slice(4);
       const m = rows.get(id);
@@ -597,7 +602,7 @@ const messageTools = (() => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!current(s)) return close();
-    const m = history(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
+    const m = visibleRows(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
     if (!canForward(m)) return;
     const part = event.target.closest("[data-album-index]");
     toggleParts(s, m, part ? Number(part.dataset.albumIndex) : null);

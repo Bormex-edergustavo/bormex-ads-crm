@@ -169,3 +169,15 @@ test("Equally recent addresses and updates without a form require manual review"
   assert.ok(candidates([msg(labelled),msg("El código postal correcto es 01234",2)]).every(c => !c.auto));
   assert.ok(candidates([msg(labelled),msg("Mi dirección cambió",2)]).every(c => !c.auto));
 });
+
+test("Historical search matches retain the address button without changing the current destination",() => {
+  const old = {...msg(labelled),manualOnly:true};
+  const rows = candidates([old,msg("Gracias",2)]);
+  assert.equal(rows[1].fields.street,"Calle de Ensayo 30");
+  assert.equal(rows[1].fields.postalCode,"06000");
+  assert.ok(rows.every(c=>!c.auto));
+  const recent = msg("Calle: Visita 21\nCP: 12345\nColonia: Centro",3);
+  assert.deepEqual(candidates([old,recent]).map(c=>c.auto),[true,false]);
+  assert.deepEqual(candidates([{...old,hidden:true},{...old,conversationId:"other"}]),[]);
+  assert.equal(candidates([{...old,manualOnly:false}])[0].auto,true);
+});

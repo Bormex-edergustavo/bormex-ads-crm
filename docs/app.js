@@ -527,7 +527,6 @@ async function syncFromServer() {
   syncInFlight = (async () => {
     const statePath = `/api/state?compact=1${lastCompactSyncAt ? `&since=${encodeURIComponent(lastCompactSyncAt)}` : ""}`;
     const needsSetup = !Object.keys(remoteConfig || {}).length;
-    const coexistenceRequest = needsSetup ? api("/api/meta/coexistence").catch(() => null) : null;
     const [config, remoteState] = await Promise.all([
       needsSetup ? api("/api/config") : Promise.resolve(remoteConfig),
       api(statePath),
@@ -547,8 +546,8 @@ async function syncFromServer() {
     if (getActiveView() === "crm" && activeConversationId && activeConversationChanged && !inboxSync.healthy()) {
       loadConversationMessages(activeConversationId, { force: true, silent: true }).catch(() => {});
     }
-    if (coexistenceRequest) {
-      coexistenceRequest.then((setup) => {
+    if (needsSetup && config.role === "ads") {
+      api("/api/meta/coexistence").catch(() => null).then((setup) => {
         if (requestVersion !== remoteRequestVersion) return;
         remoteCoexistenceSetup = setup;
         renderConnectionStatus(remoteConfig, remoteState, setup);
@@ -2572,6 +2571,7 @@ function getConversationMessageState(conversationId) {
       hasMore: false,
       nextBefore: "",
       nextBeforeId: "",
+      failedOlder: false,
       error: "",
       lastAccess: 0,
     });
@@ -2582,8 +2582,8 @@ function getConversationMessageState(conversationId) {
 async function loadConversationMessages(conversationId, options = {}) {
   if (!conversationId) return;
   const meta = getConversationMessageState(conversationId);
-  const older = Boolean(options.older);
-  const force = Boolean(options.force);
+  const older = options.retry ? meta.failedOlder : Boolean(options.older);
+  const force = options.retry ? !older : Boolean(options.force);
   if (meta.loading) {
     if (force) meta.refreshPending = true;
     return;
@@ -2611,14 +2611,25 @@ async function loadConversationMessages(conversationId, options = {}) {
         if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
       }
     }
-    if (older || !meta.loaded || !meta.nextBefore) {
+    // If an entire page arrived in the meantime, the old cursor would
+    // silently skip everything between the two sets of messages.
+    const page = remoteState.messages || [];
+    const disjoint = !older && meta.loaded && remoteState.hasMore && meta.latestPageId &&
+      !page.some(m => m.id === meta.latestPageId);
+    if (disjoint) meta.gapAnchor = meta.latestPageId;
+    if (!older) meta.latestPageId = page.at(-1)?.id;
+    if (older || !meta.loaded || !meta.nextBefore || disjoint) {
       meta.hasMore = Boolean(remoteState.hasMore);
       meta.nextBefore = remoteState.nextBefore || "";
       meta.nextBeforeId = remoteState.nextBeforeId || "";
+      if (!meta.hasMore || page.some(m => m.id === meta.gapAnchor)) meta.gapAnchor = "";
+      meta.gapBeforeId = meta.gapAnchor ? page.find(m => m.type !== "revoke")?.id : "";
     }
     meta.loaded = true;
+    meta.failedOlder = false;
     pruneConversationMessageCache(conversationId);
   } catch (error) {
+    meta.failedOlder = older;
     meta.error = String(error?.message || "No se pudo cargar el historial");
     console.error("No se pudo cargar el historial de la conversación", error);
   } finally {
@@ -2910,11 +2921,13 @@ function renderCrm({ listOnly = false } = {}) {
       ? `<div class="thread-history-action" data-thread-key="history"><button class="secondary-button compact" data-load-older-messages type="button" ${messageLoad.loading ? "disabled" : ""}>${messageLoad.loading ? "Cargando..." : "Cargar mensajes anteriores"}</button></div>`
       : "";
   let previousDay = "";
-  const threadHtml = historyControl + (messages.length
+  const gapBefore = history === liveHistory && messageLoad.gapBeforeId && messages.some(m=>m.id===messageLoad.gapBeforeId)
+    ? messageLoad.gapBeforeId : "";
+  const threadHtml = (gapBefore ? "" : historyControl) + (messages.length
     ? messages.map(message => {
       const date = new Date(message.at || Date.now());
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
-      const divider = inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
+      const divider = (gapBefore===message.id ? historyControl : "") + inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
       previousDay = day;
       if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
@@ -3464,7 +3477,10 @@ function shippingGuard(conversationId, valid = () => true) {
 
 function shippingMessages(id, channel, older = []) {
   const rows = new Map(), hidden = new Set();
-  for (const message of [...older, ...messageTools.history(id)]) {
+  // A search hit can be years away from the current order. Let the seller
+  // choose it explicitly. Continuous history overrides any duplicate hit.
+  const context = inboxSearch.contextRows(id).map(row => ({ ...row, manualOnly:true }));
+  for (const message of [...context, ...older, ...messageTools.history(id)]) {
     if (!message?.id || message.conversationId !== id || message.direction !== "inbound" ||
         (message.channel && message.channel !== channel)) continue;
     if (message.hidden || message.revoked || messageTools.isHidden(message)) {
@@ -3474,7 +3490,7 @@ function shippingMessages(id, channel, older = []) {
     }
     if (hidden.has(message.id) || typeof message.text !== "string" || !message.text.trim()) continue;
     const {id:messageId, conversationId, direction, text, at, type} = message;
-    rows.set(messageId, {id:messageId, conversationId, direction, text, at, type});
+    rows.set(messageId, {id:messageId, conversationId, direction, text, at, type, manualOnly:message.manualOnly===true});
   }
   return [...rows.values()].sort((a,b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
 }
@@ -4239,9 +4255,7 @@ document.addEventListener("click", (event) => {
 
   const retryHistoryButton = event.target.closest("[data-retry-message-history]");
   if (retryHistoryButton) {
-    const meta = getConversationMessageState(activeConversationId);
-    meta.error = "";
-    loadConversationMessages(activeConversationId, { older: meta.loaded && meta.hasMore }).catch(() => {});
+    loadConversationMessages(activeConversationId, { retry:true }).catch(() => {});
     renderCrm();
     return;
   }

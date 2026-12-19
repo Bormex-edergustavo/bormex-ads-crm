@@ -136,8 +136,10 @@ window.BormexShippingAddress = (() => {
       }).sort((a,b) => b.time-a.time);
     // Do not silently choose an old address after a newer correction, or
     // when two messages with shipping details have the same timestamp.
+    // A search result may belong to a disconnected slice of the thread.
+    // Its fields can be chosen from the bubble, never applied automatically.
     const details = messages.filter(row => row.related);
-    const choice = details[0]?.complete && details[0].time !== details[1]?.time ? details[0] : null;
+    const choice = details[0]?.complete && !details[0].m.manualOnly && details[0].time !== details[1]?.time ? details[0] : null;
     return messages.map(row => ({
       id:row.m.id ?? "", at:row.m.at ?? "", text:row.m.text,
       when:Number.isFinite(row.time) ? dates.format(row.time) : "",

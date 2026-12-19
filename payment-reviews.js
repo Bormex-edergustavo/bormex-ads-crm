@@ -655,7 +655,7 @@ const paymentReviews = (() => {
       if (stamp) options.body = JSON.stringify({marked_at:stamp});
       updated = await (await request(path,options)).json();
     } catch (error) {
-      if (error.status === 409) await list();
+      if (error.status === 409) await list(false,true);
       throw error;
     }
     if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
@@ -769,6 +769,20 @@ const paymentReviews = (() => {
     }
     return el;
   }
+  // Marks or uploads on later pages should not collapse the list to page one.
+  // Replay only the visible pages with fresh cursors because a mark may move
+  // a record in or out of the selected filters.
+  let pagesShown = 0;
+  async function readPages(filters, count, v) {
+    const items = [];
+    for (let page = 1; page <= count; page++) {
+      const data = await (await request("/records?"+filters)).json();
+      if (v !== version) return;
+      items.push(...data.items);
+      if (!data.next || page === count) return {items,next:data.next,pages:page};
+      filters.set("before",data.next);
+    }
+  }
   async function list(more=false, preserve=false, shift=0) {
     syncFilters();
     if (role === "upload_only") {
@@ -781,6 +795,7 @@ const paymentReviews = (() => {
     if (!more) {
       next = null;
       if (!preserve) {
+        pagesShown = 0;
         resetThumbnails();
         area.textContent = "Cargando…";
       }
@@ -792,8 +807,8 @@ const paymentReviews = (() => {
       filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);
       if (kind === "sale") filters.set("excel", $("reviewSaleExcelFilter").value);
       if (more) filters.set("before", next);
-      const data = await (await request("/records?"+filters)).json();
-      if (v!==version) return;
+      const data = await readPages(filters, preserve ? Math.max(1,pagesShown) : 1, v);
+      if (!data || v!==version) return;
       const receipt = lastReceipt();
       if (!more && role === "reviewer" && scope === "active" && receipt &&
           $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all" && $("reviewSaleExcelFilter").value === "all") {
@@ -848,10 +863,14 @@ const paymentReviews = (() => {
         }
       }
       if (!area.childNodes.length) area.textContent = scope === "archived" ? "Aún no hay registros archivados." : "Sin registros en seguimiento con estos filtros.";
+      pagesShown = more ? pagesShown + data.pages : data.pages;
       next=data.next;$("reviewMore").hidden=!next;
     } catch (error) {
       if (v !== version) return;
-      if (!more) { resetThumbnails(); area.replaceChildren(); }
+      if (!more) {
+        resetThumbnails();
+        area.textContent = "No se pudo actualizar la lista. Pulsa Actualizar para volver a intentarlo.";
+      }
       $("reviewMore").hidden = !next;
       message(error.message);
     } finally {
@@ -904,7 +923,7 @@ const paymentReviews = (() => {
       if (session !== epoch) return;
       if (error.status !== 409 && error.status !== 404) {
         $("reviewDeleteError").textContent = error.message;
-        if (error.status === 503) await list();
+        if (error.status === 503) await list(false,true);
         if (session !== epoch) return;
         disableForm(deleteForm,false);
         return;
@@ -915,7 +934,7 @@ const paymentReviews = (() => {
     if (session !== epoch) return;
     closeDeleteReview();
     if (removed && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
-    await list();
+    await list(false,true);
     if (session === epoch) { message(result); focusSteps(); }
   };
   const fileLimit = 16 * 1024 * 1024;
@@ -1110,7 +1129,7 @@ const paymentReviews = (() => {
       await stageFiles(row.id,appendBatch,files,addMessage,session);
       await request("/records/"+row.id+"/proofs",{method:"POST",body:JSON.stringify({batch:appendBatch,count:files.length})});
       if (session!==epoch) return;
-      closeAddProofs(); await list(); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
+      closeAddProofs(); await list(false,true); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
     } catch(error) { if (session===epoch) addMessage(error.message); }
     finally { appending=false; disableForm(addForm,false); }
   };

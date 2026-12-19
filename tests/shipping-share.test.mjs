@@ -67,6 +67,7 @@ function fixture(channel = "whatsapp") {
     },
     validateMediaUpload:()=>"", toast:message=>notices.push(message), conversationMessageState:new Map(),
     messageTools:{history:()=>messages, isHidden:m=>m.deleted || m.type==="revoke" || m.removed},
+    inboxSearch:{contextRows:()=>[]},
     fetch:async (url,options)=>{requests.push({url,options});return pdfResponse();},
     api:async () => assert.fail("Solicitud inesperada al CRM"),
   };
@@ -245,4 +246,18 @@ test("El historial descarta páginas de otro chat o una respuesta posterior al c
   await assert.rejects(s.context.history(valid),/historial/);
   s.ctx.api=async()=>{s.close();return {conversationId:"chat",messages:[row("m1")]};};
   await assert.rejects(s.context.history(valid),/sesión/);
+});
+
+test("Las direcciones de la búsqueda antigua se pueden elegir sin rellenar ni duplicar el historial",()=>{
+  const s = fixture();
+  s.ctx.inboxSearch.contextRows = id => {
+    assert.equal(id,"chat");
+    return [row("m1"),row("m2"),row("m3"),row("m4",{conversationId:"otro"}),
+      row("m5",{channel:"instagram"}),row("m6",{direction:"outbound"}),row("m7",{removed:true})];
+  };
+  s.messages.push(row("m2",{text:"Versión reciente"}),row("m3",{deleted:true}));
+  s.ctx.openShipping();
+  assert.deepEqual(Array.from(s.context.messages,m=>[m.id,m.text,m.manualOnly]),
+    [["m1","Texto m1",true],["m2","Versión reciente",false]]);
+  assert.equal(s.messages.length,2);
 });

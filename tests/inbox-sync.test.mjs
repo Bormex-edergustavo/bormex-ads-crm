@@ -349,6 +349,71 @@ test("A forced refresh while paging older messages is retried once and preserves
   assert.deepEqual(Array.from(h.state.messages, row => row.id).sort(), ["new", "old"]);
 });
 
+function historyHarness(initial) {
+  const rows = [], calls = [];
+  let offline = false;
+  function append(count) {
+    for (let i = 0; i < count; i++) {
+      const n = rows.length + 1;
+      rows.push({ ...message("id-" + String(n).padStart(4, "0")), at: stamp(Math.floor((n - 1) / 2)) });
+    }
+  }
+  append(initial);
+  const app = load([...mergeNames, "getConversationMessageState", "loadConversationMessages", "pruneConversationMessageCache"], {
+    window: {}, URLSearchParams, state: { messages: [] }, conversationMessageState: new Map(),
+    activeConversationId: "a", getActiveView: () => "crm", renderCrm() {},
+    async api(path) {
+      calls.push(path);
+      if (offline) throw new Error("Sin conexión");
+      const params = new URL(path, "https://crm.test").searchParams;
+      const at = params.get("before"), id = params.get("beforeId");
+      const page = rows.filter(m => !at || m.at < at || (m.at === at && m.id < id));
+      const messages = page.slice(-Number(params.get("limit")));
+      const first = messages[0], prior = page[page.length - messages.length - 1];
+      return {
+        messages, hasMore: Boolean(prior), nextBefore: first?.at || "",
+        nextBeforeId: prior && prior.at === first.at ? first.id : "",
+      };
+    },
+  });
+  return {
+    rows, calls, append, app, meta: app.getConversationMessageState("a"),
+    loadPage: options => app.loadConversationMessages("a", options),
+    setOffline(value) { offline = value; },
+  };
+}
+
+test("Retry repeats the failed request, including recent refreshes on an already loaded chat", async () => {
+  for (const [initial, options] of [[3, { force:true }], [231, { force:true }], [231, { older:true }]]) {
+    const h = historyHarness(initial);
+    await h.loadPage();
+    h.setOffline(true);
+    await h.loadPage(options);
+    assert.equal(h.meta.error, "Sin conexión");
+    assert.equal(h.calls.length, 2);
+    if (options.older) assert.match(h.calls[1], /beforeId=id-0032/);
+    else assert.doesNotMatch(h.calls[1], /before=/);
+    h.setOffline(false);
+    await h.loadPage({ retry:true });
+    assert.equal(h.calls.length, 3);
+    assert.equal(h.calls[2], h.calls[1]);
+    assert.equal(h.meta.error, "");
+  }
+});
+
+test("An inactive chat with more than one new page can fetch the entire gap exactly once", async () => {
+  for (const initial of [3, 231]) {
+    const h = historyHarness(initial);
+    await h.loadPage();
+    h.append(230);
+    await h.loadPage({ force:true });
+    assert.equal(h.meta.hasMore, true);
+    while (h.meta.hasMore && h.calls.length < 6) await h.loadPage({ older:true });
+    assert.equal(h.meta.hasMore, false);
+    assert.deepEqual(Array.from(h.app.state.messages, m => m.id).sort(), h.rows.map(m => m.id));
+  }
+});
+
 function manualReadHarness() {
   const request = deferred(), posts = [], saved = [], notices = [];
   const chat = { ...conversation, unread:2 };
@@ -392,5 +457,28 @@ test("A stale view, missing confirmation or late result after logout never clear
     assert.equal(saved.length,0);
     assert.equal(notices.length,mode === "logout" ? 0 : 1);
     assert.equal(posts.length,1);
+  }
+});
+
+test("An initial sync requests the Meta setup only with a confirmed administrator role", async () => {
+  for (const role of ["sales", "ads"]) {
+    const calls = [];
+    const h = load(["syncFromServer"], {
+      accessRole:"", panelCode:"test", remoteRequestVersion:0, remoteConfig:{}, remoteCoexistenceSetup:null,
+      lastCompactSyncAt:"", syncInFlight:null, syncQueued:false, getActiveView:()=>"crm",
+      activeConversationId:"", window:{}, startTeam(){}, mergeRemoteState(){}, saveState(){},
+      inboxSync:{start(){}, healthy(){return false;}}, renderConnectionStatus(){},
+      async api(path) {
+        calls.push(path);
+        return path==="/api/config" ? {role} : {};
+      },
+    });
+    assert.equal(await h.syncFromServer(), true);
+    await settle();
+    assert.equal(h.accessRole,role);
+    assert.equal(calls.includes("/api/meta/coexistence"),role==="ads");
+    assert(calls.includes("/api/state?compact=1"));
+    assert.equal(await h.syncFromServer(), true);
+    assert.equal(calls.filter(p=>p==="/api/meta/coexistence").length,role==="ads" ? 1 : 0);
   }
 });

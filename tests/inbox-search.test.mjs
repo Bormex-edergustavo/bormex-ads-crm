@@ -15,7 +15,7 @@ function setup(responses) {
   function getElementById(id) {
     return elements[id]??={
       value:"",innerHTML:"",classList:{remove(){},toggle(){}},contains:()=>false,
-      addEventListener(){},replaceChildren(){this.innerHTML="";}
+      addEventListener(event,cb){this["on"+event]=cb;},replaceChildren(){this.innerHTML="";}
     };
   }
   const scope={
@@ -37,6 +37,33 @@ function setup(responses) {
   }
   return {scope,calls,search,results:elements.messageSearchResults};
 }
+
+test("An old receipt inside the search context is not a continuous page, even at the cursor timestamp",async()=>{
+  const hit={...match,at:cursor.at};
+  const context={conversationId:hit.conversationId,messages:[hit],hasNewer:true};
+  const {scope,search}=setup([{matches:[hit],hasMore:false},context]);
+  const {ui,document}=scope;
+  scope.state.conversations=[hit.conversation];
+  scope.messageTools.threadRows=rows=>rows;
+  scope.getActiveView=()=>"crm";
+  scope.mergeRemoteRows=(rows,live)=>[...new Map([...rows,...live].map(m=>[m.id,m])).values()];
+  scope.openInboxConversation=chat=>{scope.opened=chat;};
+  await search("cotizacion");
+  document.getElementById("conversationList").onclick({target:{closest:()=>({dataset:{messageId:hit.id}})}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(scope.opened,hit.conversationId);
+  const meta={loaded:true,hasMore:true,nextBefore:cursor.at,nextBeforeId:cursor.id};
+  const live=[{...hit,status:"read"},{...cursor,conversationId:hit.conversationId}];
+  const combined=ui.history("c",live,meta);
+  assert.match(ui.gap(cursor.id),/Cargar mensajes intermedios/);
+  assert.equal(combined.length,2);
+  assert.equal(combined[0].status,"read");
+  assert.equal(ui.withContext("elsewhere",live),live);
+  assert.equal(ui.history("c",live,{...meta,nextBeforeId:hit.id}),live);
+  assert.equal(ui.gap(cursor.id),"");
+  ui.leave();
+  assert.equal(ui.contextRows("c").length,0);
+});
 
 test("Search follows a scan cursor even on an empty filtered block and escapes the marked snippet",async()=>{
   const h=setup([{matches:[],hasMore:true,nextCursor:cursor},{matches:[match],hasMore:false}]);

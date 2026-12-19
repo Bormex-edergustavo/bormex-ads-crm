@@ -205,13 +205,17 @@ const inboxSearch = (() => {
     if (!target || target.conversationId!==id || !meta.loaded) return live;
     // A recent page may begin at the match itself. Retain the earlier
     // context in that case, even though the target is already cached.
-    const loaded = new Set(live.map(m=>m.id));
+    // Receipts and reactions can insert one old row into the live cache.
+    // Only the part covered by the history cursor proves continuity.
+    const recent = meta.hasMore && meta.nextBefore ? live.filter(m =>
+      m.at>meta.nextBefore || (m.at===meta.nextBefore && (!meta.nextBeforeId || m.id>=meta.nextBeforeId))
+    ) : live;
+    const loaded = new Set(recent.map(m=>m.id));
     if (target.context.messages.every(m=>loaded.has(m.id))) return live;
-    const windowIds = new Set(target.context.messages.map(m=>m.id));
-    if (target.context.hasNewer && live.length && !live.some(m=>windowIds.has(m.id))) {
-      gapId = messageTools.threadRows(live)[0]?.id;
+    if (target.context.hasNewer && recent.length && !target.context.messages.some(m=>loaded.has(m.id))) {
+      gapId = messageTools.threadRows(recent)[0]?.id;
     }
-    return mergeRemoteRows(target.context.messages, live, ["at"]);
+    return withContext(id, live);
   }
   function earlierControl() {
     return target?.context.hasMore ? '<div class="thread-history-action" data-thread-key="context-start"><button type="button" class="secondary-button compact" data-extend-context="older">Cargar mensajes anteriores</button></div>' : "";
@@ -255,7 +259,9 @@ const inboxSearch = (() => {
   function position() {
     if (!target || activeConversationId!==target.conversationId) return;
     const node = [...thread.children].find(n=>n.dataset.threadKey==="msg:"+target.id);
-    if (!node || node.classList.contains("message-hidden")) { leave(); return; }
+    if (!node) { leave(); return; }
+    // Keep the placeholder in the thread so "Deshacer" can still find it.
+    if (node.classList.contains("message-hidden")) { clearMark(); target.pending=false; return; }
     if (selected!==node) {
       clearMark();
       selected=node;
@@ -302,5 +308,18 @@ const inboxSearch = (() => {
       thread.scrollTop=thread.scrollHeight;
     }
   });
-  return {sync,history,earlierControl,gap,position,reset,leave};
+  function contextRows(chatId) {
+    return target && target.conversationId===chatId ? target.context.messages : [];
+  }
+  function withContext(chatId,live) {
+    const rows = contextRows(chatId);
+    if (!rows.length) return live;
+    if (target.live!==live || target.windowSize!==rows.length) {
+      target.live=live;
+      target.windowSize=rows.length;
+      target.merged=mergeRemoteRows(rows,live,["at"]);
+    }
+    return target.merged;
+  }
+  return {sync,history,contextRows,withContext,earlierControl,gap,position,reset,leave};
 })();

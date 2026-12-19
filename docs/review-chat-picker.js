@@ -80,7 +80,7 @@ window.reviewChatPicker = (() => {
     const s = session;
     if (!active(s)) return;
     const items = new Map();
-    const messages = messageTools.history(s.chatId).filter(m => available(s,m))
+    const messages = messageTools.history(s.chatId, { includeSearch:true }).filter(m => available(s,m))
       .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
     for (const message of messages) {
       message.attachments.forEach((a,index) => {

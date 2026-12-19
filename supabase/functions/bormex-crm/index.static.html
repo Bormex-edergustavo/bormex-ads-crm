@@ -5716,7 +5716,7 @@ const messageTools = (() => {
   // The list and stage previews share this index. A history page or inbox
   // delta replaces the array, so the old index can be collected on logout.
   const histories = new WeakMap();
-  function history(chatId) {
+  function history(chatId, { includeSearch = false } = {}) {
     if (!state.messages) return [];
     let index = histories.get(state.messages);
     if (!index) {
@@ -5727,8 +5727,13 @@ const messageTools = (() => {
       }
       histories.set(state.messages, index);
     }
-    return index.get(chatId) || [];
+    const live = index.get(chatId) || [];
+    if (!includeSearch || typeof inboxSearch === "undefined") return live;
+    return inboxSearch.withContext(chatId, live);
   }
+  // A bubble opened from search can be outside the latest history page.
+  // Only tools operating on the current thread should see those extra rows.
+  const visibleRows = id => history(id, { includeSearch:true });
   function threadRows(rows) {
     if (session && !current(session)) close();
     return rows.filter(m => {
@@ -5815,7 +5820,7 @@ const messageTools = (() => {
       s.tiles[i].remove();
       releasePhoto(s,i);
     }
-    return state.messages.find(m => m.id === s.id && m.conversationId === s.chat && canRemove(m));
+    return visibleRows(s.chat).find(m => m.id === s.id && canRemove(m));
   }
   function close() {
     if (session?.inline) endSelection();
@@ -5855,7 +5860,7 @@ const messageTools = (() => {
     const button = event.target.closest("[data-message-undo]");
     if (!button) return;
     const id = button.closest("[data-thread-key]").dataset.threadKey.slice(4);
-    const m = state.messages.find(row => row.id === id && row.conversationId === activeConversationId);
+    const m = visibleRows(activeConversationId).find(row => row.id === id);
     if (m && !isDeleted(m) && !isRevoke(m) && isRemoved(id)) save(m, false);
   });
   window.addEventListener("storage", event => {
@@ -5905,13 +5910,13 @@ const messageTools = (() => {
   // Each tile points at one attachment, including when several photos belong
   // to a single message. Indices stay stable while older history is appended.
   function chatPhotos(chat) {
-    const rows = history(chat).filter(hasPhotos).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const rows = visibleRows(chat).filter(hasPhotos).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     return rows.flatMap(m => attachments(m).flatMap((a, index) => isPhoto(a)
       ? [{ id:m.id, at:m.at, index, key:signature(m), channel:m.channel }] : []));
   }
 
   function sourceRow(s, item) {
-    const rows = history(s.chat);
+    const rows = visibleRows(s.chat);
     if (s.rows !== rows) {
       s.rows = rows;
       s.byId = new Map(rows.map(m => [m.id, m]));
@@ -6200,7 +6205,7 @@ const messageTools = (() => {
     if (!s?.inline) return;
     if (!current(s)) return close();
     const order = new Map([...s.inline.keys()].map((key,i) => [key,i+1]));
-    const rows = new Map(history(s.chat).map(m => [m.id, m]));
+    const rows = new Map(visibleRows(s.chat).map(m => [m.id, m]));
     for (const bubble of thread.querySelectorAll(".message-bubble")) {
       const id = bubble.dataset.threadKey.slice(4);
       const m = rows.get(id);
@@ -6269,7 +6274,7 @@ const messageTools = (() => {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!current(s)) return close();
-    const m = history(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
+    const m = visibleRows(s.chat).find(row => row.id === bubble.dataset.threadKey.slice(4));
     if (!canForward(m)) return;
     const part = event.target.closest("[data-album-index]");
     toggleParts(s, m, part ? Number(part.dataset.albumIndex) : null);
@@ -9493,7 +9498,7 @@ window.reviewChatPicker = (() => {
     const s = session;
     if (!active(s)) return;
     const items = new Map();
-    const messages = messageTools.history(s.chatId).filter(m => available(s,m))
+    const messages = messageTools.history(s.chatId, { includeSearch:true }).filter(m => available(s,m))
       .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
     for (const message of messages) {
       message.attachments.forEach((a,index) => {
@@ -10412,7 +10417,7 @@ const paymentReviews = (() => {
       if (stamp) options.body = JSON.stringify({marked_at:stamp});
       updated = await (await request(path,options)).json();
     } catch (error) {
-      if (error.status === 409) await list();
+      if (error.status === 409) await list(false,true);
       throw error;
     }
     if (updated.is_archived && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
@@ -10526,6 +10531,20 @@ const paymentReviews = (() => {
     }
     return el;
   }
+  // Marks or uploads on later pages should not collapse the list to page one.
+  // Replay only the visible pages with fresh cursors because a mark may move
+  // a record in or out of the selected filters.
+  let pagesShown = 0;
+  async function readPages(filters, count, v) {
+    const items = [];
+    for (let page = 1; page <= count; page++) {
+      const data = await (await request("/records?"+filters)).json();
+      if (v !== version) return;
+      items.push(...data.items);
+      if (!data.next || page === count) return {items,next:data.next,pages:page};
+      filters.set("before",data.next);
+    }
+  }
   async function list(more=false, preserve=false, shift=0) {
     syncFilters();
     if (role === "upload_only") {
@@ -10538,6 +10557,7 @@ const paymentReviews = (() => {
     if (!more) {
       next = null;
       if (!preserve) {
+        pagesShown = 0;
         resetThumbnails();
         area.textContent = "Cargando…";
       }
@@ -10549,8 +10569,8 @@ const paymentReviews = (() => {
       filters.set(kind === "sale" ? "system" : "excel", $("reviewEntryFilter").value);
       if (kind === "sale") filters.set("excel", $("reviewSaleExcelFilter").value);
       if (more) filters.set("before", next);
-      const data = await (await request("/records?"+filters)).json();
-      if (v!==version) return;
+      const data = await readPages(filters, preserve ? Math.max(1,pagesShown) : 1, v);
+      if (!data || v!==version) return;
       const receipt = lastReceipt();
       if (!more && role === "reviewer" && scope === "active" && receipt &&
           $("reviewPaymentFilter").value === "all" && $("reviewEntryFilter").value === "all" && $("reviewSaleExcelFilter").value === "all") {
@@ -10605,10 +10625,14 @@ const paymentReviews = (() => {
         }
       }
       if (!area.childNodes.length) area.textContent = scope === "archived" ? "Aún no hay registros archivados." : "Sin registros en seguimiento con estos filtros.";
+      pagesShown = more ? pagesShown + data.pages : data.pages;
       next=data.next;$("reviewMore").hidden=!next;
     } catch (error) {
       if (v !== version) return;
-      if (!more) { resetThumbnails(); area.replaceChildren(); }
+      if (!more) {
+        resetThumbnails();
+        area.textContent = "No se pudo actualizar la lista. Pulsa Actualizar para volver a intentarlo.";
+      }
       $("reviewMore").hidden = !next;
       message(error.message);
     } finally {
@@ -10661,7 +10685,7 @@ const paymentReviews = (() => {
       if (session !== epoch) return;
       if (error.status !== 409 && error.status !== 404) {
         $("reviewDeleteError").textContent = error.message;
-        if (error.status === 503) await list();
+        if (error.status === 503) await list(false,true);
         if (session !== epoch) return;
         disableForm(deleteForm,false);
         return;
@@ -10672,7 +10696,7 @@ const paymentReviews = (() => {
     if (session !== epoch) return;
     closeDeleteReview();
     if (removed && row.id === lastReceipt()?.id) sessionStorage.removeItem(receiptKey());
-    await list();
+    await list(false,true);
     if (session === epoch) { message(result); focusSteps(); }
   };
   const fileLimit = 16 * 1024 * 1024;
@@ -10867,7 +10891,7 @@ const paymentReviews = (() => {
       await stageFiles(row.id,appendBatch,files,addMessage,session);
       await request("/records/"+row.id+"/proofs",{method:"POST",body:JSON.stringify({batch:appendBatch,count:files.length})});
       if (session!==epoch) return;
-      closeAddProofs(); await list(); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
+      closeAddProofs(); await list(false,true); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
     } catch(error) { if (session===epoch) addMessage(error.message); }
     finally { appending=false; disableForm(addForm,false); }
   };
@@ -11084,13 +11108,17 @@ const inboxSearch = (() => {
     if (!target || target.conversationId!==id || !meta.loaded) return live;
     // A recent page may begin at the match itself. Retain the earlier
     // context in that case, even though the target is already cached.
-    const loaded = new Set(live.map(m=>m.id));
+    // Receipts and reactions can insert one old row into the live cache.
+    // Only the part covered by the history cursor proves continuity.
+    const recent = meta.hasMore && meta.nextBefore ? live.filter(m =>
+      m.at>meta.nextBefore || (m.at===meta.nextBefore && (!meta.nextBeforeId || m.id>=meta.nextBeforeId))
+    ) : live;
+    const loaded = new Set(recent.map(m=>m.id));
     if (target.context.messages.every(m=>loaded.has(m.id))) return live;
-    const windowIds = new Set(target.context.messages.map(m=>m.id));
-    if (target.context.hasNewer && live.length && !live.some(m=>windowIds.has(m.id))) {
-      gapId = messageTools.threadRows(live)[0]?.id;
+    if (target.context.hasNewer && recent.length && !target.context.messages.some(m=>loaded.has(m.id))) {
+      gapId = messageTools.threadRows(recent)[0]?.id;
     }
-    return mergeRemoteRows(target.context.messages, live, ["at"]);
+    return withContext(id, live);
   }
   function earlierControl() {
     return target?.context.hasMore ? '<div class="thread-history-action" data-thread-key="context-start"><button type="button" class="secondary-button compact" data-extend-context="older">Cargar mensajes anteriores</button></div>' : "";
@@ -11134,7 +11162,9 @@ const inboxSearch = (() => {
   function position() {
     if (!target || activeConversationId!==target.conversationId) return;
     const node = [...thread.children].find(n=>n.dataset.threadKey==="msg:"+target.id);
-    if (!node || node.classList.contains("message-hidden")) { leave(); return; }
+    if (!node) { leave(); return; }
+    // Keep the placeholder in the thread so "Deshacer" can still find it.
+    if (node.classList.contains("message-hidden")) { clearMark(); target.pending=false; return; }
     if (selected!==node) {
       clearMark();
       selected=node;
@@ -11181,7 +11211,20 @@ const inboxSearch = (() => {
       thread.scrollTop=thread.scrollHeight;
     }
   });
-  return {sync,history,earlierControl,gap,position,reset,leave};
+  function contextRows(chatId) {
+    return target && target.conversationId===chatId ? target.context.messages : [];
+  }
+  function withContext(chatId,live) {
+    const rows = contextRows(chatId);
+    if (!rows.length) return live;
+    if (target.live!==live || target.windowSize!==rows.length) {
+      target.live=live;
+      target.windowSize=rows.length;
+      target.merged=mergeRemoteRows(rows,live,["at"]);
+    }
+    return target.merged;
+  }
+  return {sync,history,contextRows,withContext,earlierControl,gap,position,reset,leave};
 })();
 
 </script>
@@ -12056,6 +12099,56 @@ window.crmTeam = (() => {
     viewUrl = "";
   }
 
+  // WebKit can advertise a PDF viewer yet leave an embedded blob blank.
+  // Render one bounded page at a time from the same private download.
+  async function displayPdf(blob, content, signal) {
+    let pager;
+    const fail = () => {
+      if (signal.aborted) return;
+      pager?.remove();
+      content.innerHTML = "<p>Usa «Abrir PDF» o descarga el archivo para verlo.</p>";
+    };
+    try {
+      const [lib,bytes] = await Promise.all([
+        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
+      ]);
+      if (signal.aborted) return;
+      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs",document.baseURI).href;
+      const task = lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useWasm:false,useSystemFonts:true});
+      signal.addEventListener("abort", () => task.destroy().catch(()=>{}), {once:true});
+      const doc = await task.promise;
+      if (signal.aborted) return;
+      pager = document.createElement("header");
+      pager.style.justifyContent = "center";
+      pager.innerHTML = iconButton("data-team-prev-page","back","Página anterior") +
+        '<span aria-live="polite"></span>' + iconButton("data-team-next-page","next","Página siguiente");
+      const [prev,next] = pager.querySelectorAll("button");
+      if (doc.numPages > 1) content.after(pager);
+      async function draw(number) {
+        prev.disabled = next.disabled = true;
+        const page = await doc.getPage(number);
+        if (signal.aborted) return;
+        const base = page.getViewport({scale:1});
+        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        canvas.style.cssText = "width:100%;height:100%;object-fit:contain";
+        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
+        await page.render({canvas,viewport}).promise;
+        if (signal.aborted) return;
+        page.cleanup();
+        content.replaceChildren(canvas);
+        pager.querySelector("span").textContent = number + " / " + doc.numPages;
+        prev.disabled = number <= 1;
+        next.disabled = number >= doc.numPages;
+        prev.onclick = () => draw(number-1).catch(fail);
+        next.onclick = () => draw(number+1).catch(fail);
+      }
+      await draw(1);
+    } catch { fail(); }
+  }
+
   async function viewFile(entryId) {
     const entry = detail?.entries.find(e => e.id === entryId);
     const file = entryId ? entry?.file : draftFor(composeKey).file;
@@ -12086,6 +12179,9 @@ window.crmTeam = (() => {
         link.rel = "noopener noreferrer";
         link.textContent = "Abrir PDF";
         save.before(link);
+        if (!navigator.pdfViewerEnabled || navigator.vendor === "Apple Computer, Inc.") {
+          return displayPdf(blob,content,request.signal);
+        }
       }
       content.innerHTML = file.type === "application/pdf"
         ? `<object data="${viewUrl}" type="application/pdf" aria-label="Vista previa del PDF"><p>Descarga el PDF para abrirlo en tu dispositivo.</p></object>`
@@ -12438,8 +12534,10 @@ window.BormexShippingAddress = (() => {
       }).sort((a,b) => b.time-a.time);
     // Do not silently choose an old address after a newer correction, or
     // when two messages with shipping details have the same timestamp.
+    // A search result may belong to a disconnected slice of the thread.
+    // Its fields can be chosen from the bubble, never applied automatically.
     const details = messages.filter(row => row.related);
-    const choice = details[0]?.complete && details[0].time !== details[1]?.time ? details[0] : null;
+    const choice = details[0]?.complete && !details[0].m.manualOnly && details[0].time !== details[1]?.time ? details[0] : null;
     return messages.map(row => ({
       id:row.m.id ?? "", at:row.m.at ?? "", text:row.m.text,
       when:Number.isFinite(row.time) ? dates.format(row.time) : "",
@@ -13410,7 +13508,8 @@ window.BormexShipping = (() => {
       if (!s) return;
       if (!s.messages || s.messages.length !== messages.length || messages.some((m,i) => {
         const old = s.messages[i];
-        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text;
+        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text ||
+          m.manualOnly !== old.manualOnly;
       })) {
         s.messages = messages;
         selectMessages(s,messages);
@@ -14258,7 +14357,6 @@ async function syncFromServer() {
   syncInFlight = (async () => {
     const statePath = `/api/state?compact=1${lastCompactSyncAt ? `&since=${encodeURIComponent(lastCompactSyncAt)}` : ""}`;
     const needsSetup = !Object.keys(remoteConfig || {}).length;
-    const coexistenceRequest = needsSetup ? api("/api/meta/coexistence").catch(() => null) : null;
     const [config, remoteState] = await Promise.all([
       needsSetup ? api("/api/config") : Promise.resolve(remoteConfig),
       api(statePath),
@@ -14278,8 +14376,8 @@ async function syncFromServer() {
     if (getActiveView() === "crm" && activeConversationId && activeConversationChanged && !inboxSync.healthy()) {
       loadConversationMessages(activeConversationId, { force: true, silent: true }).catch(() => {});
     }
-    if (coexistenceRequest) {
-      coexistenceRequest.then((setup) => {
+    if (needsSetup && config.role === "ads") {
+      api("/api/meta/coexistence").catch(() => null).then((setup) => {
         if (requestVersion !== remoteRequestVersion) return;
         remoteCoexistenceSetup = setup;
         renderConnectionStatus(remoteConfig, remoteState, setup);
@@ -16303,6 +16401,7 @@ function getConversationMessageState(conversationId) {
       hasMore: false,
       nextBefore: "",
       nextBeforeId: "",
+      failedOlder: false,
       error: "",
       lastAccess: 0,
     });
@@ -16313,8 +16412,8 @@ function getConversationMessageState(conversationId) {
 async function loadConversationMessages(conversationId, options = {}) {
   if (!conversationId) return;
   const meta = getConversationMessageState(conversationId);
-  const older = Boolean(options.older);
-  const force = Boolean(options.force);
+  const older = options.retry ? meta.failedOlder : Boolean(options.older);
+  const force = options.retry ? !older : Boolean(options.force);
   if (meta.loading) {
     if (force) meta.refreshPending = true;
     return;
@@ -16342,14 +16441,25 @@ async function loadConversationMessages(conversationId, options = {}) {
         if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
       }
     }
-    if (older || !meta.loaded || !meta.nextBefore) {
+    // If an entire page arrived in the meantime, the old cursor would
+    // silently skip everything between the two sets of messages.
+    const page = remoteState.messages || [];
+    const disjoint = !older && meta.loaded && remoteState.hasMore && meta.latestPageId &&
+      !page.some(m => m.id === meta.latestPageId);
+    if (disjoint) meta.gapAnchor = meta.latestPageId;
+    if (!older) meta.latestPageId = page.at(-1)?.id;
+    if (older || !meta.loaded || !meta.nextBefore || disjoint) {
       meta.hasMore = Boolean(remoteState.hasMore);
       meta.nextBefore = remoteState.nextBefore || "";
       meta.nextBeforeId = remoteState.nextBeforeId || "";
+      if (!meta.hasMore || page.some(m => m.id === meta.gapAnchor)) meta.gapAnchor = "";
+      meta.gapBeforeId = meta.gapAnchor ? page.find(m => m.type !== "revoke")?.id : "";
     }
     meta.loaded = true;
+    meta.failedOlder = false;
     pruneConversationMessageCache(conversationId);
   } catch (error) {
+    meta.failedOlder = older;
     meta.error = String(error?.message || "No se pudo cargar el historial");
     console.error("No se pudo cargar el historial de la conversación", error);
   } finally {
@@ -16641,11 +16751,13 @@ function renderCrm({ listOnly = false } = {}) {
       ? `<div class="thread-history-action" data-thread-key="history"><button class="secondary-button compact" data-load-older-messages type="button" ${messageLoad.loading ? "disabled" : ""}>${messageLoad.loading ? "Cargando..." : "Cargar mensajes anteriores"}</button></div>`
       : "";
   let previousDay = "";
-  const threadHtml = historyControl + (messages.length
+  const gapBefore = history === liveHistory && messageLoad.gapBeforeId && messages.some(m=>m.id===messageLoad.gapBeforeId)
+    ? messageLoad.gapBeforeId : "";
+  const threadHtml = (gapBefore ? "" : historyControl) + (messages.length
     ? messages.map(message => {
       const date = new Date(message.at || Date.now());
       const day = Number.isFinite(date.getTime()) ? messageDayFormat.format(date) : "";
-      const divider = inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
+      const divider = (gapBefore===message.id ? historyControl : "") + inboxSearch.gap(message.id) + (day !== previousDay ? `<div class="message-date-divider" data-thread-key="day:${escapeHtml(day)}"><span>${escapeHtml(day)}</span></div>` : "");
       previousDay = day;
       if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
@@ -17195,7 +17307,10 @@ function shippingGuard(conversationId, valid = () => true) {
 
 function shippingMessages(id, channel, older = []) {
   const rows = new Map(), hidden = new Set();
-  for (const message of [...older, ...messageTools.history(id)]) {
+  // A search hit can be years away from the current order. Let the seller
+  // choose it explicitly. Continuous history overrides any duplicate hit.
+  const context = inboxSearch.contextRows(id).map(row => ({ ...row, manualOnly:true }));
+  for (const message of [...context, ...older, ...messageTools.history(id)]) {
     if (!message?.id || message.conversationId !== id || message.direction !== "inbound" ||
         (message.channel && message.channel !== channel)) continue;
     if (message.hidden || message.revoked || messageTools.isHidden(message)) {
@@ -17205,7 +17320,7 @@ function shippingMessages(id, channel, older = []) {
     }
     if (hidden.has(message.id) || typeof message.text !== "string" || !message.text.trim()) continue;
     const {id:messageId, conversationId, direction, text, at, type} = message;
-    rows.set(messageId, {id:messageId, conversationId, direction, text, at, type});
+    rows.set(messageId, {id:messageId, conversationId, direction, text, at, type, manualOnly:message.manualOnly===true});
   }
   return [...rows.values()].sort((a,b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
 }
@@ -17970,9 +18085,7 @@ document.addEventListener("click", (event) => {
 
   const retryHistoryButton = event.target.closest("[data-retry-message-history]");
   if (retryHistoryButton) {
-    const meta = getConversationMessageState(activeConversationId);
-    meta.error = "";
-    loadConversationMessages(activeConversationId, { older: meta.loaded && meta.hasMore }).catch(() => {});
+    loadConversationMessages(activeConversationId, { retry:true }).catch(() => {});
     renderCrm();
     return;
   }

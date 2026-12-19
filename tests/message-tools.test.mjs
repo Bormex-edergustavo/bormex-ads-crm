@@ -125,6 +125,33 @@ test("Local removal is reversible, masks previews, and never stores text or chan
   assert.equal(actions.canForward(message),true);
 });
 
+test("An old search hit is available for local removal, forwarding and photos without changing the read or paging history", () => {
+  const { actions, ctx, paths } = mount();
+  const hit = { ...message, id:"old", at:"2026-11-01T12:00:00Z", attachments:[{type:"image", id:"photo"}] };
+  ctx.state.messages = [message];
+  let searching = true;
+  ctx.inboxSearch = {
+    withContext(id, live) {
+      return searching && id === hit.conversationId ? [hit, ...live] : live;
+    },
+  };
+  const s = { chat:"c", id:hit.id, role:ctx.accessRole };
+  actions.set(s);
+  assert.equal(actions.current(s), hit);
+  assert.deepEqual(Array.from(actions.chatPhotos("c"), p=>p.id), [hit.id]);
+  assert.equal(actions.chatPhotos("other").length, 0);
+  assert.deepEqual(Array.from(actions.history("c"), m=>m.id), [message.id]);
+  s.inline = new Map();
+  actions.toggleParts(s,hit);
+  assert.equal(s.inline.size, 1);
+  assert.equal(actions.current(s), s);
+  searching = false;
+  assert.equal(actions.current(s), undefined);
+  assert.equal(actions.chatPhotos("c").length, 0);
+  assert.deepEqual(ctx.state.messages, [message]);
+  assert.deepEqual(paths, []);
+});
+
 test("Forward keeps real captions but never copies the original template or a media placeholder", () => {
   const {actions} = mount();
   assert.equal(actions.bodyText(message),message.text);

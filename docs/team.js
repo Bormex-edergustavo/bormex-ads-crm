@@ -679,6 +679,56 @@ window.crmTeam = (() => {
     viewUrl = "";
   }
 
+  // WebKit can advertise a PDF viewer yet leave an embedded blob blank.
+  // Render one bounded page at a time from the same private download.
+  async function displayPdf(blob, content, signal) {
+    let pager;
+    const fail = () => {
+      if (signal.aborted) return;
+      pager?.remove();
+      content.innerHTML = "<p>Usa «Abrir PDF» o descarga el archivo para verlo.</p>";
+    };
+    try {
+      const [lib,bytes] = await Promise.all([
+        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
+      ]);
+      if (signal.aborted) return;
+      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs",document.baseURI).href;
+      const task = lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useWasm:false,useSystemFonts:true});
+      signal.addEventListener("abort", () => task.destroy().catch(()=>{}), {once:true});
+      const doc = await task.promise;
+      if (signal.aborted) return;
+      pager = document.createElement("header");
+      pager.style.justifyContent = "center";
+      pager.innerHTML = iconButton("data-team-prev-page","back","Página anterior") +
+        '<span aria-live="polite"></span>' + iconButton("data-team-next-page","next","Página siguiente");
+      const [prev,next] = pager.querySelectorAll("button");
+      if (doc.numPages > 1) content.after(pager);
+      async function draw(number) {
+        prev.disabled = next.disabled = true;
+        const page = await doc.getPage(number);
+        if (signal.aborted) return;
+        const base = page.getViewport({scale:1});
+        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        canvas.style.cssText = "width:100%;height:100%;object-fit:contain";
+        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
+        await page.render({canvas,viewport}).promise;
+        if (signal.aborted) return;
+        page.cleanup();
+        content.replaceChildren(canvas);
+        pager.querySelector("span").textContent = number + " / " + doc.numPages;
+        prev.disabled = number <= 1;
+        next.disabled = number >= doc.numPages;
+        prev.onclick = () => draw(number-1).catch(fail);
+        next.onclick = () => draw(number+1).catch(fail);
+      }
+      await draw(1);
+    } catch { fail(); }
+  }
+
   async function viewFile(entryId) {
     const entry = detail?.entries.find(e => e.id === entryId);
     const file = entryId ? entry?.file : draftFor(composeKey).file;
@@ -709,6 +759,9 @@ window.crmTeam = (() => {
         link.rel = "noopener noreferrer";
         link.textContent = "Abrir PDF";
         save.before(link);
+        if (!navigator.pdfViewerEnabled || navigator.vendor === "Apple Computer, Inc.") {
+          return displayPdf(blob,content,request.signal);
+        }
       }
       content.innerHTML = file.type === "application/pdf"
         ? `<object data="${viewUrl}" type="application/pdf" aria-label="Vista previa del PDF"><p>Descarga el PDF para abrirlo en tu dispositivo.</p></object>`

@@ -112,6 +112,29 @@ test("Un documento antiguo del sitio se actualiza conservando el enlace privado 
   const updated=next.href; next=null; run(updated);
   assert.equal(next,null); assert.match(status.textContent,/Actualiza/);
 });
+test("Actualizar una marca conserva las páginas abiertas, con filtros y cursores vigentes", async () => {
+  const frontend = readFileSync(new URL("../payment-reviews.js", import.meta.url), "utf8");
+  const pages = [{items:[4,3],next:3}, {items:[2,1],next:1}];
+  const urls = [];
+  const scope = {version:1,request:async path => {
+    urls.push(path);
+    return Response.json(pages.shift());
+  }};
+  const source = frontend.slice(frontend.indexOf("async function readPages("), frontend.indexOf("async function list("));
+  const readPages = vm.runInNewContext(source+";readPages",scope);
+  const filters = () => new URLSearchParams({kind:"sale",scope:"active",status:"confirmed"});
+  const refreshed = await readPages(filters(),2,1);
+  assert.deepEqual(Array.from(refreshed.items),[4,3,2,1]);
+  assert.equal(refreshed.next,1);
+  assert.equal(refreshed.pages,2);
+  assert.deepEqual(urls,["/records?"+filters(),"/records?"+filters()+"&before=3"]);
+  pages.push({items:[4],next:null});
+  assert.equal((await readPages(filters(),2,1)).pages,1);
+  pages.push({items:[5,4],next:4});
+  scope.version++;
+  assert.equal(await readPages(filters(),2,1),undefined);
+  assert.equal(urls.length,4);
+});
 test("Ventas y complementos admiten una nota PDF con comprobante de imagen sin perder permisos ni duplicar", async () => {
   for (const kind of ["sale","supplement"]) {
     const body=form(kind), id=body.get("id"), prefix="/records/"+id;

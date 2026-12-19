@@ -692,7 +692,8 @@ window.BormexShipping = (() => {
       if (!s) return;
       if (!s.messages || s.messages.length !== messages.length || messages.some((m,i) => {
         const old = s.messages[i];
-        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text;
+        return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text ||
+          m.manualOnly !== old.manualOnly;
       })) {
         s.messages = messages;
         selectMessages(s,messages);
