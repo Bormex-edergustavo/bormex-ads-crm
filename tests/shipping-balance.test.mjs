@@ -30,6 +30,7 @@ function fixture() {
     window:{confirm:message=>{confirmations.push(message);return env.accept},
       BormexShippingCatalog:{keys:{consignment:"consignmentNote",package:"packageType"}}},
     document:{getElementById:element,createElement:tag=>tag==="div"?pane:element()},
+    structuredClone,
     setTimeout(fn,ms){timers.set(fn,ms);return fn},
     clearTimeout(fn){timers.delete(fn)}
   };
@@ -44,8 +45,50 @@ function fixture() {
   };
   const show=(chat=s,view="review")=>panel.show(chat,view);
   const click=(ship,device)=>pane.click({detail:1,target:{closest:()=>({dataset:{ship,device}})}});
-  return {show,click,s,env,pane,buy,box,refresh,note,calls,confirmations,timers};
+  return {show,click,s,env,pane,buy,box,refresh,note,calls,confirmations,timers,ui};
 }
+
+test("Editar seguro invalida el saldo y sólo permite pagar la nueva tarifa al volver a confirmarla",async()=>{
+  const {show,click,s,env,pane,buy,box,calls,ui}=fixture();
+  const toggle={checked:false,matches:()=>true};
+  Object.assign(ui,{"[data-ship-insured]":toggle,"[data-ship-value]":{},"#reviewDeclaredValue":{},
+    "[data-ship-coverage-label]":{},"[data-ship-coverage-actions]":{}});
+  Object.assign(s.rate,{currency:"MXN",insured:true,protectionAmount:9,declaredValue:900,carrier:"QA",service:"Día siguiente"});
+  const choice={id:"r2",amount:90.99,currency:"MXN",carrier:"QA",service:"Día siguiente"};
+  const quote={...s.quote,revision:4,choice,rates:[choice],options:[],draft:{from:{},to:{},parcel:{}}};
+  const checked=wallet(150);
+  env.handle=()=>wallet();
+  show();
+  await tick();
+  assert.equal(buy.disabled,false);
+  pane.input({target:toggle});
+  assert.equal(buy.disabled,true);
+  await click("buy");
+  await click("balance");
+  assert.equal(calls.length,1);
+  env.handle=()=>{throw failure(409)};
+  await click("apply-insurance");
+  await click("buy");
+  assert.equal(buy.disabled,true);
+  assert.equal(s.quote.revision,3);
+  assert.equal(calls.length,2);
+  let resume;
+  env.handle=action=>action==="coverage" ? quote : new Promise(resolve=>resume=resolve);
+  await click("apply-insurance");
+  await click("buy");
+  assert.equal(buy.disabled,true);
+  assert.deepEqual(calls.slice(2),[{action:"coverage",quoteId:"cotización",revision:3,insured:false},
+    {action:"balance",quoteId:"cotización",revision:4}]);
+  resume(checked);
+  await tick();
+  assert.equal(buy.disabled,false);
+  assert.match(box.innerHTML,/Saldo estimado.*59\.01/);
+  assert.equal(calls.length,4);
+  env.handle=()=>({shipment:{id:"cotización",status:"pending",amount:90.99}});
+  await click("buy");
+  assert.deepEqual(calls.at(-1),{action:"buy",quoteId:"cotización",revision:4,
+    rateId:"r2",amount:90.99,confirm:true,balanceCheckedAt:checked.checkedAt});
+});
 
 test("Solo los equipos autorizados pueden recibir un permiso de compra separado y confirmado",async()=>{
   const {show,click,s,env,pane,calls,confirmations}=fixture();

@@ -259,7 +259,7 @@ export async function shippingRoute(req, role, services) {
     const {action} = body;
     const manage = ["devices","approve-device","revoke-device","grant-buy","revoke-buy"].includes(action);
     if ((manage || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!manage && !["overview","connect","origins","catalog","insurance","quote","proposal","choose","requote","buy","balance","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
+    if (!manage && !["overview","connect","origins","catalog","insurance","coverage","quote","proposal","choose","requote","buy","balance","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
     beforePurchase = action==="buy";
     const spending = beforePurchase || action==="balance";
     const needsBrowser = !admin && !env("SALES_PANEL_PASSWORD");
@@ -445,6 +445,37 @@ export async function shippingRoute(req, role, services) {
       }
       if (!rates.length) return json({rates:[],quoteId:null});
       const {item} = await ledger("quote",{draft,rates,quotationId});
+      return json(quoteSummary(item));
+    }
+    if (action === "coverage") {
+      const params = {id:uuid(body.quoteId),revision:revision(body.revision)};
+      const {insured,declaredValue} = body;
+      if (typeof insured !== "boolean") fail(400,"Elige si quieres seguro para la guía.");
+      const {item:saved} = await ledger("read_quote",params);
+      const prior=saved.choice;
+      if (!prior || !saved.rates.some(r=>r.id===prior.id && r.carrier===prior.carrier &&
+          r.service===prior.service && r.amount===prior.amount && r.currency==="MXN")) {
+        fail(409,"Vuelve a elegir el servicio en Tarifas antes de cambiar el seguro.");
+      }
+      // Only change insurance. The chat, route, service and parcel come from
+      // the stored quote, never from a replacement draft sent by the browser.
+      const parcel={...saved.draft.parcel};
+      delete parcel.insured;
+      delete parcel.declaredValue;
+      if (insured) Object.assign(parcel,{insured,declaredValue});
+      parcelOf(parcel);
+      const {rates,quotationId} = await safeProvider(()=>sky.quote({...saved.draft,parcel}));
+      const matches=rates.filter(r=>r.carrier===prior.carrier && r.service===prior.service && r.currency==="MXN");
+      if (matches.length!==1) fail(409,"Skydropx no confirmó el mismo servicio para este cambio. Conservamos tu cotización. Reintenta o revisa Tarifas.");
+      const [selected]=matches;
+      if (!selected.id || !(selected.amount>0) || Boolean(selected.insured)!==insured ||
+          (insured && (selected.declaredValue!==declaredValue || !Number.isFinite(selected.protectionAmount) ||
+          selected.protectionAmount<0 || selected.protectionAmount>=selected.amount))) {
+        fail(409,"Skydropx no confirmó el costo del seguro. Revisa el valor declarado y vuelve a intentarlo.");
+      }
+      // The same revision must still be valid after the provider responds.
+      const {item}=await rpc("coverage",{p_chat:chat,p_data:{...params,quotationId,rates,rateId:selected.id,
+        insured,...(insured ? {declaredValue} : {})}});
       return json(quoteSummary(item));
     }
     if (action === "requote") {

@@ -4781,6 +4781,13 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
   width: 21px; height: 21px; box-shadow: 0 1px 3px #142d3840;
 }
 #shippingPane .ship-toggle input:checked::before { transform: translateX(19px); }
+#shippingPane .ship-review [hidden] { display:none; }
+#shippingPane .ship-review .ship-protection { margin:12px 0; }
+#shippingPane #reviewDeclaredValue { margin-top:10px; }
+#shippingPane .ship-review .ship-premium { margin:10px 0 0; }
+#shippingPane [data-ship-coverage-actions] p { margin:10px 0; font-size:13px; }
+#shippingPane [data-ship-coverage-actions] .ship-buttons { flex-wrap:wrap; }
+#shippingPane [data-ship-coverage-actions] button { flex:1 1 auto; }
 #shippingPane #shipValue { margin-top: 12px; }
 #shippingPane #shipValue p { margin: 6px 0 0; font-size: 13px; }
 #shippingPane .ship-email-note { color:var(--ship-muted); line-height:1.4; }
@@ -15741,20 +15748,36 @@ window.BormexShipping = (() => {
         <p>${esc(a.phone)}${a.email ? " · "+esc(a.email) : ""}</p>
         ${a===to && !a.email ? '<p>Para esta guía se usará el correo del remitente.</p>' : ""}</div>`;
     }
-    return `<section class="ship-card">
+    return `<section class="ship-card ship-review">
       <h3>Revisa tu envío${folio ? " · "+esc(folio) : ""}</h3>
       <div class="ship-rate"><div><strong>${esc(r.carrier)} · ${esc(r.service)}</strong>
-        <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
-      ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
-      <p><strong>${cover(parcel)}</strong></p>${premium(r)}
+        <p>${delivery(r.days)}</p></div><b data-ship-current>${price(r.amount)}</b></div>
+      <div class="ship-protection">
+        <label class="ship-toggle"><span>Seguro de envío
+          <small data-ship-coverage-label>${parcel.insured ? "Con protección" : "Sin protección adicional"}</small></span>
+          <input type="checkbox" role="switch" aria-label="Seguro de envío" data-ship-insured
+            aria-controls="reviewDeclaredValue" ${parcel.insured ? "checked" : ""}></label>
+        <label id="reviewDeclaredValue" ${parcel.insured ? "" : "hidden"}>Valor de la mercancía (MXN)
+          <input data-ship-value type="number" required min="0.01" step="0.01" inputmode="decimal"
+            placeholder="0.00" value="${esc(parcel.declaredValue ?? s.previousRate?.declaredValue ?? "")}"></label>
+        <div data-ship-current>${premium(r)}</div>
+        <div data-ship-coverage-actions hidden>
+          <p>Último total · ${price(r.amount)}. Actualiza la tarifa para ver el nuevo importe con el mismo servicio.</p>
+          <div class="ship-buttons">
+            <button type="button" class="ship-primary" data-ship="apply-insurance">Actualizar tarifa</button>
+            <button type="button" data-ship="cancel-insurance">Cancelar cambio</button>
+          </div>
+        </div>
+      </div>
+      ${s.previousRate && s.previousRate.amount !== r.amount ? `<p data-ship-current class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
       ${r.insured && s.previousRate && s.previousRate.protectionAmount !== r.protectionAmount && insuranceCost(s.previousRate) ?
-        `<p class="ship-note ship-attention">Seguro anterior · ${price(s.previousRate.protectionAmount)}. Revisa el nuevo importe.</p>` : ""}
-      ${s.overview.canBuy ? `<section class="ship-balance" aria-labelledby="shipBalanceTitle">
+        `<p data-ship-current class="ship-note ship-attention">Seguro anterior · ${price(s.previousRate.protectionAmount)}. Revisa el nuevo importe.</p>` : ""}
+      ${s.overview.canBuy ? `<section data-ship-current class="ship-balance" aria-labelledby="shipBalanceTitle">
         <div class="ship-row"><h4 id="shipBalanceTitle">Saldo de Skydropx</h4>
           <button type="button" data-ship="balance">Actualizar saldo</button></div>
         <div data-ship-balance id="shipBalance" aria-live="polite" aria-atomic="true"></div>
       </section>` : ""}
-      <p class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía " +
+      <p data-ship-current class="ship-warn">${s.overview.canBuy ? "Verifica que recibiste el pago. Al confirmar, Skydropx cobrará la guía " +
         (parcel.insured ? "con la protección incluida en el total." : "sin protección adicional.") : "Elección guardada. Un equipo con permiso de compra podrá generar la guía cuando reciban el pago."}</p>
       <div class="ship-check">${place("Remitente",from)}${place("Destinatario",to)}</div>
       <h4>Paquete</h4><p>${esc(parcel.weight)} kg · ${esc(parcel.length)} × ${esc(parcel.width)} × ${esc(parcel.height)} cm</p>
@@ -15852,6 +15875,7 @@ window.BormexShipping = (() => {
 
     function render(s,view,notice="",error=false) {
       disposeFields(s);
+      s.editingCoverage=false;
       clearTimeout(s.balanceTimer);
       s.balance = null;
       clearTimeout(s.watch);
@@ -16394,8 +16418,56 @@ window.BormexShipping = (() => {
         s.previousRate = previous && matchingRate(previous,q.rates) === Number(i) ? previous : null;
         render(s,"review","Elección guardada en Cotizaciones.");
       }
-      if (q.choice?.id === r.id && q.choice.amount === r.amount && q.choice.protectionAmount === r.protectionAmount) return show();
+      if (q.choice?.id === r.id && matchingRate(q.choice,q.rates)===Number(i) &&
+          q.choice.amount === r.amount && q.choice.protectionAmount === r.protectionAmount && q.choice.days === r.days) return show();
       return change(s,"choose",{rateId:r.id},show);
+    }
+
+    function editCoverage(s) {
+      if (s.busy || !s.quote || !s.rate) return;
+      // An unfinished edit must never leave an earlier price payable.
+      s.editingCoverage=true;
+      clearTimeout(s.balanceTimer);
+      s.balance=null;
+      const pay=$("[data-ship=buy]");
+      if (pay) {
+        pay.disabled=true;
+        pay.textContent="Confirmar compra";
+      }
+      for (const current of pane.querySelectorAll("[data-ship-current]")) current.hidden=true;
+      const insured=$("[data-ship-insured]").checked;
+      $("#reviewDeclaredValue").hidden=!insured;
+      $("[data-ship-coverage-label]").textContent=insured ? "Con protección" : "Sin protección adicional";
+      $("[data-ship-coverage-actions]").hidden=false;
+      feedback();
+    }
+
+    function applyCoverage(s) {
+      if (!s.editingCoverage || s.view!=="review" || !s.quote || !s.rate || buying.has(s.key)) return;
+      const insured=$("[data-ship-insured]").checked;
+      const field=$("[data-ship-value]");
+      if (insured && !field.reportValidity()) return;
+      const declaredValue=insured ? field.valueAsNumber : undefined;
+      if (insured===Boolean(s.draft.parcel.insured) && (!insured || declaredValue===s.draft.parcel.declaredValue)) {
+        return render(s,"review");
+      }
+      const {quoteId,revision}=s.quote, previous=s.rate;
+      return run(s,"Actualizando la tarifa en Skydropx…",()=>s.api("coverage",{
+        quoteId,revision,insured,...(insured ? {declaredValue} : {})
+      }),data=>{
+        const selected=data.choice, parcel=data.draft?.parcel;
+        if (data.quoteId!==quoteId || data.revision!==revision+1 || !parcel || !selected ||
+            selected.carrier!==previous.carrier || selected.service!==previous.service || selected.currency!=="MXN" ||
+            Boolean(parcel.insured)!==insured || Boolean(selected.insured)!==insured ||
+            (insured && (selected.declaredValue!==declaredValue || parcel.declaredValue!==declaredValue || !insuranceCost(selected))) ||
+            !data.rates?.some(r=>r.id===selected.id && r.amount===selected.amount)) {
+          return feedback("Vuelve a abrir la cotización para comprobar el servicio y el seguro antes de pagar.",true);
+        }
+        setQuote(s,data);
+        s.previousRate=previous;
+        s.rate=selected;
+        render(s,"review","Tarifa actualizada. Revisa el total antes de confirmar.");
+      });
     }
 
     function stage(s,fields) {
@@ -16413,7 +16485,7 @@ window.BormexShipping = (() => {
     }
 
     function loadBalance(s) {
-      if (session!==s || s.busy || s.view!=="review" || !s.overview.canBuy || !s.rate || buying.has(s.key)) return;
+      if (session!==s || s.busy || s.editingCoverage || s.view!=="review" || !s.overview.canBuy || !s.rate || buying.has(s.key)) return;
       clearTimeout(s.balanceTimer);
       s.balance=null;
       const box=$("[data-ship-balance]"), pay=$("[data-ship=buy]");
@@ -16477,7 +16549,7 @@ window.BormexShipping = (() => {
     }
 
     function purchase(s) {
-      if (s!==session || s.busy || s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
+      if (s!==session || s.busy || s.editingCoverage || s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
       const check=s.balance;
       if (!check || s.quote!==check.quote || s.rate!==check.rate || check.amount!==s.rate.amount) return;
       if (Date.now()>=check.until) return blockPurchase(s,"Actualiza el saldo para confirmar la compra.");
@@ -16553,6 +16625,7 @@ window.BormexShipping = (() => {
     });
     pane.addEventListener("input",event => {
       const field = event.target;
+      if (session?.view==="review" && field.matches("[data-ship-insured],[data-ship-value]")) return editCoverage(session);
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
       if (affectsPremium(field.name)) $("[data-ship-premium]").replaceChildren();
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
@@ -16593,6 +16666,8 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "apply-insurance": return applyCoverage(s);
+        case "cancel-insurance": if (s.editingCoverage) render(s,"review"); return;
         case "insurance": return checkInsurance(s);
         case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));

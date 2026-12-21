@@ -48,7 +48,7 @@ function deviceRegistry() {
 
 function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL_PASSWORD:'test-sales'}}={}) {
   let account=linked?credentials:null, row, purchases=0, verified=0;
-  const devices=deviceRegistry(),calls=[];
+  const devices=deviceRegistry(),calls=[],orders=[];
   const db=async (url,opts) => {
     const params=JSON.parse(opts.body);
     calls.push({url,params});
@@ -75,6 +75,20 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
       return ok({id,item:row});
     }
     if(row?.chat!==p_chat||row.id!==p.id)return ok({missing:true});
+    if(url==='/rest/v1/rpc/bormex_shipping_coverage'){
+      if(fail==='coverage')return new Response('private-internal',{status:503});
+      if(row.status!=='quoted'||row.revision!==p.revision)return ok({stale:true});
+      const choice=p.rates.find(r=>r.id===p.rateId);
+      if(!choice||!row.choice||!p.quotationId)return ok({invalid:true});
+      const nextParcel={...row.draft.parcel};
+      delete nextParcel.insured;
+      delete nextParcel.declaredValue;
+      if(p.insured)Object.assign(nextParcel,{insured:true,declaredValue:p.declaredValue});
+      row.draft.parcel=nextParcel;
+      Object.assign(row,{choice,rates:p.rates,quotation:p.quotationId,refreshed_at:new Date().toISOString()});
+      row.revision++;
+      return ok({item:row});
+    }
     if(p_action==='get' && row.status==='quoted')return ok({missing:true});
     if(['proposal','choose','read_quote','requote'].includes(p_action)){
       if(row.revision!==p.revision||row.status!=='quoted')return ok({stale:true});
@@ -94,8 +108,13 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     if (p_action==='reserve') {
       if(row.status!=='quoted')return ok({existing:true,item:row});
       if(row.revision!==p.revision)return ok({stale:true});
-      if(p.rateId!==rate.id||p.amount!==rate.amount)return ok({invalid:true});
-      Object.assign(row,{status:'buying',chosen:rate,ordered_at:new Date().toISOString()});
+      const chosen=row.rates.find(r=>r.id===p.rateId&&r.amount===p.amount&&r.currency==='MXN');
+      if(!chosen)return ok({invalid:true});
+      const saved=row.draft.parcel;
+      if(!!saved.insured!==!!p.insured||!!saved.insured!==!!chosen.insured||
+        (saved.insured&&(saved.declaredValue!==p.declaredValue||saved.declaredValue!==chosen.declaredValue||
+          !Number.isFinite(chosen.protectionAmount))))return ok({protectionChanged:true});
+      Object.assign(row,{status:'buying',chosen,ordered_at:new Date().toISOString()});
     }
     if(['refresh','finish'].includes(p_action)) {
       if(fail==='finish') throw new Error('private-internal');
@@ -109,10 +128,11 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     async quote(){return {rates:[rate],quotationId:'external-quote'};},
     async buy(original,r) {
       purchases++;
+      orders.push({draft:original,rateId:r});
       assert.equal(original.to.name,to.name);
       assert.equal(original.to.company,to.name);
       assert.equal(original.extra,undefined);
-      assert.equal(r,rate.id);
+      assert.equal(r,row.chosen.id);
       if(fail==='timeout')throw new Error('private-internal');
       if(fail==='rejected')throw Object.assign(new Error('Saldo insuficiente'),{definitive:true});
       return {shipmentId:'private-id',status:'pending'};
@@ -131,7 +151,7 @@ function fixture({linked=true,fail,denied,env={PANEL_PASSWORD:'test',SALES_PANEL
     assert.doesNotMatch(JSON.stringify(data),/fake-credential|private-|label_url|clientSecret|clientId/);
     return {status:res.status,...data};
   }
-  return {call,sky,calls,get purchases(){return purchases;}, get verified(){return verified;}};
+  return {call,sky,calls,orders,get purchases(){return purchases;}, get verified(){return verified;}};
 }
 test('Only an authenticated administrator can link the account. Sales without a device grant cannot spend.',async()=>{
   const f=fixture({linked:false});
@@ -196,7 +216,7 @@ async function assertRestricted(f,device) {
   const operations={
     origins:{},catalog:{kind:'package',query:'caja'},quote:{draft},
     proposal:{quoteId:id,revision:0,rateIds:[rate.id]},choose:{quoteId:id,revision:0,rateId:rate.id},
-    requote:{quoteId:id,revision:0},refresh:{id},label:{id}
+    requote:{quoteId:id,revision:0},coverage:{quoteId:id,revision:0,insured:false},refresh:{id},label:{id}
   };
   const before=f.calls.length;
   for(const [action,body] of Object.entries(operations)){
@@ -462,6 +482,182 @@ test('El seguro se valida antes de cotizar y el valor se conserva sólo en cotiz
   assert.equal("declaredValue" in stored[2].parcel,false);
   assert.equal(f.purchases,0);
 });
+const coverageRpc='/rest/v1/rpc/bormex_shipping_coverage';
+const coverage={quoteId:id,revision:2,insured:true,declaredValue:1075.29};
+const protectedRate={...rate,id:'new-standard',amount:230.59,insured:true,declaredValue:1075.29,protectionAmount:10.75};
+
+async function reviewQuote(f){
+  const express={...rate,id:'express',service:'Exprés',amount:310};
+  f.sky.quote=async()=>({rates:[rate,express],quotationId:'private-original'});
+  await f.call('quote',{draft:{...draft,to:{...to,email:'',interior:'4B'}}},'sales');
+  await f.call('proposal',{quoteId:id,revision:0,rateIds:[express.id,rate.id]},'sales');
+  const result=await f.call('choose',{quoteId:id,revision:1,rateId:rate.id},'sales');
+  assert.equal(result.revision,2);
+  assert.deepEqual(result.options,[express,rate]);
+  return result;
+}
+
+test('Guías permite agregar, editar y quitar el seguro conservando el servicio y la propuesta original',async()=>{
+  const f=fixture();
+  const saved=await reviewQuote(f);
+  const changes=[
+    protectedRate,
+    {...protectedRate,id:'edited',amount:244.84,declaredValue:2500,protectionAmount:25},
+    {...rate,id:'without',amount:220.99},
+  ];
+  let balances=0;
+  f.sky.balance=async()=>{balances++;return 5000;};
+  for(const [i,next] of changes.entries()){
+    const revision=saved.revision+i;
+    const protection=next.insured?{insured:true,declaredValue:next.declaredValue}:{};
+    const expectedDraft={...saved.draft,parcel:{...parcel,...protection}};
+    const rates=[{...next,id:'different-service',service:'Exprés'},
+      {...next,id:'different-carrier',carrier:'Otra paquetería'},next];
+    let requested;
+    f.sky.quote=async d=>{requested=d;return {rates,quotationId:'private-new'};};
+    const response=await f.call('coverage',{
+      quoteId:id,revision,insured:!!next.insured,declaredValue:next.declaredValue??9999,
+      draft:{...draft,folio:'BM-replacement',parcel:{...parcel,weight:2}},
+      rateId:'different-service',amount:1,confirm:true,protectionAmount:0,rates:[],options:[],
+    },i===1?'ads':'sales');
+    assert.equal(response.status,200);
+    assert.deepEqual(requested,expectedDraft);
+    assert.deepEqual(f.calls.at(-1),{url:coverageRpc,params:{p_chat:'a',p_data:{
+      id,revision,insured:!!next.insured,...protection,rates,rateId:next.id,quotationId:'private-new',
+    }}});
+    assert.equal(response.quoteId,id);
+    assert.equal(response.revision,revision+1);
+    assert.deepEqual(response.draft,expectedDraft);
+    assert.deepEqual(response.choice,next);
+    assert.deepEqual(response.rates,rates);
+    assert.deepEqual(response.options,saved.options);
+    const {quotes}=await f.call('overview');
+    assert.equal(quotes.length,1);
+    assert.deepEqual(quotes[0].choice,next);
+    assert.deepEqual(quotes[0].draft,expectedDraft);
+  }
+  assert.equal(balances,0);
+  assert.equal(f.purchases,0);
+  assert.equal(f.calls.filter(c=>c.params.p_action==='quote').length,1);
+});
+
+test('Guías rechaza cambios de seguro sin elección vigente, sin permiso, de otro chat o con valores inválidos',async()=>{
+  const f=fixture();
+  await f.call('quote',{draft});
+  assert.equal((await f.call('coverage',{...coverage,revision:0,rateId:rate.id})).status,409);
+  const saved=await reviewQuote(f);
+  let requests=0;
+  f.sky.quote=async()=>{requests++;return {rates:[protectedRate],quotationId:'private-new'};};
+  for(const insured of [undefined,null,'true','false',1,0]){
+    assert.equal((await f.call('coverage',{...coverage,insured})).status,400);
+  }
+  for(const declaredValue of [undefined,null,'200',0,-5,7.123]){
+    assert.equal((await f.call('coverage',{...coverage,declaredValue})).status,400);
+  }
+  assert.equal((await f.call('coverage',{...coverage,revision:undefined})).status,400);
+  assert.equal((await f.call('coverage',{...coverage,revision:1})).status,409);
+  assert.equal((await f.call('coverage',coverage,'sales','b')).status,404);
+  assert.equal((await f.call('coverage',coverage,'guest')).status,403);
+  assert.equal(requests,0);
+  assert.deepEqual((await f.call('overview')).quotes[0].choice,saved.choice);
+  assert.equal(f.calls.some(c=>c.url===coverageRpc),false);
+  assert.equal(f.purchases,0);
+});
+
+test('Guías conserva la cotización cuando falta el mismo servicio, hay ambigüedad o no se confirma la prima',async()=>{
+  const f=fixture();
+  const {status,...before}=await reviewQuote(f);
+  assert.equal(status,200);
+  for(const rates of [[],[rate],[protectedRate,{...protectedRate,id:'duplicate'}],
+      ...[{currency:'USD'},{carrier:'Otra'},{service:'Otro'},{declaredValue:100},{protectionAmount:undefined},
+        {protectionAmount:-5},{protectionAmount:protectedRate.amount}].map(patch=>[{...protectedRate,...patch}])]){
+    f.sky.quote=async()=>({rates,quotationId:'private-new'});
+    assert.equal((await f.call('coverage',coverage)).status,409);
+  }
+  f.sky.quote=async()=>{throw new Error('No hay servicio temporalmente.');};
+  assert.equal((await f.call('coverage',coverage)).status,502);
+  assert.equal(f.calls.some(c=>c.url===coverageRpc),false);
+  assert.deepEqual((await f.call('overview')).quotes,[before]);
+  const offline=fixture({fail:'coverage'});
+  await reviewQuote(offline);
+  offline.sky.quote=async()=>({rates:[protectedRate],quotationId:'private-new'});
+  assert.equal((await offline.call('coverage',coverage)).status,503);
+  assert.equal((await offline.call('overview')).quotes[0].revision,2);
+  assert.equal(f.purchases+offline.purchases,0);
+});
+
+test('Guías descarta el cambio de seguro si otro equipo cambió la elección o pagó mientras se consultaba',async()=>{
+  for(const paid of [false,true]){
+    const f=fixture();
+    await reviewQuote(f);
+    let concurrent;
+    f.sky.quote=async()=>{
+      concurrent=paid?await f.call('buy',{...buy,revision:2}):
+        await f.call('choose',{quoteId:id,revision:2,rateId:'express'},'sales');
+      return {rates:[protectedRate],quotationId:'private-late'};
+    };
+    assert.equal((await f.call('coverage',coverage)).status,409);
+    assert.equal(concurrent.status,200);
+    const history=await f.call('overview');
+    if(paid){
+      assert.equal(history.quotes.length,0);
+      assert.equal(history.shipments[0].amount,rate.amount);
+    }else{
+      assert.equal(history.quotes[0].choice.id,'express');
+      assert.equal(history.quotes[0].revision,3);
+    }
+    assert.equal(f.purchases,paid?1:0);
+  }
+});
+
+test('La compra tras cambiar el seguro exige validar la tarifa, importe, versión y valor actuales y se emite una sola vez',async()=>{
+  const f=fixture();
+  await reviewQuote(f);
+  f.sky.quote=async()=>({rates:[protectedRate],quotationId:'private-new'});
+  const updated=await f.call('coverage',coverage,'sales');
+  const order={...buy,...coverage,revision:3,rateId:protectedRate.id,amount:protectedRate.amount};
+  assert.equal((await f.call('buy',order,'sales')).status,403);
+  for(const patch of [{revision:2},{amount:rate.amount},{rateId:rate.id},{declaredValue:2500},{insured:false}]){
+    assert.equal((await f.call('buy',{...order,...patch})).status,409);
+  }
+  assert.equal(f.purchases,0);
+  const result=await f.call('buy',order);
+  assert.equal(result.shipment.status,'pending');
+  assert.equal(result.shipment.amount,protectedRate.amount);
+  assert.equal(result.shipment.protectionAmount,protectedRate.protectionAmount);
+  assert.equal(result.shipment.declaredValue,coverage.declaredValue);
+  assert.equal((await f.call('buy',order)).shipment.id,id);
+  assert.equal((await f.call('coverage',{...coverage,revision:3,insured:false})).status,409);
+  assert.deepEqual(f.orders,[{draft:updated.draft,rateId:protectedRate.id}]);
+  assert.equal(f.purchases,1);
+});
+
+test('Un equipo de Ventas autorizado para cotizar puede retirar el seguro sin adquirir permiso de compra',async()=>{
+  const f=fixture({env:legacy});
+  await f.call('overview',browser,'sales');
+  const [device]=(await f.call('devices')).devices;
+  await f.call('approve-device',{deviceId:device.id});
+  f.sky.quote=async()=>({rates:[protectedRate],quotationId:'private-original'});
+  const insuredDraft={...draft,parcel:{...parcel,insured:true,declaredValue:1075.29}};
+  await f.call('quote',{draft:insuredDraft});
+  await f.call('choose',{quoteId:id,revision:0,rateId:protectedRate.id});
+  const body={...browser,quoteId:id,revision:1,insured:false};
+  assert.equal((await f.call('coverage',body,'sales')).status,409);
+  f.sky.quote=async()=>({rates:[rate],quotationId:'private-new'});
+  const updated=await f.call('coverage',body,'sales');
+  assert.equal(updated.revision,2);
+  assert.deepEqual(updated.draft.parcel,parcel);
+  assert.deepEqual(updated.choice,rate);
+  const order={...buy,revision:2};
+  assert.equal((await f.call('buy',{...browser,...order},'sales')).status,403);
+  assert.equal((await f.call('buy',{...order,insured:true,declaredValue:1075.29})).status,409);
+  assert.equal(f.purchases,0);
+  const paid=await f.call('buy',order);
+  assert.equal(paid.shipment.amount,rate.amount);
+  assert.equal(paid.shipment.insured,undefined);
+  assert.deepEqual(f.orders,[{draft:updated.draft,rateId:rate.id}]);
+});
+
 test("Una vista previa de administración no crea registros de compra ni expone tarifas utilizables",async()=>{
   const f=fixture();
   const preview=await f.call("quote",{draft,previewOnly:true});

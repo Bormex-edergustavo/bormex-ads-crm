@@ -337,6 +337,13 @@
   width: 21px; height: 21px; box-shadow: 0 1px 3px #142d3840;
 }
 #shippingPane .ship-toggle input:checked::before { transform: translateX(19px); }
+#shippingPane .ship-review [hidden] { display:none; }
+#shippingPane .ship-review .ship-protection { margin:12px 0; }
+#shippingPane #reviewDeclaredValue { margin-top:10px; }
+#shippingPane .ship-review .ship-premium { margin:10px 0 0; }
+#shippingPane [data-ship-coverage-actions] p { margin:10px 0; font-size:13px; }
+#shippingPane [data-ship-coverage-actions] .ship-buttons { flex-wrap:wrap; }
+#shippingPane [data-ship-coverage-actions] button { flex:1 1 auto; }
 #shippingPane #shipValue { margin-top: 12px; }
 #shippingPane #shipValue p { margin: 6px 0 0; font-size: 13px; }
 #shippingPane .ship-email-note { color:var(--ship-muted); line-height:1.4; }
