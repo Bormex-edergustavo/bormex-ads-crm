@@ -741,7 +741,11 @@ Deno.serve(async (req) => {
       const before = normalizeSyncCursor(url.searchParams.get("before"));
       const beforeId = url.searchParams.get("beforeId") || "";
       if (beforeId && (!before || !validActionId(beforeId))) throw new HttpError(400, "Referencia del historial no válida");
-      return json(await withMediaTickets(await readConversationMessages(conversationId, { limit, before, beforeId })));
+      const attachmentsOnly = url.searchParams.get("attachmentsOnly") === "1";
+      const page = await readConversationMessages(conversationId, { limit, before, beforeId, attachmentsOnly });
+      // Confirmaciones downloads the selected bytes with authenticated CRM
+      // reads. Avoid issuing hundreds of expiring tickets for the catalog.
+      return attachmentsOnly ? teamJson(page) : json(await withMediaTickets(page));
     }
 
     if (pathname.startsWith("/api/whatsapp/faq/media")) {
@@ -1439,7 +1443,7 @@ async function readCollectionByJsonField(
 
 async function readConversationMessages(
   conversationId: string,
-  options: { limit: number; before?: string; beforeId?: string },
+  options: { limit: number; before?: string; beforeId?: string; attachmentsOnly?: boolean },
 ) {
   if (!conversationId) throw new HttpError(400, "Falta id de conversación");
   const requested = Math.min(CONVERSATION_MESSAGE_LIMIT, Math.max(1, Number(options.limit || CONVERSATION_MESSAGE_LIMIT)));
@@ -1449,6 +1453,9 @@ async function readConversationMessages(
     order: "data->>at.desc,id.desc",
     limit: String(requested + 1),
   });
+  // Apply the attachment filter before pagination. Keep every attachment of
+  // a matching row, including its original index for authenticated downloads.
+  if (options.attachmentsOnly) params.set("data->attachments->0", "not.is.null");
   // Albums can straddle pages at the exact same second. Seek on the unique
   // message ID as a secondary key, keeping the chat constraint outside the OR.
   if (options.before && options.beforeId) {
@@ -1457,7 +1464,7 @@ async function readConversationMessages(
   } else if (options.before) params.set("data->>at", `lt.${options.before}`);
   const [response, reactionsByMessage] = await Promise.all([
     supabaseFetch(`/rest/v1/${tableMap.messages}?${params.toString()}`),
-    chatReactions(conversationId).catch(() => {
+    options.attachmentsOnly ? {} : chatReactions(conversationId).catch(() => {
       console.error("crm_reaction_read_unavailable");
       return {};
     }),
@@ -1466,8 +1473,10 @@ async function readConversationMessages(
   if (!response.ok) throw new Error(rows.message || "No se pudo leer el historial");
   const page = rows.slice(0, requested).map((row: { data: unknown }) => row.data as Record<string, any>);
   const oldest = page[page.length - 1];
-  await hydrateQuotes(page, conversationId);
-  applyChatReactions(page, reactionsByMessage);
+  if (!options.attachmentsOnly) {
+    await hydrateQuotes(page, conversationId);
+    applyChatReactions(page, reactionsByMessage);
+  }
   return {
     partial: true,
     conversationId,

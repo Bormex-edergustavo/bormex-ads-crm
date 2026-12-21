@@ -21,11 +21,13 @@ function address(data, from, customer=false) {
   const who = from ? "del remitente" : "del destinatario";
   const name = field(data?.name,30,"nombre " + who);
   const phone = field(data.phone,10,"teléfono " + who);
-  const email = field(data.email,120,"correo " + who);
+  // Only staff entering a destination manually can omit the recipient email.
+  // Keep the public form and the native WhatsApp form unchanged.
+  const email = field(data.email,120,"correo " + who,!from && !customer);
   const postalCode = field(data.postalCode,5,"código postal " + who);
   if (!/^\d{10}$/.test(phone)) fail(400,"El teléfono " + who + " debe tener 10 dígitos.");
   if (!/^\d{5}$/.test(postalCode)) fail(400,"El código postal " + who + " debe tener 5 dígitos.");
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400,"Revisa el correo " + who + ".");
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400,"Revisa el correo " + who + ".");
   const street = field(data.street,45,"calle y número " + who);
   const interior = field(data.interior,20,"número interior " + who,true);
   if (interior && street.length + 6 + interior.length > 45) fail(400,"Abrevia la calle. Con el número interior se permiten 45 caracteres, incluyendo « Int. ».");
@@ -37,17 +39,12 @@ function address(data, from, customer=false) {
     reference:field(data.reference,from ? 30 : 40,"referencia " + who,!from && !customer),
   };
 }
-function draftOf(input) {
-  const from = address(input?.from,true), to = address(input?.to,false);
-  const {weight,length,width,height} = input.parcel || {};
+function parcelOf(input) {
+  const {weight,length,width,height,insured,declaredValue} = input || {};
   if (!Number.isFinite(weight) || weight < 1 || ![length,width,height].every(n => Number.isSafeInteger(n) && n > 0)) {
     fail(400,"Revisa el peso en kg y las medidas enteras en cm.");
   }
-  const consignmentNote = field(input.parcel.consignmentNote,8,"clave SAT");
-  const packageType = field(input.parcel.packageType,10,"empaque").toUpperCase();
-  if (!/^\d{8}$/.test(consignmentNote) || !/^[A-Z0-9]+$/.test(packageType)) fail(400,"Revisa las claves de Carta Porte y empaque.");
-  const parcel = {weight,length,width,height,consignmentNote,packageType};
-  const {insured,declaredValue} = input.parcel;
+  const parcel = {weight,length,width,height};
   if (insured !== undefined && typeof insured !== "boolean") fail(400,"Revisa la protección del envío.");
   if (insured) {
     const cents = Number.isFinite(declaredValue) ? Math.round(declaredValue*100) : NaN;
@@ -55,7 +52,22 @@ function draftOf(input) {
       fail(400,"Indica el valor de la mercancía en pesos con hasta dos decimales.");
     Object.assign(parcel,{insured:true,declaredValue});
   }
-  return {from,to,parcel,folio:field(input.folio,60,"folio",true)};
+  return parcel;
+}
+function draftOf(input) {
+  const from = address(input?.from,true), to = address(input?.to,false);
+  const parcel = parcelOf(input.parcel);
+  const consignmentNote = field(input.parcel.consignmentNote,8,"clave SAT");
+  const packageType = field(input.parcel.packageType,10,"empaque").toUpperCase();
+  if (!/^\d{8}$/.test(consignmentNote) || !/^[A-Z0-9]+$/.test(packageType)) fail(400,"Revisa las claves de Carta Porte y empaque.");
+  return {from,to,parcel:{...parcel,consignmentNote,packageType},folio:field(input.folio,60,"folio",true)};
+}
+
+function insuranceZone(zone) {
+  const postalCode=field(zone?.postalCode,5,"código postal");
+  if (!/^\d{5}$/.test(postalCode)) fail(400,"Revisa el código postal.");
+  return {postalCode, state:field(zone.state,80,"estado"), city:field(zone.city,80,"municipio"),
+    colony:field(zone.colony,80,"colonia")};
 }
 
 const hex = bytes => Array.from(new Uint8Array(bytes), n=>n.toString(16).padStart(2,"0")).join("");
@@ -247,7 +259,7 @@ export async function shippingRoute(req, role, services) {
     const {action} = body;
     const manage = ["devices","approve-device","revoke-device","grant-buy","revoke-buy"].includes(action);
     if ((manage || action==="connect") && !admin) fail(403,"Esta operación requiere el perfil de administración.");
-    if (!manage && !["overview","connect","origins","catalog","quote","proposal","choose","requote","buy","balance","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
+    if (!manage && !["overview","connect","origins","catalog","insurance","quote","proposal","choose","requote","buy","balance","refresh","label","form-info","form-link","form-cancel","form-seen","flow-status"].includes(action)) fail(400,"Acción no disponible.");
     beforePurchase = action==="buy";
     const spending = beforePurchase || action==="balance";
     const needsBrowser = !admin && !env("SALES_PANEL_PASSWORD");
@@ -413,6 +425,16 @@ export async function shippingRoute(req, role, services) {
       if (!["package","consignment"].includes(body.kind)) fail(400,"Catálogo no disponible.");
       const query = field(body.query,120,"búsqueda",true);
       return json({items:await safeProvider(() => sky.catalog(body.kind,query))});
+    }
+    if (action === "insurance") {
+      // An informational price lookup needs only zones and package details.
+      // It cannot save a proposal, reserve a guide or return a usable rate ID.
+      const parcel=parcelOf(body.draft?.parcel);
+      if (!parcel.insured) fail(400,"Activa el seguro e indica el valor de la mercancía.");
+      const from=insuranceZone(body.draft.from), to=insuranceZone(body.draft.to);
+      const {rates}=await safeProvider(()=>sky.quote({from,to,parcel}));
+      return json({preview:true,rates:rates.map(({carrier,service,amount,currency,insured,declaredValue,protectionAmount})=>
+        ({carrier,service,amount,currency,insured,declaredValue,protectionAmount}))});
     }
     if (action === "quote") {
       const draft = draftOf(body.draft);

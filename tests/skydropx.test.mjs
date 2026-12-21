@@ -226,16 +226,29 @@ test("Tarifa MX con indicador nulo requiere paquete protegido, valor y cargo des
   const nullable = {...rate,insurable:null,total:"147.20",protection_value_total:"25",total_value_with_protection:172.20};
   const packages=[{package_protected:true,declared_value:"2500"}];
   const valid={...realShape,packages,rates:[nullable]};
-  const {client}=fake(t,[valid,{...valid,packages:[]},{...valid,packages:[{package_protected:true}]},
+  const invalid=[{...valid,packages:[]},{...valid,packages:[{package_protected:true}]},
     ...[{insurable:false},{insurable:"false"},{insurable:0},{total_value_with_protection:147.2},
         {protection_value_total:null},{protection_value_total:0,total_value_with_protection:147.2}]
-      .map(p=>({...valid,rates:[{...nullable,...p}]}))].map(obj=>asJson(obj)));
+      .map(p=>({...valid,rates:[{...nullable,...p}]}))];
+  const {client}=fake(t,[valid,...invalid.flatMap(v=>[v,v])].map(obj=>asJson(obj)));
   const d={...insured,parcel:{...insured.parcel,declaredValue:2500}};
   const {rates}=await client.quote(d);
   assert.equal(rates.length,1);
   assert.equal(rates[0].amount,172.2);
   assert.equal(rates[0].protectionAmount,25);
-  for(let n=0;n<8;n++)assert.deepEqual((await client.quote(d)).rates,[]);
+  for(const ignored of invalid) assert.deepEqual((await client.quote(d)).rates,[]);
+});
+test("Seguro sin desglose vuelve a consultar el mismo ID una vez y exige el total exacto en centavos", async t=>{
+  const empty={...realShape,rates:[]};
+  const wrong={...realShape,rates:[{...protectedRate,total_value_with_protection:"153.81"}]};
+  const {client,calls}=fake(t,[empty,{...realShape,rates:[protectedRate]},wrong,wrong,
+    empty,{...realShape,quotation_id:"otra",rates:[protectedRate]}].map(v=>asJson(v)));
+  assert.equal((await client.quote(insured)).rates[0].protectionAmount,22.3);
+  assert.deepEqual((await client.quote(insured)).rates,[]);
+  await assert.rejects(client.quote(insured),/no coincide/);
+  assert.deepEqual(calls.slice(1).map(c=>[c.method,c.pathname]),Array(3).fill([
+    ["POST","/api/v1/quotations"],["GET","/api/v1/quotations/q1"]
+  ]).flat());
 });
 test("No ofrece protección si el paquete regresa desprotegido o con otro valor", async t => {
   const { client } = fake(t, [{ package_protected: false }, { declared_value: "1000" }].map(pkg =>
@@ -270,6 +283,21 @@ test("Rechaza la protección ambigua, valores inválidos y calles con interior d
   }
   await assert.rejects(client.buy({ ...insured, to: { ...insured.to, street: "a".repeat(38) } }, rate.id), { definitive: true, message: /interior/ });
   assert.equal(calls.length, 0);
+});
+
+test("Al emitir sin correo del cliente solo se usa el del remitente de esa guía y el borrador queda intacto",async t=>{
+  const replies=["1","2"].map(id=>asJson({data:{id,attributes:{workflow_status:"pending"}}},202));
+  const {client,calls}=fake(t,replies);
+  for (const email of ["","otro@example.org"]) {
+    const to={...draft.to,email};
+    await client.buy({...draft,to},rate.id);
+    const {address_to,address_from}=calls.at(-1).body.shipment;
+    assert.equal(address_from.email,from.email);
+    assert.equal(address_to.email,email || from.email);
+    assert.equal(to.email,email);
+  }
+  await assert.rejects(client.buy({...draft,from:{...from,email:""}},rate.id),/correo/);
+  assert.equal(calls.filter(c=>c.pathname==="/api/v1/shipments").length,2);
 });
 
 test("La compra con protección nunca se repite sin confirmación del proveedor", async t => {

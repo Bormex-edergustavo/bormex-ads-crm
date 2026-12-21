@@ -2843,9 +2843,13 @@ body:is([data-view="sales"], [data-view="reviews"]) {
   background: var(--surface); border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary);
 }
 #reviewChatPicker [data-review-pick][aria-pressed="true"] b { background: var(--primary); }
-#reviewChatPicker [data-review-older] {
-  color: var(--primary-strong); background: var(--surface-muted); margin-top: 12px; width: 100%; min-height: 40px;
+#reviewChatPicker .review-chat-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  justify-content: space-between; padding-inline: 4px; font-variant-numeric: tabular-nums;
 }
+#reviewChatPicker [data-review-older] { color: var(--primary-strong); background: var(--surface-muted); }
+#reviewChatPicker .review-chat-media > span { text-align: center; padding-inline: 6px; }
+#reviewChatPicker [hidden] { display: none; }
 #reviewChatPicker .review-chat-empty { padding-block: 20px; text-align: center; }
 #reviewChatPicker [role=status] { overflow-wrap: anywhere; }
 #reviewChatPicker footer { justify-content: flex-end; }
@@ -4779,7 +4783,25 @@ body.team-disabled :is(.team-shortcuts, .team-menu, [data-team-create]) { displa
 #shippingPane .ship-toggle input:checked::before { transform: translateX(19px); }
 #shippingPane #shipValue { margin-top: 12px; }
 #shippingPane #shipValue p { margin: 6px 0 0; font-size: 13px; }
-#shippingPane .ship-premium { color: var(--ship-dark); }
+#shippingPane .ship-email-note { color:var(--ship-muted); line-height:1.4; }
+#shippingPane .ship-insurance-tools { margin-top:10px; font-size:13px; color:var(--ship-muted); }
+#shippingPane .ship-insurance-tools button { background:var(--ship-dark); color:white; white-space:normal; }
+#shippingPane .ship-insurance-summary {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px;
+  margin-top:10px; padding:12px; border-radius:10px; color:var(--ship-dark); background:#d7f4e8;
+  font-size:14px; font-weight:550;
+}
+#shippingPane .ship-insurance-summary strong { font-size:17px; font-variant-numeric:tabular-nums; }
+#shippingPane [data-ship-premium]:not(:empty) { margin-top:10px; color:var(--ship-dark); font-size:14px; }
+#shippingPane [data-ship-premium] details { margin-top:10px; }
+#shippingPane [data-ship-premium] summary { cursor:pointer; font-weight:600; }
+#shippingPane .ship-insurance-line { padding:10px 0; border-bottom:1px solid #c4e2da; overflow-wrap:anywhere; }
+#shippingPane .ship-insurance-line b { display:block; margin-top:5px; }
+#shippingPane .ship-premium {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:13px;
+  font-variant-numeric:tabular-nums; color:var(--ship-dark);
+}
+#shippingPane .ship-premium strong { padding:3px 7px; border-radius:6px; background:#dcf6eb; color:#00654e; font-size:13px; }
 #shippingPane .ship-postal { display:flex; gap:4px 10px; flex-wrap:wrap; justify-content:space-between; color:var(--ship-muted); font-size:12px; }
 #shippingPane .ship-postal a { color: inherit; }
 #shippingPane label:has(>input[name$=".interior"]) small { font-size:11px; }
@@ -11488,6 +11510,7 @@ window.reviewChatPicker = (() => {
   function close() {
     const s = session;
     session = null;
+    s?.controller.abort();
     s?.observer?.disconnect();
     s?.items.forEach(release);
     if (dialog.open) dialog.close();
@@ -11507,6 +11530,84 @@ window.reviewChatPicker = (() => {
   function available(s, message) {
     return message?.id && message.conversationId === s.chatId && ["inbound","outbound"].includes(message.direction) &&
       Array.isArray(message.attachments) && !/^(reaction|sticker)$/i.test(message.type) && !messageTools.isHidden(message);
+  }
+
+  // The chat holds a moving window of messages. Read the entire attachment
+  // history with its own cursor, without moving the thread or marking it read.
+  // A timestamp alone is not unique when several photos arrive together.
+  function pagePath(chatId, cursor) {
+    const params = new URLSearchParams({limit:"200",attachmentsOnly:"1"});
+    if (cursor) {
+      params.set("before", cursor.at);
+      if (cursor.id) params.set("beforeId", cursor.id);
+    }
+    return "/api/conversations/" + encodeURIComponent(chatId) + "/messages?" + params;
+  }
+
+  function acceptPage(s, page) {
+    const catalog = s.catalog;
+    if (!Array.isArray(page?.messages) || (page.conversationId && page.conversationId !== s.chatId)) throw new Error();
+    const next = page.hasMore ? {at:page.nextBefore, id:page.nextBeforeId || ""} : null;
+    if (next) {
+      const key = JSON.stringify(next);
+      if (!next.at || catalog.visited.has(key)) throw new Error();
+      catalog.visited.add(key);
+    }
+    for (const m of page.messages) {
+      if (!m?.id || m.conversationId !== s.chatId) continue;
+      if (messageTools.isDeleted(m) || messageTools.isRevoke(m)) {
+        catalog.withdrawn.add(m.id);
+        catalog.rows.delete(m.id);
+      } else if (m.attachments?.length && !catalog.withdrawn.has(m.id)) {
+        catalog.rows.set(m.id, m);
+      }
+    }
+    catalog.cursor = next;
+    catalog.complete = !next;
+  }
+
+  async function readWithRetry(signal, read) {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try { return await read(); }
+      catch (error) {
+        const transient = error instanceof TypeError || [408,500,502,503,504].includes(error.status);
+        if (signal.aborted || attempt || !transient) throw error;
+        await new Promise(resolve => setTimeout(resolve, 450));
+      }
+    }
+  }
+
+  async function scan(s) {
+    if (!active(s) || s.scanning || s.catalog.complete) return;
+    s.scanning = true;
+    s.interrupted = false;
+    const {signal} = s.controller;
+    paint(s);
+    try {
+      while (!s.catalog.complete) {
+        const path = pagePath(s.chatId,s.catalog.cursor);
+        const page = await readWithRetry(signal, () => api(path,{signal,cache:"no-store",redirect:"error"}));
+        if (!active(s)) return;
+        acceptPage(s,page);
+        sync();
+      }
+    } catch {
+      if (active(s)) s.interrupted = true;
+    } finally {
+      s.scanning = false;
+      if (active(s)) paint(s);
+    }
+  }
+
+  function catalogMessages(s) {
+    const rows = new Map(s.catalog.rows);
+    for (const m of messageTools.history(s.chatId, {includeSearch:true})) {
+      if (m.conversationId !== s.chatId) continue;
+      if (messageTools.isHidden(m)) rows.delete(m.id);
+      else if (!rows.has(m.id) && !s.catalog.withdrawn.has(m.id)) rows.set(m.id,m);
+    }
+    return [...rows.values()].filter(m => available(s,m)).sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
   }
 
   function tileFor(item) {
@@ -11536,8 +11637,7 @@ window.reviewChatPicker = (() => {
     const s = session;
     if (!active(s)) return;
     const items = new Map();
-    const messages = messageTools.history(s.chatId, { includeSearch:true }).filter(m => available(s,m))
-      .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
+    const messages = catalogMessages(s);
     for (const message of messages) {
       message.attachments.forEach((a,index) => {
         const type = mediaKind(a);
@@ -11597,14 +11697,15 @@ window.reviewChatPicker = (() => {
         else if (!item.asset) preview(s,item);
       }
     }
-    const meta = getConversationMessageState(s.chatId);
     const empty = $(".review-chat-empty");
-    empty.hidden = !!visible;
-    empty.textContent = meta.loading ? "Cargando…" : "No hay archivos de este tipo en los mensajes cargados.";
+    empty.hidden = !!visible || !s.catalog.complete;
+    empty.textContent = s.filter === "all" ? "No hay fotos ni archivos en esta conversación." : "No hay archivos de este tipo.";
+    const total = visible === 1 ? "1 archivo" : visible + " archivos";
+    $("[data-review-progress]").textContent = s.interrupted ? total + " · Historial incompleto" :
+      s.catalog.complete ? total : total + " · Buscando en el chat…";
     const older = $("[data-review-older]");
-    older.hidden = meta.loaded && !meta.hasMore && !meta.error;
-    older.disabled = meta.loading || s.busy;
-    older.textContent = meta.loading ? "Cargando…" : meta.error ? "Reintentar carga del historial" : "Cargar mensajes anteriores";
+    older.hidden = !s.interrupted;
+    older.disabled = s.busy;
     const use = $("[data-review-use]");
     use.disabled = s.busy || !order.size;
     use.textContent = s.busy ? "Preparando…" : s.slot === "note" ? "Usar nota" :
@@ -11626,6 +11727,54 @@ window.reviewChatPicker = (() => {
   }
 
   // Images are loaded near the viewport. Documents are fetched on confirmation.
+  // Keep recent bytes while scrolling and switching from note to proof. Do
+  // not pin the entire photo history or retain any file after the last close.
+  function remember(files, item, file) {
+    files.delete(item.key);
+    files.set(item.key, file);
+    let bytes = 0;
+    for (const cached of files.values()) bytes += cached.size;
+    for (const [key,cached] of files) {
+      if (bytes <= 24 * 1024 * 1024 && files.size <= 48) break;
+      files.delete(key);
+      bytes -= cached.size;
+    }
+  }
+
+  async function thumbnail(file, signal) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    let source = img;
+    try {
+      img.src = url;
+      try { await img.decode(); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (!/^image\/(heic|heif|tiff|avif)$/i.test(file.type)) throw error;
+        if (!/^image\/hei[cf]$/i.test(file.type)) return "";
+        // Only the preview is converted. The payment form receives the original.
+        try {
+          const {heicTo} = await import("./vendor/heic-to/heic-to.min.js");
+          signal.throwIfAborted();
+          source = await heicTo({blob:file,type:"bitmap"});
+        } catch { return ""; }
+      }
+      signal.throwIfAborted();
+      const scale = Math.min(1, 720 / Math.max(source.width,source.height));
+      if (scale === 1 && source === img) return URL.createObjectURL(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(source.width * scale));
+      canvas.height = Math.max(1, Math.round(source.height * scale));
+      canvas.getContext("2d").drawImage(source,0,0,canvas.width,canvas.height);
+      const small = await new Promise(resolve => canvas.toBlob(resolve));
+      signal.throwIfAborted();
+      return URL.createObjectURL(small || file);
+    } finally {
+      URL.revokeObjectURL(url);
+      source.close?.();
+    }
+  }
+
   function assetFor(s,item) {
     if (item.asset) return item.asset;
     const asset = item.asset = {controller:new AbortController()};
@@ -11634,8 +11783,8 @@ window.reviewChatPicker = (() => {
       if (s.loading < 4) s.loading++;
       else await new Promise(resolve => s.queue.push(resolve));
       if (!active(s) || signal.aborted || !available(s,item.message)) throw new Error();
-      let file = s.seed?.get(item.key) || await messageTools.copyFile(item.message,item.index,signal);
-      s.seed?.delete(item.key);
+      let file = s.files.get(item.key) || await readWithRetry(signal,
+        () => messageTools.copyFile(item.message,item.index,signal));
       if (!active(s) || signal.aborted || !file.size || file.size > limit || /^(video|audio)\//i.test(file.type)) {
         throw new Error(file.size > limit ? "limit" : "");
       }
@@ -11646,19 +11795,12 @@ window.reviewChatPicker = (() => {
           const mime = ext === "jpg" ? "jpeg" : ext === "tif" ? "tiff" : ext;
           file = new File([file],file.name,{type:"image/" + mime});
         }
-        asset.url = URL.createObjectURL(file);
-        const img = new Image();
-        img.src = asset.url;
-        try { await img.decode(); }
-        catch (e) {
-          // Some browsers cannot preview HEIC/TIFF. Keep the original file.
-          if (!/^image\/(heic|heif|tiff|avif)$/i.test(file.type)) throw e;
-          URL.revokeObjectURL(asset.url);
-          asset.url = "";
-        }
+        asset.url = await thumbnail(file,signal);
+        if (signal.aborted && asset.url) URL.revokeObjectURL(asset.url);
       }
       if (signal.aborted) throw new Error();
       asset.file = file;
+      remember(s.files,item,file);
       sourceKeys.set(file,item.source);
       return file;
     })().finally(() => {
@@ -11680,7 +11822,8 @@ window.reviewChatPicker = (() => {
     } catch (error) {
       if (!active(s) || item.asset !== asset) return;
       release(item);
-      label.textContent = error.message === "limit" ? "Supera 16 MB" : "Sin vista previa";
+      label.textContent = error.message === "limit" ? "Supera 16 MB" :
+        error.status === 404 || error.status === 410 ? "Foto no disponible" : "Toca para reintentar";
     }
   }
 
@@ -11716,17 +11859,18 @@ window.reviewChatPicker = (() => {
     if (!active(s) || selected.some(item => !s.chosen.has(item))) return;
     // Only keep already-read bytes during the synchronous move from note to
     // proofs. No private URLs or files persist after the picker is dismissed.
-    const ready = new Map();
-    for (const item of s.items.values()) if (item.asset?.file) ready.set(item.key,item.asset.file);
     close();
-    handoff = ready;
+    handoff = {chatId:s.chatId, files:s.files, catalog:s.catalog};
     try { s.onChoose(files); } finally { handoff = null; }
   }
 
   function open({chatId,name,slot,valid,onChoose,glide}) {
     close();
     if (!chatId || !valid() || !["note","proof"].includes(slot)) return;
-    const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,seed:handoff};
+    const previous = handoff?.chatId === chatId ? handoff : null;
+    const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,
+      controller:new AbortController(),files:previous?.files || new Map(),
+      catalog:previous?.catalog || {rows:new Map(),withdrawn:new Set(),visited:new Set()}};
     dialog.dataset.slot = slot;
     dialog.classList.toggle("review-handoff", Boolean(handoff));
     const title = slot === "note" ? "Elige la nota" : "Elige los comprobantes";
@@ -11741,8 +11885,10 @@ window.reviewChatPicker = (() => {
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/></svg></button>
       </div>
+      <div class="review-chat-summary"><p data-review-progress aria-live="polite"></p>
+        <button type="button" data-review-older hidden>Reintentar carga del historial</button></div>
       <div class="review-chat-scroll"><div class="review-chat-grid"></div>
-        <p class="review-chat-empty"></p><button type="button" data-review-older></button></div>
+        <p class="review-chat-empty"></p></div>
       <p role="status"></p>
       <footer><button type="button" class="secondary-button" data-review-cancel>Cancelar</button>
         <button type="button" class="primary-button" data-review-use disabled></button></footer>`;
@@ -11756,7 +11902,7 @@ window.reviewChatPicker = (() => {
           if (isIntersecting) preview(s,item);
           else if (!s.chosen.has(item)) release(item);
         }
-      }, {root:scroll,rootMargin:"80px 0px"});
+      }, {root:scroll,rootMargin:"320px 0px"});
     }
     dialog.querySelectorAll("[data-review-cancel]").forEach(button => button.onclick = close);
     const filters = dialog.querySelectorAll("[data-review-filter]");
@@ -11777,18 +11923,10 @@ window.reviewChatPicker = (() => {
       glide?.(scroll,{opacity:.7,transform:large ? "scale(.97)" : "scale(1.025)"},210);
     };
     $("[data-review-use]").onclick = () => choose(s);
-    const meta = getConversationMessageState(chatId);
-    async function load() {
-      if (!active(s) || meta.loading || s.busy) return;
-      const pending = loadConversationMessages(chatId,{older:meta.loaded && meta.hasMore,force:!!meta.error});
-      paint(s);
-      await pending;
-      if (active(s)) sync();
-    }
-    $("[data-review-older]").onclick = load;
+    $("[data-review-older]").onclick = () => scan(s);
     dialog.showModal();
     sync();
-    if (!meta.loaded && !meta.loading) load();
+    scan(s);
   }
 
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
@@ -15192,7 +15330,8 @@ window.BormexShipping = (() => {
       ${field("name","Nombre completo",'maxlength="30"')}
       ${field("company","Empresa",'maxlength="60" placeholder="Se usará el nombre"',2,true)}
       ${field("phone","Teléfono",'type="tel" inputmode="tel" pattern="[0-9]{10}" placeholder="10 dígitos" title="Usa los 10 dígitos del teléfono en México"')}
-      ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"')}
+      ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"',2,key==="to")}
+      ${key==="to" ? '<small class="ship-span-4 ship-email-note">Si dejas el correo vacío, Skydropx usará el del remitente para esta guía.</small>' : ""}
       ${field("street","Calle y número",'maxlength="45"',3)}
       ${field("interior","Interior",'maxlength="20"',1,true)}
       ${field("postalCode","Código postal",'inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="00000" title="Código postal de 5 dígitos"')}
@@ -15399,7 +15538,11 @@ window.BormexShipping = (() => {
               <input name="parcel.insured" type="checkbox" role="switch" aria-controls="shipValue" ${parcel.insured ? "checked" : ""}></label>
             <div id="shipValue" ${parcel.insured ? "" : "hidden"}>
               ${input("parcel.declaredValue","Valor de la mercancía (MXN)",parcel.declaredValue,`type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" ${parcel.insured ? "" : "disabled"}`,4)}
-              <p>Verás el costo de la protección incluido en el total de cada tarifa disponible.</p>
+              <div class="ship-row ship-insurance-tools">
+                <span>El precio depende del trayecto, el paquete y el valor declarado.</span>
+                <button type="button" data-ship="insurance" ${!configured ? "disabled" : ""}>Consultar costo del seguro</button>
+              </div>
+              <div data-ship-premium aria-live="polite"></div>
             </div>
           </div>
         </section>
@@ -15416,7 +15559,31 @@ window.BormexShipping = (() => {
   const route = d => `${esc(d.from.postalCode)} → ${esc(d.to.postalCode)} · ${esc(d.parcel.weight)} kg · ${esc(d.parcel.length)} × ${esc(d.parcel.width)} × ${esc(d.parcel.height)} cm`;
   const rateTitle = r => esc(join([r.carrier,r.service]));
   const cover = p => p?.insured ? "Con protección · Valor declarado " + price(p.declaredValue) : "Sin protección adicional";
-  const premium = r => r.insured ? `<p class="ship-premium">Incluye ${price(r.protectionAmount)} de protección</p>` : "";
+  // amount already includes the premium. Do the subtraction in cents so the
+  // two displayed components always add up to the quoted purchase amount.
+  function insuranceCost(r) {
+    if (!r?.insured || !Number.isFinite(r.amount) || !Number.isFinite(r.protectionAmount)) return null;
+    const total=Math.round(r.amount*100), fee=Math.round(r.protectionAmount*100);
+    if (!Number.isSafeInteger(total) || !Number.isSafeInteger(fee) || fee<0 || fee>=total) return null;
+    return {base:(total-fee)/100, fee:fee/100};
+  }
+  function premium(r) {
+    if (!r.insured) return "";
+    const cost=insuranceCost(r);
+    return cost ? `<p class="ship-premium"><span>Envío ${price(cost.base)}</span> <strong>Seguro ${price(cost.fee)}</strong></p>` :
+      '<p class="ship-warn">Seguro sin desglose. Actualiza la cotización.</p>';
+  }
+  function insuranceSummary(rates) {
+    const costs=rates.map(insuranceCost);
+    if (!costs.length || costs.some(c=>!c)) return "";
+    const fees=new Set(costs.map(c=>c.fee));
+    return fees.size===1 ? `<div class="ship-insurance-summary"><span>Seguro incluido en el total</span><strong>${price(costs[0].fee)}</strong></div>` :
+      '<p>El costo del seguro cambia según el servicio. Revisa el desglose de cada opción.</p>';
+  }
+  function includedFee(r) {
+    const cost=insuranceCost(r);
+    return cost ? " (incluye seguro de "+price(cost.fee)+")" : "";
+  }
 
   function quotes(s) {
     return `<div class="ship-row"><h3>Cotizaciones de este chat</h3><button type="button" data-ship="quotes">Recargar</button></div>
@@ -15425,8 +15592,8 @@ window.BormexShipping = (() => {
           <time>${esc(date(q.createdAt))}</time></div>
         <strong>${esc(q.draft.to.name)}${q.draft.folio ? " · Folio "+esc(q.draft.folio) : ""}</strong>
         <p>${route(q.draft)} · ${esc(q.draft.to.city)}</p><p>${cover(q.draft.parcel)}</p>
-        ${q.options.map((r,i) => `<div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>`).join("")}
-        ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}</div>` : ""}
+        ${q.options.map((r,i) => `<div><div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>${premium(r)}</div>`).join("")}
+        ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}${premium(q.choice)}</div>` : ""}
         <button type="button" data-ship="resume" data-i="${i}" class="ship-primary">Retomar cotización</button>
       </section>`).join("") || '<p class="ship-card">Al cotizar se guardarán aquí los datos del envío y las tarifas.</p>'}`;
   }
@@ -15445,7 +15612,7 @@ window.BormexShipping = (() => {
 
   function offerText(options) {
     return [options[0]?.insured ? "Te comparto las opciones de envío con protección incluida." : "Te comparto las opciones de envío.", ...options.map((r,i) =>
-      `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}` + (r.days == null ? "" : " · "+delivery(r.days))),
+      `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${includedFee(r)}` + (r.days == null ? "" : " · "+delivery(r.days))),
       "¿Cuál prefieres? La tarifa se confirma al comprar la guía."].join("\n");
   }
 
@@ -15463,7 +15630,7 @@ window.BormexShipping = (() => {
     const lines = options.map((r,i) => {
       const days = r.days == null ? "" : Number(r.days) === 0 ? " · mismo día" :
         ` · ${r.days} ${Number(r.days) === 1 ? "día" : "días"}`;
-      return `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${days}`;
+      return `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${includedFee(r)}${days}`;
     });
     const compact = [heading,...lines,end].join("\n");
     if (fits(compact)) return [compact];
@@ -15507,7 +15674,7 @@ window.BormexShipping = (() => {
   function oldProposal(q) {
     return q.options.some(r => {
       const live = q.rates[matchingRate(r,q.rates)];
-      return !live || live.id !== r.id || live.amount !== r.amount || live.days !== r.days;
+      return !live || live.id !== r.id || live.amount !== r.amount || live.days !== r.days || live.protectionAmount !== r.protectionAmount;
     });
   }
 
@@ -15522,9 +15689,10 @@ window.BormexShipping = (() => {
     const idx = matchingRate(r,q.rates);
     const live = q.rates[idx];
     const change = !live ? "Sin coincidencia única. Revisa las tarifas." :
-      live.amount !== r.amount || live.days !== r.days ? "Ahora "+price(live.amount)+" · "+delivery(live.days) : "";
+      live.amount !== r.amount || live.days !== r.days || live.protectionAmount !== r.protectionAmount ?
+        "Ahora "+price(live.amount)+includedFee(live)+" · "+delivery(live.days) : "";
     return `<div class="ship-rate"><div><strong>${esc(label)} · ${rateTitle(r)}</strong><p>${price(r.amount)} · ${delivery(r.days)}</p>
-      ${change ? `<p class="ship-warn">${esc(change)}</p>` : ""}</div>
+      ${premium(r)}${change ? `<p class="ship-warn">${esc(change)}</p>` : ""}</div>
       ${live && !expired(q) ? `<button type="button" data-ship="use-option" data-i="${idx}">${change ? "Revisar cambio" : "Elegir"}</button>` : ""}</div>`;
   }
 
@@ -15536,6 +15704,7 @@ window.BormexShipping = (() => {
       <div class="ship-row"><h3>${q.quoteId ? "Cotización guardada" : "Tarifas de Skydropx"}</h3>
         ${q.quoteId ? '<button type="button" data-ship="requote">Actualizar tarifas</button>' : ""}</div>
       <p>${esc(s.draft.to.name)} · ${route(s.draft)}</p><p>${cover(s.draft.parcel)}</p>
+      ${stale ? "" : insuranceSummary(q.rates)}
       ${stale ? '<p class="ship-note ship-attention">Actualiza las tarifas para continuar. Conservamos las direcciones, el paquete y las opciones originales.</p>' : ""}
       ${q.choice ? savedRate(q.choice,q,"Elección guardada") : ""}
       ${q.options.length ? `<h4>${previous ? "Propuesta anterior" : "Propuesta para el cliente"}</h4>
@@ -15553,7 +15722,7 @@ window.BormexShipping = (() => {
         const pos = previous ? -1 : q.options.findIndex(x => x.id===r.id);
         return `<div class="ship-rate"><div><strong>${rateTitle(r)}</strong>
           <p>${delivery(r.days)}</p>${premium(r)}</div>
-          <b>${price(r.amount)}</b>
+          <b>${r.insured ? "Total " : ""}${price(r.amount)}</b>
           ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}">
             ${pos>=0 ? "✓ Opción "+(pos+1) : "+ Proponer"}</button>
           <button type="button" data-ship="rate" data-i="${index}">Elegir</button>`}
@@ -15569,7 +15738,8 @@ window.BormexShipping = (() => {
     function place(title, a) {
       return `<div><h4>${title}</h4><strong>${esc(join([a.name,a.company && a.company !== a.name ? a.company : ""]))}</strong>
         <p>${esc(join([a.street,a.interior && "Int. "+a.interior,location(a)]))}</p>${a.reference ? `<p>${esc(a.reference)}</p>` : ""}
-        <p>${esc(a.phone)} · ${esc(a.email)}</p></div>`;
+        <p>${esc(a.phone)}${a.email ? " · "+esc(a.email) : ""}</p>
+        ${a===to && !a.email ? '<p>Para esta guía se usará el correo del remitente.</p>' : ""}</div>`;
     }
     return `<section class="ship-card">
       <h3>Revisa tu envío${folio ? " · "+esc(folio) : ""}</h3>
@@ -15577,6 +15747,8 @@ window.BormexShipping = (() => {
         <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
       ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
       <p><strong>${cover(parcel)}</strong></p>${premium(r)}
+      ${r.insured && s.previousRate && s.previousRate.protectionAmount !== r.protectionAmount && insuranceCost(s.previousRate) ?
+        `<p class="ship-note ship-attention">Seguro anterior · ${price(s.previousRate.protectionAmount)}. Revisa el nuevo importe.</p>` : ""}
       ${s.overview.canBuy ? `<section class="ship-balance" aria-labelledby="shipBalanceTitle">
         <div class="ship-row"><h4 id="shipBalanceTitle">Saldo de Skydropx</h4>
           <button type="button" data-ship="balance">Actualizar saldo</button></div>
@@ -16084,6 +16256,7 @@ window.BormexShipping = (() => {
 
     function setAddress(group, fields,focus=true) {
       const form = $("#shippingDraft");
+      form.querySelector("[data-ship-premium]").replaceChildren();
       const a = address(fields);
       for (const k of addressKeys) {
         const input = form.elements[group+"."+k];
@@ -16105,6 +16278,50 @@ window.BormexShipping = (() => {
       for (const field of Object.values(s.fields || {})) field.dispose();
       s.catalogError=null;
       s.fields = null;
+    }
+
+    const zoneKeys = ["postalCode","colony","city","state"];
+    const dimensions = ["weight","length","width","height","declaredValue"];
+    function affectsPremium(name) {
+      const [section,key] = name.split(".");
+      return section==="parcel" ? key==="insured" || dimensions.includes(key) :
+        ["to","from"].includes(section) && zoneKeys.includes(key);
+    }
+
+    function checkInsurance(s) {
+      const form=$("#shippingDraft");
+      if (!form || !form.elements["parcel.insured"].checked || !s.overview.configured) return;
+      const box=form.querySelector("[data-ship-premium]");
+      box.replaceChildren();
+      // Skydropx quotes a route and a parcel without requiring the customer's
+      // personal details, an invoice or a purchase.
+      const draft={from:{},to:{},parcel:{insured:true}};
+      for (const input of form.querySelectorAll("input[name]")) {
+        if (!affectsPremium(input.name) || input.type==="checkbox") continue;
+        const [section,key]=input.name.split(".");
+        const value=input.value.trim();
+        if (!value || !input.validity.valid || (input.maxLength>0 && value.length>input.maxLength)) {
+          if (input.closest("details")) input.closest("details").open=true;
+          input.focus();
+          input.reportValidity();
+          return feedback("Revisa los códigos postales, colonias, municipios, estados, medidas, peso y valor declarado.",true);
+        }
+        draft[section][key]=section==="parcel" ? Number(value) : value;
+      }
+      run(s,"Consultando el seguro en Skydropx…",()=>s.api("insurance",{draft}),data=>{
+        if (!box.isConnected) return;
+        const rates=data.rates.filter(r=>insuranceCost(r) && r.declaredValue===draft.parcel.declaredValue && r.currency==="MXN");
+        if (!rates.length) {
+          box.textContent="Skydropx no confirmó tarifas con seguro para estos datos. Revisa la ruta y el valor declarado.";
+          return;
+        }
+        box.innerHTML=insuranceSummary(rates)+`<details open><summary>Desglose por servicio</summary>
+          ${rates.map(r=>`<div class="ship-insurance-line">
+            <span>${rateTitle(r)}</span>${premium(r)}<b>Total ${price(r.amount)}</b>
+          </div>`).join("")}</details>
+          <p>Al cotizar se actualizarán los importes. Esta consulta no genera una guía.</p>`;
+        box.scrollIntoView({block:"start"});
+      });
     }
 
     function quote(s,form) {
@@ -16177,7 +16394,7 @@ window.BormexShipping = (() => {
         s.previousRate = previous && matchingRate(previous,q.rates) === Number(i) ? previous : null;
         render(s,"review","Elección guardada en Cotizaciones.");
       }
-      if (q.choice?.id === r.id && q.choice.amount === r.amount) return show();
+      if (q.choice?.id === r.id && q.choice.amount === r.amount && q.choice.protectionAmount === r.protectionAmount) return show();
       return change(s,"choose",{rateId:r.id},show);
     }
 
@@ -16337,6 +16554,7 @@ window.BormexShipping = (() => {
     pane.addEventListener("input",event => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
+      if (affectsPremium(field.name)) $("[data-ship-premium]").replaceChildren();
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
       if (field.name === "parcel.insured") {
         $("#shipValue").hidden=!field.checked;
@@ -16375,6 +16593,7 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "insurance": return checkInsurance(s);
         case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
         case "form-cancel":

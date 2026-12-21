@@ -390,6 +390,54 @@ for (const [fail,expected] of [['timeout','uncertain'],['rejected','failed'],['f
   });
 }
 
+test('Captura del CRM sin correo del cliente mantiene el campo vacío al retomar y al recotizar',async()=>{
+  for (const email of ["",undefined,null,"  "]) {
+    const f=fixture();
+    const q=await f.call("quote",{draft:{...draft,to:{...to,email}}},"sales");
+    assert.equal(q.status,200);
+    assert.equal(q.draft.to.email,"");
+    const saved=await f.call("overview");
+    assert.equal(saved.quotes[0].draft.to.email,"");
+    const again=await f.call("requote",{quoteId:q.quoteId,revision:q.revision});
+    assert.equal(again.draft.to.email,"");
+    assert.equal(again.draft.from.email,from.email);
+    assert.equal(f.purchases,0);
+  }
+  for (const [key,email] of [["from",""],["from","envios@"],["to","hola@"],["to","@a.com"],["to",123]]) {
+    const result=await fixture().call("quote",{draft:{...draft,[key]:{...draft[key],email}}});
+    assert.equal(result.status,400);
+  }
+});
+
+test("Consulta de seguro devuelve los importes del proveedor sin guardar, autorizar compras ni requerir datos personales",async()=>{
+  const f=fixture();
+  const insured={weight:2,length:30,width:20,height:15,insured:true,declaredValue:1250};
+  f.sky.quote=async data=>{
+    assert.deepEqual(data.parcel,insured);
+    for(const a of [data.from,data.to]) assert.deepEqual(Object.keys(a).sort(),["city","colony","postalCode","state"]);
+    return {quotationId:"private-id", rates:[12.99,26.07].map(protectionAmount=>({
+      ...rate,id:"private-rate",amount:rate.amount+protectionAmount,protectionAmount,insured:true,declaredValue:1250
+    }))};
+  };
+  const query={draft:{from,to,parcel:{...parcel,...insured}}};
+  for (const role of ["ads","sales"]) {
+    const data=await f.call("insurance",query,role);
+    assert.equal(data.preview,true);
+    assert.equal(data.quoteId,undefined);
+    assert.deepEqual(data.rates.map(r=>r.protectionAmount),[12.99,26.07]);
+    assert(data.rates.every(r=>r.id===undefined && r.insured && r.declaredValue===1250));
+  }
+  assert.equal((await f.call("insurance",query,"guest")).status,403);
+  assert.equal((await fixture({env:legacy}).call("insurance",query,"sales")).status,403);
+  assert.equal((await f.call("insurance",query,"sales","missing")).status,404);
+  for(const change of [{insured:false},{declaredValue:0},{declaredValue:5.999},{weight:0}]) {
+    assert.equal((await f.call("insurance",{draft:{from,to,parcel:{...insured,...change}}})).status,400);
+  }
+  assert.equal((await f.call("insurance",{draft:{from,to:{...to,postalCode:"1234"},parcel:insured}})).status,400);
+  assert.equal(f.calls.some(c=>c.url.endsWith("_ledger")),false);
+  assert.equal(f.purchases,0);
+});
+
 test('El seguro se valida antes de cotizar y el valor se conserva sólo en cotizaciones protegidas',async()=>{
   const f=fixture();
   const insured={...parcel,insured:true,declaredValue:2500};

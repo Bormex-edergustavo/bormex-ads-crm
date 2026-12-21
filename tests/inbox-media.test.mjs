@@ -2753,6 +2753,36 @@ await test("An older available WhatsApp photo survives expiry, partial media nev
   assert.equal(archive.status,200);assert.equal(archive.headers.get('x-crm-photo'),'private');
   assert.deepEqual(new Uint8Array(await archive.arrayBuffer()),bytes);
 });
+await test("Confirmaciones reads only attachment rows, preserving album indices and timestamp ties without minting media tickets",async()=>{
+  const h=harness(), normal=h.c.fetch;
+  const chat="whatsapp_contact", at="2026-12-18T10:00:00.000Z";
+  const path="/api/conversations/"+chat+"/messages?limit=1&attachmentsOnly=1";
+  const photos=["b","a"].map(id=>({data:{conversationId:chat,id,at,direction:"inbound",channel:"whatsapp",
+    attachments:[{type:"document",id:"123"},{type:"image",id:"124"}]}}));
+  let pages=0;
+  h.c.fetch=async(input,opt)=>{
+    const url=new URL(input),p=url.searchParams;
+    if (!url.pathname.endsWith("/bormex_messages")) return normal(input,opt);
+    assert.equal(p.get("data->>conversationId"),"eq."+chat);
+    assert.equal(p.get("data->attachments->0"),"not.is.null");
+    assert.equal(p.get("limit"),"2");
+    assert.equal(p.get("order"),"data->>at.desc,id.desc");
+    if (pages++) assert.match(p.get("or"),/id\.lt\."b"/);
+    return Response.json(photos.slice(pages-1));
+  };
+  const response=await h.request(path);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("cache-control"),/no-store/);
+  const first=await response.json();
+  assert.equal(first.nextBeforeId,"b");
+  assert.deepEqual(first.messages[0].attachments,photos[0].data.attachments);
+  const second=await (await h.request(path+"&before="+encodeURIComponent(at)+"&beforeId=b")).json();
+  assert.equal(second.hasMore,false);
+  assert.equal(second.messages[0].id,"a");
+  assert.equal(pages,2);
+  assert.equal(h.tables.bormex_conversations.get(chat).unread,3);
+});
+
 await test("A burst of photos in the same second stays complete when history spans pages",async()=>{
   const h=harness(),normal=h.c.fetch;
   const at="2026-10-25T17:10:16.000Z",path="/api/conversations/whatsapp_contact/messages?limit=2";

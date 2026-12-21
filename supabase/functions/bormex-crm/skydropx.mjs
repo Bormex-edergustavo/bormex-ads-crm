@@ -70,12 +70,14 @@ function parcelSize(parcel) {
   return { weight: kg, length: cm[0], width: cm[1], height: cm[2], ...protection(parcel) };
 }
 
-function contact(address, origin) {
+function contact(address, origin, senderEmail = "") {
   const name = field(address?.name), company = field(address?.company), phone = field(address?.phone);
   // En la emisión nacional v1 el interior se imprime dentro de street1.
   const street1 = fullStreet({ street1: address?.street, apartment_number: address?.interior });
-  const email = field(address?.email), reference = field(address?.reference);
-  if (!name || !street1 || !phone || !email) throw rejected("Completa nombre, calle con número, teléfono y correo de ambas direcciones.");
+  // National shipments require both emails. The fallback belongs only to
+  // this request, never to the saved customer record or the next draft.
+  const email = field(address?.email) || field(senderEmail), reference = field(address?.reference);
+  if (!name || !street1 || !phone || !email) throw rejected("Completa nombre, calle con número, teléfono y correo del remitente.");
   if (name.length > 30 || company.length > 60 || street1.length > 45 || reference.length > (origin ? 30 : 40)) {
     throw rejected("Revisa los límites de Skydropx. Nombre 30, empresa 60, calle con interior 45 y referencia de origen 30 o de destino 40 caracteres.");
   }
@@ -87,11 +89,16 @@ function price(value) {
   return Number.isFinite(amount) && amount >= 0 ? amount : NaN;
 }
 
+function protectionMismatch(quotation, parcel) {
+  const pkg = quotation?.packages?.[0];
+  return parcel.package_protected && (pkg?.package_protected === false ||
+    (pkg?.declared_value != null && price(pkg.declared_value) !== parcel.declared_value));
+}
+
 function ratesOf(quotation, parcel) {
   const rates = new Map();
   const pkg = quotation?.packages?.[0];
-  if (parcel.package_protected && (pkg?.package_protected === false ||
-      (pkg?.declared_value != null && price(pkg.declared_value) !== parcel.declared_value))) return [];
+  if (protectionMismatch(quotation,parcel)) return [];
   for (const row of Array.isArray(quotation?.rates) ? quotation.rates : []) {
     const status = field(row?.status).toLowerCase();
     if (row?.success === false || row?.requires_origin_verification || row?.error_messages?.length) continue;
@@ -115,8 +122,10 @@ function ratesOf(quotation, parcel) {
       const packageConfirmed = pkg?.package_protected===true && price(pkg.declared_value)===parcel.declared_value;
       const eligible = row.insurable===true || (packageConfirmed && protectionAmount>0 &&
         [null,"true",1,"1"].includes(row.insurable));
-      if (!eligible || !(protectedTotal >= amount) || !(protectionAmount >= 0) ||
-          Math.abs(Math.round(protectedTotal * 100) - Math.round((amount + protectionAmount) * 100)) > 1) continue;
+      // Never show a premium that disagrees with the charge, even by a cent.
+      const [base,fee,total] = [amount,protectionAmount,protectedTotal].map(n=>Math.round(n*100));
+      if (!eligible || ![base,fee,total].every(Number.isSafeInteger) || base<=0 || fee<0 ||
+          base+fee!==total || Math.abs(total/100-protectedTotal)>1e-9 || Math.abs(fee/100-protectionAmount)>1e-9) continue;
       Object.assign(rate, { amount: protectedTotal, insured: true, declaredValue: parcel.declared_value, protectionAmount });
     }
     rates.set(id, rate);
@@ -304,7 +313,14 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
     if (!quotationId) throw new Error("Skydropx no devolvió un identificador de cotización.");
     const deadline = Date.now() + 10000;
     let rates = ratesOf(result, parcel);
-    for (let attempt = 0; attempt < 12 && result.is_completed !== true; attempt++) {
+    let rechecked = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      // Some protected quotes complete before an itemized price is available.
+      // Re-read that same quotation once. Never retry a POST or switch coverage.
+      if (result.is_completed === true) {
+        if (rates.length || !parcel.package_protected || rechecked || protectionMismatch(result,parcel)) break;
+        rechecked = true;
+      }
       await wait(750);
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;
@@ -314,8 +330,10 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
         if (!rates.length || error.definitive) throw error;
         break;
       }
-      if (result.id && result.id !== quotationId) throw new Error("La cotización recibida no coincide con la solicitada.");
+      if ((result.id && result.id !== quotationId) || (result.quotation_id && result.quotation_id !== quotationId))
+        throw new Error("La cotización recibida no coincide con la solicitada.");
       rates = ratesOf(result, parcel);
+      if (rechecked) break;
     }
     if (result.is_completed !== true && !rates.length) throw new Error("Skydropx aún no tiene tarifas disponibles. Vuelve a cotizar en unos segundos.");
     return { quotationId, rates };
@@ -327,8 +345,9 @@ export function createSkydropx({ clientId, clientSecret, fetchImpl = fetch }) {
     if (!rate_id || !consignment_note || !package_type) throw rejected("Selecciona tarifa, código de Carta Porte y tipo de empaque.");
     // La tarifa ya contiene las zonas y medidas. El folio del CRM no es un order_id de Skydropx.
     // Un solo POST. El proveedor deduplica el mismo rate_id con unique_shipment.
+    const sender = contact(draft?.from, true);
     return shipmentResult(await api("/shipments", { shipment: {
-      rate_id, unique_shipment: true, address_from: contact(draft?.from, true), address_to: contact(draft?.to, false),
+      rate_id, unique_shipment: true, address_from: sender, address_to: contact(draft?.to, false, sender.email),
       packages: [{ package_number: "1", consignment_note, package_type, ...protection(draft.parcel) }],
     } }, 20000));
   }

@@ -17,7 +17,7 @@ const valid = () => true;
 
 const shipping = readFileSync(new URL("../shipping.js",import.meta.url),"utf8");
 const proposal = runInNewContext(shipping.replace("return {create};",
-  "return {offerText,offerParts,proposalIds,proposalPreview,renewedOptions,oldProposal,rates};") + "\nwindow.BormexShipping",{window:{},TextEncoder});
+  "return {offerText,offerParts,proposalIds,proposalPreview,renewedOptions,oldProposal,rates,premium,insuranceSummary};") + "\nwindow.BormexShipping",{window:{},TextEncoder});
 const sampleRates = n => Array.from({length:n},(_,i)=>({
   id:"r"+i,carrier:"Paquetería "+i,service:"Envío exprés nacional",amount:150+i,days:i,insured:true
 }));
@@ -49,6 +49,20 @@ test("Actualizar tarifas no asigna una opción a un servicio o protección disti
     assert.equal(proposal.oldProposal({rates,options}),true);
     assert.equal(proposal.renewedOptions({rates,options}),null);
   }
+});
+
+test("Separa envío y seguro sin sumar dos veces y conserva cada importe en propuestas de varias partes",()=>{
+  const rates=sampleRates(30).map((r,i)=>({...r,amount:172.20,protectionAmount:i%2 ? 25 : 17.34}));
+  assert.match(proposal.premium(rates[0]),/Envío \$154\.86 MXN.*Seguro \$17\.34 MXN/);
+  assert.match(proposal.insuranceSummary(rates),/cambia según el servicio/);
+  assert.match(proposal.insuranceSummary([rates[1]]),/Seguro incluido.*\$25\.00 MXN/);
+  assert.doesNotMatch(proposal.premium({...rates[0],protectionAmount:null}),/NaN|\$0\.00/);
+  assert.equal(proposal.premium({...rates[0],insured:false}),"");
+  const lines=proposal.offerParts(rates,"instagram").join("\n").split("\n").filter(line=>/^\d+\./.test(line));
+  assert.equal(lines.length,rates.length);
+  lines.forEach((line,i)=>assert.ok(line.includes("$172.20 MXN (incluye seguro de $"+(i%2?"25.00":"17.34")+" MXN)")));
+  const revised=rates.map(r=>({...r,protectionAmount:15}));
+  assert(proposal.oldProposal({rates:revised,options:rates}));
 });
 
 test("Una propuesta que cabe conserva su texto y la protección sin dividir el borrador",()=>{

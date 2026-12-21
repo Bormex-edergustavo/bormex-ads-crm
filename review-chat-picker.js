@@ -32,6 +32,7 @@ window.reviewChatPicker = (() => {
   function close() {
     const s = session;
     session = null;
+    s?.controller.abort();
     s?.observer?.disconnect();
     s?.items.forEach(release);
     if (dialog.open) dialog.close();
@@ -51,6 +52,84 @@ window.reviewChatPicker = (() => {
   function available(s, message) {
     return message?.id && message.conversationId === s.chatId && ["inbound","outbound"].includes(message.direction) &&
       Array.isArray(message.attachments) && !/^(reaction|sticker)$/i.test(message.type) && !messageTools.isHidden(message);
+  }
+
+  // The chat holds a moving window of messages. Read the entire attachment
+  // history with its own cursor, without moving the thread or marking it read.
+  // A timestamp alone is not unique when several photos arrive together.
+  function pagePath(chatId, cursor) {
+    const params = new URLSearchParams({limit:"200",attachmentsOnly:"1"});
+    if (cursor) {
+      params.set("before", cursor.at);
+      if (cursor.id) params.set("beforeId", cursor.id);
+    }
+    return "/api/conversations/" + encodeURIComponent(chatId) + "/messages?" + params;
+  }
+
+  function acceptPage(s, page) {
+    const catalog = s.catalog;
+    if (!Array.isArray(page?.messages) || (page.conversationId && page.conversationId !== s.chatId)) throw new Error();
+    const next = page.hasMore ? {at:page.nextBefore, id:page.nextBeforeId || ""} : null;
+    if (next) {
+      const key = JSON.stringify(next);
+      if (!next.at || catalog.visited.has(key)) throw new Error();
+      catalog.visited.add(key);
+    }
+    for (const m of page.messages) {
+      if (!m?.id || m.conversationId !== s.chatId) continue;
+      if (messageTools.isDeleted(m) || messageTools.isRevoke(m)) {
+        catalog.withdrawn.add(m.id);
+        catalog.rows.delete(m.id);
+      } else if (m.attachments?.length && !catalog.withdrawn.has(m.id)) {
+        catalog.rows.set(m.id, m);
+      }
+    }
+    catalog.cursor = next;
+    catalog.complete = !next;
+  }
+
+  async function readWithRetry(signal, read) {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try { return await read(); }
+      catch (error) {
+        const transient = error instanceof TypeError || [408,500,502,503,504].includes(error.status);
+        if (signal.aborted || attempt || !transient) throw error;
+        await new Promise(resolve => setTimeout(resolve, 450));
+      }
+    }
+  }
+
+  async function scan(s) {
+    if (!active(s) || s.scanning || s.catalog.complete) return;
+    s.scanning = true;
+    s.interrupted = false;
+    const {signal} = s.controller;
+    paint(s);
+    try {
+      while (!s.catalog.complete) {
+        const path = pagePath(s.chatId,s.catalog.cursor);
+        const page = await readWithRetry(signal, () => api(path,{signal,cache:"no-store",redirect:"error"}));
+        if (!active(s)) return;
+        acceptPage(s,page);
+        sync();
+      }
+    } catch {
+      if (active(s)) s.interrupted = true;
+    } finally {
+      s.scanning = false;
+      if (active(s)) paint(s);
+    }
+  }
+
+  function catalogMessages(s) {
+    const rows = new Map(s.catalog.rows);
+    for (const m of messageTools.history(s.chatId, {includeSearch:true})) {
+      if (m.conversationId !== s.chatId) continue;
+      if (messageTools.isHidden(m)) rows.delete(m.id);
+      else if (!rows.has(m.id) && !s.catalog.withdrawn.has(m.id)) rows.set(m.id,m);
+    }
+    return [...rows.values()].filter(m => available(s,m)).sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
   }
 
   function tileFor(item) {
@@ -80,8 +159,7 @@ window.reviewChatPicker = (() => {
     const s = session;
     if (!active(s)) return;
     const items = new Map();
-    const messages = messageTools.history(s.chatId, { includeSearch:true }).filter(m => available(s,m))
-      .sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
+    const messages = catalogMessages(s);
     for (const message of messages) {
       message.attachments.forEach((a,index) => {
         const type = mediaKind(a);
@@ -141,14 +219,15 @@ window.reviewChatPicker = (() => {
         else if (!item.asset) preview(s,item);
       }
     }
-    const meta = getConversationMessageState(s.chatId);
     const empty = $(".review-chat-empty");
-    empty.hidden = !!visible;
-    empty.textContent = meta.loading ? "Cargando…" : "No hay archivos de este tipo en los mensajes cargados.";
+    empty.hidden = !!visible || !s.catalog.complete;
+    empty.textContent = s.filter === "all" ? "No hay fotos ni archivos en esta conversación." : "No hay archivos de este tipo.";
+    const total = visible === 1 ? "1 archivo" : visible + " archivos";
+    $("[data-review-progress]").textContent = s.interrupted ? total + " · Historial incompleto" :
+      s.catalog.complete ? total : total + " · Buscando en el chat…";
     const older = $("[data-review-older]");
-    older.hidden = meta.loaded && !meta.hasMore && !meta.error;
-    older.disabled = meta.loading || s.busy;
-    older.textContent = meta.loading ? "Cargando…" : meta.error ? "Reintentar carga del historial" : "Cargar mensajes anteriores";
+    older.hidden = !s.interrupted;
+    older.disabled = s.busy;
     const use = $("[data-review-use]");
     use.disabled = s.busy || !order.size;
     use.textContent = s.busy ? "Preparando…" : s.slot === "note" ? "Usar nota" :
@@ -170,6 +249,54 @@ window.reviewChatPicker = (() => {
   }
 
   // Images are loaded near the viewport. Documents are fetched on confirmation.
+  // Keep recent bytes while scrolling and switching from note to proof. Do
+  // not pin the entire photo history or retain any file after the last close.
+  function remember(files, item, file) {
+    files.delete(item.key);
+    files.set(item.key, file);
+    let bytes = 0;
+    for (const cached of files.values()) bytes += cached.size;
+    for (const [key,cached] of files) {
+      if (bytes <= 24 * 1024 * 1024 && files.size <= 48) break;
+      files.delete(key);
+      bytes -= cached.size;
+    }
+  }
+
+  async function thumbnail(file, signal) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    let source = img;
+    try {
+      img.src = url;
+      try { await img.decode(); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (!/^image\/(heic|heif|tiff|avif)$/i.test(file.type)) throw error;
+        if (!/^image\/hei[cf]$/i.test(file.type)) return "";
+        // Only the preview is converted. The payment form receives the original.
+        try {
+          const {heicTo} = await import("./vendor/heic-to/heic-to.min.js");
+          signal.throwIfAborted();
+          source = await heicTo({blob:file,type:"bitmap"});
+        } catch { return ""; }
+      }
+      signal.throwIfAborted();
+      const scale = Math.min(1, 720 / Math.max(source.width,source.height));
+      if (scale === 1 && source === img) return URL.createObjectURL(file);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(source.width * scale));
+      canvas.height = Math.max(1, Math.round(source.height * scale));
+      canvas.getContext("2d").drawImage(source,0,0,canvas.width,canvas.height);
+      const small = await new Promise(resolve => canvas.toBlob(resolve));
+      signal.throwIfAborted();
+      return URL.createObjectURL(small || file);
+    } finally {
+      URL.revokeObjectURL(url);
+      source.close?.();
+    }
+  }
+
   function assetFor(s,item) {
     if (item.asset) return item.asset;
     const asset = item.asset = {controller:new AbortController()};
@@ -178,8 +305,8 @@ window.reviewChatPicker = (() => {
       if (s.loading < 4) s.loading++;
       else await new Promise(resolve => s.queue.push(resolve));
       if (!active(s) || signal.aborted || !available(s,item.message)) throw new Error();
-      let file = s.seed?.get(item.key) || await messageTools.copyFile(item.message,item.index,signal);
-      s.seed?.delete(item.key);
+      let file = s.files.get(item.key) || await readWithRetry(signal,
+        () => messageTools.copyFile(item.message,item.index,signal));
       if (!active(s) || signal.aborted || !file.size || file.size > limit || /^(video|audio)\//i.test(file.type)) {
         throw new Error(file.size > limit ? "limit" : "");
       }
@@ -190,19 +317,12 @@ window.reviewChatPicker = (() => {
           const mime = ext === "jpg" ? "jpeg" : ext === "tif" ? "tiff" : ext;
           file = new File([file],file.name,{type:"image/" + mime});
         }
-        asset.url = URL.createObjectURL(file);
-        const img = new Image();
-        img.src = asset.url;
-        try { await img.decode(); }
-        catch (e) {
-          // Some browsers cannot preview HEIC/TIFF. Keep the original file.
-          if (!/^image\/(heic|heif|tiff|avif)$/i.test(file.type)) throw e;
-          URL.revokeObjectURL(asset.url);
-          asset.url = "";
-        }
+        asset.url = await thumbnail(file,signal);
+        if (signal.aborted && asset.url) URL.revokeObjectURL(asset.url);
       }
       if (signal.aborted) throw new Error();
       asset.file = file;
+      remember(s.files,item,file);
       sourceKeys.set(file,item.source);
       return file;
     })().finally(() => {
@@ -224,7 +344,8 @@ window.reviewChatPicker = (() => {
     } catch (error) {
       if (!active(s) || item.asset !== asset) return;
       release(item);
-      label.textContent = error.message === "limit" ? "Supera 16 MB" : "Sin vista previa";
+      label.textContent = error.message === "limit" ? "Supera 16 MB" :
+        error.status === 404 || error.status === 410 ? "Foto no disponible" : "Toca para reintentar";
     }
   }
 
@@ -260,17 +381,18 @@ window.reviewChatPicker = (() => {
     if (!active(s) || selected.some(item => !s.chosen.has(item))) return;
     // Only keep already-read bytes during the synchronous move from note to
     // proofs. No private URLs or files persist after the picker is dismissed.
-    const ready = new Map();
-    for (const item of s.items.values()) if (item.asset?.file) ready.set(item.key,item.asset.file);
     close();
-    handoff = ready;
+    handoff = {chatId:s.chatId, files:s.files, catalog:s.catalog};
     try { s.onChoose(files); } finally { handoff = null; }
   }
 
   function open({chatId,name,slot,valid,onChoose,glide}) {
     close();
     if (!chatId || !valid() || !["note","proof"].includes(slot)) return;
-    const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,seed:handoff};
+    const previous = handoff?.chatId === chatId ? handoff : null;
+    const s = session = {chatId,slot,valid,onChoose,filter:"all",items:new Map(),tiles:new WeakMap(),chosen:new Set(),queue:[],loading:0,
+      controller:new AbortController(),files:previous?.files || new Map(),
+      catalog:previous?.catalog || {rows:new Map(),withdrawn:new Set(),visited:new Set()}};
     dialog.dataset.slot = slot;
     dialog.classList.toggle("review-handoff", Boolean(handoff));
     const title = slot === "note" ? "Elige la nota" : "Elige los comprobantes";
@@ -285,8 +407,10 @@ window.reviewChatPicker = (() => {
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6M10 7v6"/></svg></button>
       </div>
+      <div class="review-chat-summary"><p data-review-progress aria-live="polite"></p>
+        <button type="button" data-review-older hidden>Reintentar carga del historial</button></div>
       <div class="review-chat-scroll"><div class="review-chat-grid"></div>
-        <p class="review-chat-empty"></p><button type="button" data-review-older></button></div>
+        <p class="review-chat-empty"></p></div>
       <p role="status"></p>
       <footer><button type="button" class="secondary-button" data-review-cancel>Cancelar</button>
         <button type="button" class="primary-button" data-review-use disabled></button></footer>`;
@@ -300,7 +424,7 @@ window.reviewChatPicker = (() => {
           if (isIntersecting) preview(s,item);
           else if (!s.chosen.has(item)) release(item);
         }
-      }, {root:scroll,rootMargin:"80px 0px"});
+      }, {root:scroll,rootMargin:"320px 0px"});
     }
     dialog.querySelectorAll("[data-review-cancel]").forEach(button => button.onclick = close);
     const filters = dialog.querySelectorAll("[data-review-filter]");
@@ -321,18 +445,10 @@ window.reviewChatPicker = (() => {
       glide?.(scroll,{opacity:.7,transform:large ? "scale(.97)" : "scale(1.025)"},210);
     };
     $("[data-review-use]").onclick = () => choose(s);
-    const meta = getConversationMessageState(chatId);
-    async function load() {
-      if (!active(s) || meta.loading || s.busy) return;
-      const pending = loadConversationMessages(chatId,{older:meta.loaded && meta.hasMore,force:!!meta.error});
-      paint(s);
-      await pending;
-      if (active(s)) sync();
-    }
-    $("[data-review-older]").onclick = load;
+    $("[data-review-older]").onclick = () => scan(s);
     dialog.showModal();
     sync();
-    if (!meta.loaded && !meta.loading) load();
+    scan(s);
   }
 
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });

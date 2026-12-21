@@ -153,7 +153,8 @@ window.BormexShipping = (() => {
       ${field("name","Nombre completo",'maxlength="30"')}
       ${field("company","Empresa",'maxlength="60" placeholder="Se usará el nombre"',2,true)}
       ${field("phone","Teléfono",'type="tel" inputmode="tel" pattern="[0-9]{10}" placeholder="10 dígitos" title="Usa los 10 dígitos del teléfono en México"')}
-      ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"')}
+      ${field("email","Correo electrónico",'type="email" maxlength="120" autocapitalize="none"',2,key==="to")}
+      ${key==="to" ? '<small class="ship-span-4 ship-email-note">Si dejas el correo vacío, Skydropx usará el del remitente para esta guía.</small>' : ""}
       ${field("street","Calle y número",'maxlength="45"',3)}
       ${field("interior","Interior",'maxlength="20"',1,true)}
       ${field("postalCode","Código postal",'inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="00000" title="Código postal de 5 dígitos"')}
@@ -360,7 +361,11 @@ window.BormexShipping = (() => {
               <input name="parcel.insured" type="checkbox" role="switch" aria-controls="shipValue" ${parcel.insured ? "checked" : ""}></label>
             <div id="shipValue" ${parcel.insured ? "" : "hidden"}>
               ${input("parcel.declaredValue","Valor de la mercancía (MXN)",parcel.declaredValue,`type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" ${parcel.insured ? "" : "disabled"}`,4)}
-              <p>Verás el costo de la protección incluido en el total de cada tarifa disponible.</p>
+              <div class="ship-row ship-insurance-tools">
+                <span>El precio depende del trayecto, el paquete y el valor declarado.</span>
+                <button type="button" data-ship="insurance" ${!configured ? "disabled" : ""}>Consultar costo del seguro</button>
+              </div>
+              <div data-ship-premium aria-live="polite"></div>
             </div>
           </div>
         </section>
@@ -377,7 +382,31 @@ window.BormexShipping = (() => {
   const route = d => `${esc(d.from.postalCode)} → ${esc(d.to.postalCode)} · ${esc(d.parcel.weight)} kg · ${esc(d.parcel.length)} × ${esc(d.parcel.width)} × ${esc(d.parcel.height)} cm`;
   const rateTitle = r => esc(join([r.carrier,r.service]));
   const cover = p => p?.insured ? "Con protección · Valor declarado " + price(p.declaredValue) : "Sin protección adicional";
-  const premium = r => r.insured ? `<p class="ship-premium">Incluye ${price(r.protectionAmount)} de protección</p>` : "";
+  // amount already includes the premium. Do the subtraction in cents so the
+  // two displayed components always add up to the quoted purchase amount.
+  function insuranceCost(r) {
+    if (!r?.insured || !Number.isFinite(r.amount) || !Number.isFinite(r.protectionAmount)) return null;
+    const total=Math.round(r.amount*100), fee=Math.round(r.protectionAmount*100);
+    if (!Number.isSafeInteger(total) || !Number.isSafeInteger(fee) || fee<0 || fee>=total) return null;
+    return {base:(total-fee)/100, fee:fee/100};
+  }
+  function premium(r) {
+    if (!r.insured) return "";
+    const cost=insuranceCost(r);
+    return cost ? `<p class="ship-premium"><span>Envío ${price(cost.base)}</span> <strong>Seguro ${price(cost.fee)}</strong></p>` :
+      '<p class="ship-warn">Seguro sin desglose. Actualiza la cotización.</p>';
+  }
+  function insuranceSummary(rates) {
+    const costs=rates.map(insuranceCost);
+    if (!costs.length || costs.some(c=>!c)) return "";
+    const fees=new Set(costs.map(c=>c.fee));
+    return fees.size===1 ? `<div class="ship-insurance-summary"><span>Seguro incluido en el total</span><strong>${price(costs[0].fee)}</strong></div>` :
+      '<p>El costo del seguro cambia según el servicio. Revisa el desglose de cada opción.</p>';
+  }
+  function includedFee(r) {
+    const cost=insuranceCost(r);
+    return cost ? " (incluye seguro de "+price(cost.fee)+")" : "";
+  }
 
   function quotes(s) {
     return `<div class="ship-row"><h3>Cotizaciones de este chat</h3><button type="button" data-ship="quotes">Recargar</button></div>
@@ -386,8 +415,8 @@ window.BormexShipping = (() => {
           <time>${esc(date(q.createdAt))}</time></div>
         <strong>${esc(q.draft.to.name)}${q.draft.folio ? " · Folio "+esc(q.draft.folio) : ""}</strong>
         <p>${route(q.draft)} · ${esc(q.draft.to.city)}</p><p>${cover(q.draft.parcel)}</p>
-        ${q.options.map((r,i) => `<div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>`).join("")}
-        ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}</div>` : ""}
+        ${q.options.map((r,i) => `<div><div class="ship-row"><span>${i+1}. ${rateTitle(r)}</span><b>${price(r.amount)}</b></div>${premium(r)}</div>`).join("")}
+        ${q.choice ? `<div class="ship-note">Elección guardada · ${rateTitle(q.choice)} · ${price(q.choice.amount)}${premium(q.choice)}</div>` : ""}
         <button type="button" data-ship="resume" data-i="${i}" class="ship-primary">Retomar cotización</button>
       </section>`).join("") || '<p class="ship-card">Al cotizar se guardarán aquí los datos del envío y las tarifas.</p>'}`;
   }
@@ -406,7 +435,7 @@ window.BormexShipping = (() => {
 
   function offerText(options) {
     return [options[0]?.insured ? "Te comparto las opciones de envío con protección incluida." : "Te comparto las opciones de envío.", ...options.map((r,i) =>
-      `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}` + (r.days == null ? "" : " · "+delivery(r.days))),
+      `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${includedFee(r)}` + (r.days == null ? "" : " · "+delivery(r.days))),
       "¿Cuál prefieres? La tarifa se confirma al comprar la guía."].join("\n");
   }
 
@@ -424,7 +453,7 @@ window.BormexShipping = (() => {
     const lines = options.map((r,i) => {
       const days = r.days == null ? "" : Number(r.days) === 0 ? " · mismo día" :
         ` · ${r.days} ${Number(r.days) === 1 ? "día" : "días"}`;
-      return `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${days}`;
+      return `${i+1}. ${r.carrier} · ${r.service} · ${price(r.amount)}${includedFee(r)}${days}`;
     });
     const compact = [heading,...lines,end].join("\n");
     if (fits(compact)) return [compact];
@@ -468,7 +497,7 @@ window.BormexShipping = (() => {
   function oldProposal(q) {
     return q.options.some(r => {
       const live = q.rates[matchingRate(r,q.rates)];
-      return !live || live.id !== r.id || live.amount !== r.amount || live.days !== r.days;
+      return !live || live.id !== r.id || live.amount !== r.amount || live.days !== r.days || live.protectionAmount !== r.protectionAmount;
     });
   }
 
@@ -483,9 +512,10 @@ window.BormexShipping = (() => {
     const idx = matchingRate(r,q.rates);
     const live = q.rates[idx];
     const change = !live ? "Sin coincidencia única. Revisa las tarifas." :
-      live.amount !== r.amount || live.days !== r.days ? "Ahora "+price(live.amount)+" · "+delivery(live.days) : "";
+      live.amount !== r.amount || live.days !== r.days || live.protectionAmount !== r.protectionAmount ?
+        "Ahora "+price(live.amount)+includedFee(live)+" · "+delivery(live.days) : "";
     return `<div class="ship-rate"><div><strong>${esc(label)} · ${rateTitle(r)}</strong><p>${price(r.amount)} · ${delivery(r.days)}</p>
-      ${change ? `<p class="ship-warn">${esc(change)}</p>` : ""}</div>
+      ${premium(r)}${change ? `<p class="ship-warn">${esc(change)}</p>` : ""}</div>
       ${live && !expired(q) ? `<button type="button" data-ship="use-option" data-i="${idx}">${change ? "Revisar cambio" : "Elegir"}</button>` : ""}</div>`;
   }
 
@@ -497,6 +527,7 @@ window.BormexShipping = (() => {
       <div class="ship-row"><h3>${q.quoteId ? "Cotización guardada" : "Tarifas de Skydropx"}</h3>
         ${q.quoteId ? '<button type="button" data-ship="requote">Actualizar tarifas</button>' : ""}</div>
       <p>${esc(s.draft.to.name)} · ${route(s.draft)}</p><p>${cover(s.draft.parcel)}</p>
+      ${stale ? "" : insuranceSummary(q.rates)}
       ${stale ? '<p class="ship-note ship-attention">Actualiza las tarifas para continuar. Conservamos las direcciones, el paquete y las opciones originales.</p>' : ""}
       ${q.choice ? savedRate(q.choice,q,"Elección guardada") : ""}
       ${q.options.length ? `<h4>${previous ? "Propuesta anterior" : "Propuesta para el cliente"}</h4>
@@ -514,7 +545,7 @@ window.BormexShipping = (() => {
         const pos = previous ? -1 : q.options.findIndex(x => x.id===r.id);
         return `<div class="ship-rate"><div><strong>${rateTitle(r)}</strong>
           <p>${delivery(r.days)}</p>${premium(r)}</div>
-          <b>${price(r.amount)}</b>
+          <b>${r.insured ? "Total " : ""}${price(r.amount)}</b>
           ${stale ? "" : `<button type="button" data-ship="option" aria-pressed="${pos>=0}" data-i="${index}">
             ${pos>=0 ? "✓ Opción "+(pos+1) : "+ Proponer"}</button>
           <button type="button" data-ship="rate" data-i="${index}">Elegir</button>`}
@@ -530,7 +561,8 @@ window.BormexShipping = (() => {
     function place(title, a) {
       return `<div><h4>${title}</h4><strong>${esc(join([a.name,a.company && a.company !== a.name ? a.company : ""]))}</strong>
         <p>${esc(join([a.street,a.interior && "Int. "+a.interior,location(a)]))}</p>${a.reference ? `<p>${esc(a.reference)}</p>` : ""}
-        <p>${esc(a.phone)} · ${esc(a.email)}</p></div>`;
+        <p>${esc(a.phone)}${a.email ? " · "+esc(a.email) : ""}</p>
+        ${a===to && !a.email ? '<p>Para esta guía se usará el correo del remitente.</p>' : ""}</div>`;
     }
     return `<section class="ship-card">
       <h3>Revisa tu envío${folio ? " · "+esc(folio) : ""}</h3>
@@ -538,6 +570,8 @@ window.BormexShipping = (() => {
         <p>${delivery(r.days)}</p></div><b>${price(r.amount)}</b></div>
       ${s.previousRate && s.previousRate.amount !== r.amount ? `<p class="ship-note ship-attention">Precio anterior · ${price(s.previousRate.amount)}. El nuevo costo es ${price(r.amount)}.</p>` : ""}
       <p><strong>${cover(parcel)}</strong></p>${premium(r)}
+      ${r.insured && s.previousRate && s.previousRate.protectionAmount !== r.protectionAmount && insuranceCost(s.previousRate) ?
+        `<p class="ship-note ship-attention">Seguro anterior · ${price(s.previousRate.protectionAmount)}. Revisa el nuevo importe.</p>` : ""}
       ${s.overview.canBuy ? `<section class="ship-balance" aria-labelledby="shipBalanceTitle">
         <div class="ship-row"><h4 id="shipBalanceTitle">Saldo de Skydropx</h4>
           <button type="button" data-ship="balance">Actualizar saldo</button></div>
@@ -1045,6 +1079,7 @@ window.BormexShipping = (() => {
 
     function setAddress(group, fields,focus=true) {
       const form = $("#shippingDraft");
+      form.querySelector("[data-ship-premium]").replaceChildren();
       const a = address(fields);
       for (const k of addressKeys) {
         const input = form.elements[group+"."+k];
@@ -1066,6 +1101,50 @@ window.BormexShipping = (() => {
       for (const field of Object.values(s.fields || {})) field.dispose();
       s.catalogError=null;
       s.fields = null;
+    }
+
+    const zoneKeys = ["postalCode","colony","city","state"];
+    const dimensions = ["weight","length","width","height","declaredValue"];
+    function affectsPremium(name) {
+      const [section,key] = name.split(".");
+      return section==="parcel" ? key==="insured" || dimensions.includes(key) :
+        ["to","from"].includes(section) && zoneKeys.includes(key);
+    }
+
+    function checkInsurance(s) {
+      const form=$("#shippingDraft");
+      if (!form || !form.elements["parcel.insured"].checked || !s.overview.configured) return;
+      const box=form.querySelector("[data-ship-premium]");
+      box.replaceChildren();
+      // Skydropx quotes a route and a parcel without requiring the customer's
+      // personal details, an invoice or a purchase.
+      const draft={from:{},to:{},parcel:{insured:true}};
+      for (const input of form.querySelectorAll("input[name]")) {
+        if (!affectsPremium(input.name) || input.type==="checkbox") continue;
+        const [section,key]=input.name.split(".");
+        const value=input.value.trim();
+        if (!value || !input.validity.valid || (input.maxLength>0 && value.length>input.maxLength)) {
+          if (input.closest("details")) input.closest("details").open=true;
+          input.focus();
+          input.reportValidity();
+          return feedback("Revisa los códigos postales, colonias, municipios, estados, medidas, peso y valor declarado.",true);
+        }
+        draft[section][key]=section==="parcel" ? Number(value) : value;
+      }
+      run(s,"Consultando el seguro en Skydropx…",()=>s.api("insurance",{draft}),data=>{
+        if (!box.isConnected) return;
+        const rates=data.rates.filter(r=>insuranceCost(r) && r.declaredValue===draft.parcel.declaredValue && r.currency==="MXN");
+        if (!rates.length) {
+          box.textContent="Skydropx no confirmó tarifas con seguro para estos datos. Revisa la ruta y el valor declarado.";
+          return;
+        }
+        box.innerHTML=insuranceSummary(rates)+`<details open><summary>Desglose por servicio</summary>
+          ${rates.map(r=>`<div class="ship-insurance-line">
+            <span>${rateTitle(r)}</span>${premium(r)}<b>Total ${price(r.amount)}</b>
+          </div>`).join("")}</details>
+          <p>Al cotizar se actualizarán los importes. Esta consulta no genera una guía.</p>`;
+        box.scrollIntoView({block:"start"});
+      });
     }
 
     function quote(s,form) {
@@ -1138,7 +1217,7 @@ window.BormexShipping = (() => {
         s.previousRate = previous && matchingRate(previous,q.rates) === Number(i) ? previous : null;
         render(s,"review","Elección guardada en Cotizaciones.");
       }
-      if (q.choice?.id === r.id && q.choice.amount === r.amount) return show();
+      if (q.choice?.id === r.id && q.choice.amount === r.amount && q.choice.protectionAmount === r.protectionAmount) return show();
       return change(s,"choose",{rateId:r.id},show);
     }
 
@@ -1298,6 +1377,7 @@ window.BormexShipping = (() => {
     pane.addEventListener("input",event => {
       const field = event.target;
       if (!session || !field.matches("input") || !field.closest("#shippingDraft")) return;
+      if (affectsPremium(field.name)) $("[data-ship-premium]").replaceChildren();
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
       if (field.name === "parcel.insured") {
         $("#shipValue").hidden=!field.checked;
@@ -1336,6 +1416,7 @@ window.BormexShipping = (() => {
       if (s.busy) return;
       const item = s.overview?.shipments[i];
       switch (action) {
+        case "insurance": return checkInsurance(s);
         case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
         case "form-cancel":

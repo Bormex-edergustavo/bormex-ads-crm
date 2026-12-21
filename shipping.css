@@ -339,7 +339,25 @@
 #shippingPane .ship-toggle input:checked::before { transform: translateX(19px); }
 #shippingPane #shipValue { margin-top: 12px; }
 #shippingPane #shipValue p { margin: 6px 0 0; font-size: 13px; }
-#shippingPane .ship-premium { color: var(--ship-dark); }
+#shippingPane .ship-email-note { color:var(--ship-muted); line-height:1.4; }
+#shippingPane .ship-insurance-tools { margin-top:10px; font-size:13px; color:var(--ship-muted); }
+#shippingPane .ship-insurance-tools button { background:var(--ship-dark); color:white; white-space:normal; }
+#shippingPane .ship-insurance-summary {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px;
+  margin-top:10px; padding:12px; border-radius:10px; color:var(--ship-dark); background:#d7f4e8;
+  font-size:14px; font-weight:550;
+}
+#shippingPane .ship-insurance-summary strong { font-size:17px; font-variant-numeric:tabular-nums; }
+#shippingPane [data-ship-premium]:not(:empty) { margin-top:10px; color:var(--ship-dark); font-size:14px; }
+#shippingPane [data-ship-premium] details { margin-top:10px; }
+#shippingPane [data-ship-premium] summary { cursor:pointer; font-weight:600; }
+#shippingPane .ship-insurance-line { padding:10px 0; border-bottom:1px solid #c4e2da; overflow-wrap:anywhere; }
+#shippingPane .ship-insurance-line b { display:block; margin-top:5px; }
+#shippingPane .ship-premium {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:13px;
+  font-variant-numeric:tabular-nums; color:var(--ship-dark);
+}
+#shippingPane .ship-premium strong { padding:3px 7px; border-radius:6px; background:#dcf6eb; color:#00654e; font-size:13px; }
 #shippingPane .ship-postal { display:flex; gap:4px 10px; flex-wrap:wrap; justify-content:space-between; color:var(--ship-muted); font-size:12px; }
 #shippingPane .ship-postal a { color: inherit; }
 #shippingPane label:has(>input[name$=".interior"]) small { font-size:11px; }
