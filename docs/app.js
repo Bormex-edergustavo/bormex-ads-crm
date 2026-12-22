@@ -2094,7 +2094,7 @@ function setView(view, reviewChat) {
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
-  if (view !== "crm" || guest) { window.crmSalesWaiting?.leave(); window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageTools.close(); messageActions.leave(); }
+  if (view !== "crm" || guest) { window.crmStages?.closePreview(); window.crmTeam?.leave(); chatComposer.leave(); threadMedia.leave(); messageTools.close(); messageActions.leave(); }
   const screen = guest && view === "crm" ? "guestCrm" : view;
   document.body.dataset.view = screen;
   if (guest) sessionStorage.setItem(GUEST_VIEW_KEY, view);
@@ -2874,7 +2874,6 @@ function renderCrm({ listOnly = false } = {}) {
   }
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
-  window.crmSalesWaiting?.select(active?.id || "");
   if (!active) {
     if (thread.classList.contains("is-forwarding")) messageTools.close();
     messageActions.leave();

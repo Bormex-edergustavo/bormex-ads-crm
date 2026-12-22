@@ -21,7 +21,6 @@
     <link rel="stylesheet" href="workspace-design.css?v=20261219-design-1" />
     <link rel="stylesheet" href="panels-design.css?v=20261219-design-1" />
     <link rel="stylesheet" href="reviews-design.css?v=20261219-design-1" />
-    <link rel="stylesheet" href="sales-waiting.css?v=20261221-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -251,9 +250,6 @@
                   <option value="all">Todos</option><option value="unread">No leídos</option><option value="read">Leídos</option>
                 </select>
               </div>
-              <button id="salesWaiting" class="sales-notice" type="button" aria-haspopup="dialog" aria-controls="salesWaitingDialog" hidden>
-                <i data-lucide="clock-3"></i><span><strong></strong><small></small></span><i data-lucide="chevron-right"></i>
-              </button>
               <div class="conversation-list" id="conversationList" aria-label="Conversaciones">
                 <div id="chatRows"></div>
                 <section id="messageSearchResults" aria-label="Mensajes encontrados" hidden></section>
@@ -267,9 +263,6 @@
                 <span id="threadSearchCount" role="status"></span>
                 <button class="chat-icon-button" data-close-thread-search type="button" title="Cerrar búsqueda" aria-label="Cerrar búsqueda"><i data-lucide="x"></i></button>
               </div>
-              <button id="salesAdvice" class="sales-notice" type="button" aria-haspopup="dialog" aria-controls="salesWaitingDialog" hidden>
-                <i data-lucide="message-square-text"></i><span><strong></strong><small></small></span><i data-lucide="chevron-right"></i>
-              </button>
               <div class="message-thread" id="messageThread" aria-label="Mensajes"></div>
               <div id="forwardBar" role="group" aria-label="Selección para reenviar" hidden>
                 <button type="button" data-forward-cancel aria-label="Cancelar selección" title="Cancelar selección (Esc)">×</button>
@@ -783,12 +776,6 @@
       </main>
     </div>
 
-    <dialog id="salesWaitingDialog" aria-labelledby="salesWaitingTitle">
-      <header><div><small>Solo para el equipo de Ventas</small><h2 id="salesWaitingTitle"></h2></div>
-        <button type="button" data-wait-close aria-label="Cerrar" autofocus><i data-lucide="x"></i></button>
-      </header>
-      <div data-wait-content></div>
-    </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <dialog id="mediaGallery" aria-label="Visor de fotos y videos">
       <header>
@@ -806,8 +793,7 @@
     <script src="message-tools.js?v=20261219-flow-4"></script>
     <script src="message-actions.js?v=20261219-design-1"></script>
     <script src="composer.js?v=20261219-audit-2"></script>
-    <script src="sales-waiting.js?v=20261222-27"></script>
-    <script src="stages.js?v=20261221-wait-1"></script>
+    <script src="stages.js?v=20261222-29"></script>
     <script src="review-chat-picker.js?v=20261221-notas-seguro-1"></script>
     <script src="payment-reviews.js?v=20261219-audit-2"></script>
     <script src="vendor/lucide/lucide.min.js?v=0.468.0"></script>
@@ -819,7 +805,7 @@
     <script src="shipping-catalog.js?v=20261218-catalog-1"></script>
     <script src="shipping.js?v=20261221-seguro-pago-1"></script>
     <script src="panel-motion.js?v=20261219-fluid-1"></script>
-    <script src="app.js?v=20261221-wait-1"></script>
+    <script src="app.js?v=20261222-29"></script>
     <script>
       window.lucide?.createIcons();
     </script>

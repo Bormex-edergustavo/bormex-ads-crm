@@ -114,7 +114,6 @@ window.crmStages = (() => {
   }
 
   function renderFilters() {
-    window.crmSalesWaiting?.update(data, unavailable);
     bar.hidden = !data && !unavailable;
     bar.querySelector("[data-stage-edit]").hidden = !data;
     const retry = unavailable ? '<button type="button" data-stage-retry>Actualizar estatus ↻</button>' : "";
