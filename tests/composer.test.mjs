@@ -499,6 +499,7 @@ function forwardFixture(overrides = {}) {
       removeAttribute(key) { delete this[key]; },
       setAttribute(key, value) { this[key] = value; },
       before() {}, append() {}, replaceChildren() {}, pause() {}, reset() {},
+      showModal() { this.open = true; }, close() { this.open = false; },
     });
   };
   const document = Object.assign(node(), { createElement: node, body: node() });
@@ -1060,7 +1061,8 @@ test("Sending an album uses ordinary messages with the exact captions and no tem
   assert.deepEqual(uploads,["file0","file1","file2"]);
   assert.deepEqual(messages.map(m=>m.text),["caption0","","caption2"]);
   assert.equal(messages.some(m=>Object.hasOwn(m,"mediaTemplate")),false);
-  assert.doesNotMatch(source,/waTemplateReview|media-templates|data-wa-template/);
+  // Ordinary sends still bypass the optional paid review.
+  assert.deepEqual(messages.map(m=>m.mediaId),uploads);
 });
 
 test("With a closed window the system picker keeps files and text in this chat, even on cancellation",async()=>{
@@ -1076,7 +1078,7 @@ test("With a closed window the system picker keeps files and text in this chat, 
   select("one");
   await windowGuard.pending;
   windowGuard.updateShare(draft,"");
-  assert.equal(notice.hidden,true);
+  assert.equal(notice.hidden,false); // An approved template doesn't require a draft.
   const text="¿Listo? + & 😃";
   windowGuard.updateShare(draft,text);
   windowGuard.continueInWhatsApp();
@@ -1281,4 +1283,138 @@ test("El destinatario de una respuesta no cambia mientras se comprueba el plazo"
   assert.equal(posts.length,0);
   assert.equal(input.value,"Mensaje privado");
   composer.reset();
+});
+
+const supportTemplate = {name:"bormex_atencion_consulta_v1",type:"text",text:"Texto aprobado",
+  language:"es_MX",category:"UTILITY",status:"APPROVED"};
+function reviewFixture({open = false, templates = [supportTemplate], billing = {blocked:false}, send, catalog} = {}) {
+  const posts = [], requests = [];
+  const ui = forwardFixture({
+    async api(path,options) {
+      requests.push(path);
+      if (path.endsWith("/window")) return {open:typeof open === "function" ? open() : open};
+      if (path.endsWith("/media-templates")) return catalog ? catalog() : {allowed:true,templates,billing};
+      assert.equal(path,"/api/messages");
+      const body = JSON.parse(options.body);
+      posts.push(body);
+      return send ? send(body) : {messages:[{id:"sent",conversationId:body.conversationId,direction:"outbound"}]};
+    },
+    onAccepted() {}, onFinished() {},
+  });
+  const control = key => ui.byId("waTemplate"+key);
+  const click = key => control(key).dispatchEvent(new Event("click"));
+  const check = key => {
+    control(key).checked = true;
+    control(key).dispatchEvent(new Event("change"));
+  };
+  ui.select("target","whatsapp",{phone:"521234567890"});
+  ui.type("Mi borrador");
+  return {...ui,control,click,check,posts,requests};
+}
+
+test("Con plazo activo se envía texto normal sin consultar el catálogo", async () => {
+  const ui = reviewFixture({open:true});
+  await ui.composer.submitDraft();
+  assert.deepEqual(ui.requests,["/api/conversations/target/window","/api/messages"]);
+  assert.equal(ui.posts[0].text,"Mi borrador");
+  assert.equal(ui.control("Dialog").open,undefined);
+  assert.equal(ui.input.value,"");
+});
+
+test("Con plazo vencido solo se envía la plantilla vista y confirmada, sin repetir ni consumir el borrador", async () => {
+  const ui = reviewFixture();
+  await ui.composer.submitDraft();
+  assert.equal(ui.control("Dialog").open,true);
+  assert.equal(ui.control("Preview").textContent,supportTemplate.text);
+  ui.click("Send");
+  assert.equal(ui.posts.length,0);
+  ui.check("Confirm");
+  ui.click("Send");
+  ui.click("Send");
+  await afterFlowCheck();
+  assert.equal(ui.posts.length,1);
+  assert.equal(ui.posts[0].mediaTemplate.text,supportTemplate.text);
+  assert.equal(ui.posts[0].mediaTemplate.confirmed,true);
+  assert.equal(ui.posts[0].text,"");
+  assert.equal(ui.input.value,"Mi borrador");
+  assert.equal(ui.control("Confirm").checked,false);
+  assert.equal(ui.control("Dialog").open,false);
+});
+
+test("Facturación, aprobación y consentimiento de marketing se comprueban por separado", async () => {
+  for (const config of [{templates:[]},{billing:{blocked:true}}, {billing:{}}, {templates:[{...supportTemplate,status:"PENDING"}]}]) {
+    const ui = reviewFixture(config);
+    await ui.composer.submitDraft();
+    assert.equal(ui.control("Options").hidden,true);
+    ui.check("Confirm");
+    ui.click("Send");
+    assert.equal(ui.posts.length,0);
+    assert.equal(ui.input.value,"Mi borrador");
+  }
+  const ui = reviewFixture({templates:[{...supportTemplate,category:"MARKETING"}]});
+  await ui.composer.submitDraft();
+  ui.check("Confirm");
+  ui.click("Send");
+  assert.equal(ui.posts.length,0);
+  ui.check("OptIn");
+  ui.click("Send");
+  assert.equal(ui.posts.length,1);
+  assert.equal(ui.posts[0].mediaTemplate.recipientOptIn,true);
+});
+
+test("No se vuelve a usar la confirmación al cambiar de chat o recibir una respuesta", async () => {
+  for (const switchChat of [true,false]) {
+    let open=false;
+    const ui=reviewFixture({open:()=>open});
+    await ui.composer.submitDraft();
+    ui.check("Confirm");
+    if (switchChat) ui.select("next","whatsapp");
+    else {
+      open=true;
+      ui.composer.observeWindow([{id:"new",direction:"inbound",type:"text"}]);
+    }
+    await afterFlowCheck();
+    assert.equal(ui.control("Dialog").open,false);
+    ui.click("Send");
+    assert.equal(ui.posts.length,0);
+    if (switchChat) ui.select("target","whatsapp",{phone:"521234567890"});
+    assert.equal(ui.input.value,"Mi borrador");
+  }
+});
+
+test("Si una plantilla queda sin acuse se conserva el texto al desbloquear sin reenviar", async () => {
+  const ui = reviewFixture({send:()=>({})});
+  await ui.composer.submitDraft();
+  ui.check("Confirm");
+  ui.click("Send");
+  await afterFlowCheck();
+  await ui.composer.submitDraft();
+  assert.equal(ui.posts.length,1);
+  assert.match(ui.byId("replyFeedback").textContent,/confirmar/);
+  const form = ui.byId("replyForm");
+  form.querySelector("button").dataset = {skipUncertain:""};
+  form.dispatchEvent(new Event("click"));
+  assert.equal(ui.input.value,"Mi borrador");
+  assert.equal(ui.posts.length,1);
+});
+
+test("La plantilla multimedia envía un único archivo y preserva comentario y cita, incluso si se cancela el lote",async()=>{
+  for (const type of ["image","video"]) {
+    const {draft,handlers,messages,submit}=fixture([type]);
+    const reply=quote(draft);
+    handlers.paid={type,choice:{confirmed:true,text:"Texto de Meta"}};
+    await submit();
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].text,"");
+    assert.equal(messages[0].mediaId,"file0");
+    assert.equal(messages[0].replyToId,undefined);
+    assert.equal(draft.items.length,0);
+    assert.equal(draft.text,"caption0");
+    assert.equal(draft.reply,reply);
+    const album=fixture([type,type]);
+    album.handlers.paid=handlers.paid;
+    await assert.rejects(album.submit,/plantilla/);
+    assert.equal(album.uploads.length,0);
+    assert.equal(album.messages.length,0);
+  }
 });

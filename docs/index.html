@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="message-tools.css?v=20261218-inline-1" />
     <link rel="stylesheet" href="review-chat-picker.css?v=20261221-notas-seguro-1" />
     <link rel="stylesheet" href="message-actions.css?v=20261218-photos-1" />
-    <link rel="stylesheet" href="composer-reply.css?v=20261219-flow-4" />
+    <link rel="stylesheet" href="composer-reply.css?v=20261222-plantillas-1" />
     <link rel="stylesheet" href="stages.css?v=20261219-search-1" />
     <link rel="stylesheet" href="inbox-search.css?v=20261219-find-1" />
     <link rel="stylesheet" href="crm-motion.css?v=20261219-design-1" />
@@ -303,7 +303,8 @@
                   </nav>
                 </aside>
                 <aside data-wa-window hidden role="status">
-                  <div><strong>Enviar desde WhatsApp</strong><span data-wa-hint></span></div>
+                  <div><strong>Pasaron más de 24 h</strong><span data-wa-hint></span></div>
+                  <button type="button" data-wa-templates aria-haspopup="dialog" aria-controls="waTemplateDialog">Usar plantilla</button>
                   <a data-wa-save download hidden>Guardar</a>
                   <button type="button" data-wa-share hidden title="Elige la app y el destinatario">Compartir foto</button>
                   <a data-wa-native data-wa-open target="_blank" rel="noopener noreferrer" title="Abrir el chat en WhatsApp. Los archivos se adjuntan manualmente.">Abrir WhatsApp</a>
@@ -363,6 +364,33 @@
                   <button id="sendApiButton" type="submit" title="Enviar mensaje" aria-label="Enviar mensaje">Enviar mensaje</button>
                 </div>
               </form>
+              <dialog id="waTemplateDialog" aria-labelledby="waTemplateTitle" aria-describedby="waTemplateRecipient">
+                <header>
+                  <h2 id="waTemplateTitle">Enviar por WhatsApp</h2>
+                  <p id="waTemplateRecipient" dir="auto"></p>
+                </header>
+                <p id="waTemplateStatus" role="status"></p>
+                <div id="waTemplateOptions" hidden>
+                  <label for="waTemplateChoice">Plantilla aprobada por Meta</label>
+                  <select id="waTemplateChoice"></select>
+                  <p id="waTemplateAttachment" dir="auto" hidden></p>
+                  <blockquote id="waTemplatePreview" dir="auto"></blockquote>
+                  <p id="waTemplateNote"></p>
+                  <label id="waTemplatePermission" hidden>
+                    <input id="waTemplateOptIn" type="checkbox" autocomplete="off" />
+                    <span>El cliente autorizó recibir este mensaje de marketing por WhatsApp.</span>
+                  </label>
+                  <label>
+                    <input id="waTemplateConfirm" type="checkbox" autocomplete="off" />
+                    <span id="waTemplateCharge"></span>
+                  </label>
+                </div>
+                <footer>
+                  <button type="button" id="waTemplateCancel" autofocus>Cancelar</button>
+                  <button type="button" id="waTemplateRetry" hidden>Actualizar</button>
+                  <button type="button" id="waTemplateSend" disabled>Enviar plantilla</button>
+                </footer>
+              </dialog>
               <dialog id="replyCamera" aria-label="Cámara">
                 <header>
                   <button type="button" data-close-camera title="Cancelar y cerrar cámara" aria-label="Cancelar y cerrar cámara"><i data-lucide="x"></i></button>
@@ -792,7 +820,7 @@
     <script src="thread-media.js?v=20261219-audit-2"></script>
     <script src="message-tools.js?v=20261219-flow-4"></script>
     <script src="message-actions.js?v=20261219-design-1"></script>
-    <script src="composer.js?v=20261219-audit-2"></script>
+    <script src="composer.js?v=20261222-plantillas-1"></script>
     <script src="stages.js?v=20261222-29"></script>
     <script src="review-chat-picker.js?v=20261221-notas-seguro-1"></script>
     <script src="payment-reviews.js?v=20261219-audit-2"></script>

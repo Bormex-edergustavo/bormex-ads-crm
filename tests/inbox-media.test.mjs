@@ -1834,8 +1834,10 @@ function templateHarness(type='image',env={}) {
   const h=actionHarness('whatsapp',{WHATSAPP_BUSINESS_ACCOUNT_ID:'12345',WHATSAPP_ACCESS_TOKEN:'wa-manage',...env});
   h.original.at=ago(70*60);
   const option={type,status:'APPROVED',category:'UTILITY',name:'test_'+type,language:'es_MX',text:'Te compartimos el archivo solicitado.'};
+  if(type==='text')Object.assign(option,{name:'bormex_atencion_consulta_v1',text:'¿Podemos continuar con tu consulta?'});
   const {text,...fields}=option;
   const row={...fields,components:[{type:'HEADER',format:type.toUpperCase(),example:{header_handle:['private-url']}},{type:'BODY',text}]};
+  if(type==='text')row.components.shift();
   const rows=[row],lookups=[];
   const health={id:'12345',health_status:{can_send_message:'LIMITED',entities:[
     {entity_type:'BUSINESS',can_send_message:'LIMITED',errors:[{error_code:141010}]},
@@ -1860,12 +1862,228 @@ function templateHarness(type='image',env={}) {
     return Response.json({data:rows});
   };
   const prepare=async()=>{
+    if(type==='text'){
+      const {name,language,category,text}=option;
+      return {text:'',replyToId:undefined,mediaTemplate:{name,language,category,text,confirmed:true,recipientOptIn:true}};
+    }
     const file=await accepted(await (type==='video'?h.upload('whatsapp','video/mp4','test.mp4'):h.upload('whatsapp')));
     return {text:'',replyToId:undefined,mediaStoragePath:file.storagePath,mediaId:file.mediaId,mediaType:file.type,
       mediaMimeType:file.mimeType,mediaFilename:file.filename,mediaTemplate:{...option,confirmed:true}};
   };
   return {...h,option,rows,row,lookups,prepare,health};
 }
+
+await test('WhatsApp support catalog only exposes the two approved fixed es_MX bodies and safe pending types',async()=>{
+  const h=templateHarness('text');
+  const design={...h.row,name:'bormex_revision_diseno_v1',category:'MARKETING',status:'PENDING'};
+  h.rows.push(design,null,{...h.row,name:'hello_world'},{...h.row,language:'es'},
+    {...h.row,category:'AUTHENTICATION'},{...h.row,status:'PAUSED'},
+    {...h.row,components:[{type:'BODY',text:'Hola {{1}}'}]},
+    {...h.row,components:[{type:'BODY',text:' '}]},{...h.row,components:[null]},
+    {...h.row,components:[{type:'HEADER',format:'IMAGE'},...h.row.components]},
+    {...h.row,components:[...h.row.components,{type:'BUTTONS'}]});
+  assert.deepEqual(await accepted(await h.request(catalogPath)),{
+    allowed:true,templates:[h.option],pending:['text'],billing:{blocked:false,code:null},
+  });
+  design.status='APPROVED';
+  const result=await accepted(await h.request(catalogPath));
+  assert.deepEqual(result.templates,[h.option,{...h.option,name:design.name,category:'MARKETING'}]);
+  assert.deepEqual(result.pending,[]);
+  assert.equal(h.sends().length,0);
+});
+
+await test('A support template sends a single approved message without body parameters and stores the reviewed text',async()=>{
+  for(const marketing of [false,true]){
+    const h=templateHarness('text');
+    if(marketing){
+      h.option.name=h.row.name='bormex_revision_diseno_v1';
+      h.option.category=h.row.category='MARKETING';
+    }
+    const draft=await h.prepare();
+    if(!marketing)delete draft.mediaTemplate.recipientOptIn;
+    const result=await accepted(await h.send(draft));
+    assert.deepEqual(h.lookups,[h.option.name]);
+    assert.equal(h.sends().length,1);
+    assert.deepEqual(JSON.parse(h.sends()[0].options.body),{
+      messaging_account_id:'12345',messaging_product:'whatsapp',recipient_type:'individual',to:h.chat.phone,
+      type:'template',template:{name:h.option.name,language:{code:'es_MX'}},
+    });
+    assert.equal(h.calls.filter(c=>c.url.endsWith('/rpc/bormex_pause_ads_faq')).length,1);
+    assert.equal(h.calls.filter(c=>c.url.endsWith('/rpc/bormex_commit_sent_message')).length,1);
+    const [sent]=result.messages;
+    assert.equal(sent.type,'text');
+    assert.equal(sent.text,h.option.text);
+    assert.deepEqual(sent.attachments,[]);
+    assert.deepEqual(sent.mediaTemplate,{name:h.option.name,language:'es_MX',category:h.option.category});
+    assert.equal(result.conversations[0].lastMessage,h.option.text);
+    assert.equal(h.tables.bormex_messages.size,2);
+  }
+});
+
+await test('Support messages cannot combine free text, quotes, files, Flows, other channels or a different recipient',async()=>{
+  const h=templateHarness('text'), draft=await h.prepare();
+  for(const extra of [{text:'texto libre'},{replyToId:h.original.id},{mediaId:'123'},{mediaType:'image'},
+    {mediaStoragePath:'photo'},{mediaUrl:'https://example.test/'},{media:{id:'123'}},{attachments:[{}]},
+    {voice:true},{shareLink:true},{shippingFlow:{token:browserKey}},{to:'525500002222'},
+    {conversationId:'whatsapp_other'},{channel:'instagram'},{channel:'messenger'},{messengerAgent:true}]){
+    assert.equal((await h.send({...draft,...extra})).status,400);
+  }
+  for(const confirmed of [false,'true',1,undefined]){
+    assert.equal((await h.send({...draft,mediaTemplate:{...draft.mediaTemplate,confirmed}})).status,400);
+  }
+  assert.deepEqual(h.lookups,[]);
+  assert.equal(h.sends().length,0);
+});
+
+await test('Support rechecks approval, exact content, language, category, recipient opt-in and billing before sending',async()=>{
+  const h=templateHarness('text'), draft=await h.prepare();
+  for(const change of [{text:'otro'},{language:'en_US'},{type:'image'},{category:'MARKETING'}]){
+    assert.equal((await h.send({...draft,mediaTemplate:{...draft.mediaTemplate,...change}})).status,409);
+  }
+  for(const row of [{...h.row,status:'PENDING'},{...h.row,status:'PAUSED'},{...h.row,status:'REJECTED'},
+    {...h.row,name:'otra_plantilla'},{...h.row,components:[{type:'BODY',text:'Cambiado'}]},
+    {...h.row,components:[{type:'BODY',text:'Cambiado {{1}}'}]},{...h.row,category:'MARKETING'}]){
+    h.rows[0]=row;
+    assert.equal((await h.send(draft)).status,409);
+  }
+  h.rows[0]=h.row;
+  h.rows.push(h.row);
+  assert.equal((await h.send(draft)).status,409);
+  h.rows.pop();
+  h.row.category=draft.mediaTemplate.category='MARKETING';
+  for(const recipientOptIn of [undefined,false,'true',1]){
+    const r=await h.send({...draft,mediaTemplate:{...draft.mediaTemplate,recipientOptIn}});
+    assert.equal(r.status,400);
+    assert.equal((await r.json()).uncertain,false);
+  }
+  h.health.health_status.entities[0].errors=[{error_code:131042}];
+  const blocked=await h.send(draft);
+  assert.equal(blocked.status,409);
+  assert.equal((await blocked.json()).code,131042);
+  h.health.health_status.entities[0].errors=[];
+  h.health.health_status.entities[1].can_send_message='BLOCKED';
+  assert.equal((await h.send(draft)).status,503);
+  assert.equal(h.sends().length,0);
+});
+
+await test('A new customer message during the live template check or missing history prevents all paid sends',async()=>{
+  for(const type of ['text','image','video']){
+    const h=templateHarness(type), draft=await h.prepare(), previous=h.c.fetch;
+    h.c.fetch=async(input,options)=>{
+      const res=await previous(input,options);
+      if(new URL(input).pathname.endsWith('/message_templates'))h.original.at=ago(1);
+      return res;
+    };
+    const reopened=await h.send(draft);
+    assert.equal(reopened.status,409);
+    assert.match((await reopened.json()).error,/sin plantilla/);
+    h.env.TEST_WINDOW_UNAVAILABLE=true;
+    const missing=await h.send(draft);
+    assert.equal(missing.status,409);
+    assert.equal((await missing.json()).uncertain,false);
+    assert.equal(h.sends().length,0);
+    }
+});
+
+await test('Only an explicitly approved browser unlocks templates for fallback Sales, with a fresh check on each send',async()=>{
+  const h=templateHarness('text'), draft=await h.prepare(), previous=h.c.fetch;
+  const sales={authorization:'Basic '+btoa('panel:1234')}, token='f'.repeat(64);
+  const expectedHash=Buffer.from(await webcrypto.subtle.digest('SHA-256',new TextEncoder().encode(token))).toString('hex');
+  const deviceChecks=[];
+  let approved=false, offline=false;
+  h.c.fetch=async(input,options={})=>{
+    if(!new URL(input).pathname.endsWith('/rpc/bormex_shipping_device'))return previous(input,options);
+    deviceChecks.push({method:options.method,params:JSON.parse(options.body)});
+    return Response.json({approved,canBuy:false},{status:offline?503:200});
+  };
+  const catalog=deviceToken=>h.request(catalogPath,'POST',{deviceToken},false,sales);
+  const send=deviceToken=>h.request('/api/messages','POST',{channel:'whatsapp',conversationId:h.chat.id,
+    to:h.chat.phone,...draft,mediaTemplate:{...draft.mediaTemplate,deviceToken}},false,sales);
+  assert.equal((await h.request(catalogPath,'POST',{deviceToken:token},false)).status,401);
+  assert.equal((await accepted(await h.request(catalogPath,'GET',null,false,sales))).allowed,false);
+  assert.equal((await h.request(catalogPath,'POST',{deviceToken:token,action:'request'},false,sales)).status,400);
+  for(const invalid of [undefined,'12345678','X'.repeat(64)]){
+    assert.equal((await accepted(await catalog(invalid))).allowed,false);
+    assert.equal((await send(invalid)).status,403);
+  }
+  assert.equal(deviceChecks.length,0);
+  assert.equal((await accepted(await catalog(token))).allowed,false);
+  assert.equal((await send(token)).status,403);
+  assert.equal(h.lookups.length,0);
+  approved=true;
+  const current=await catalog(token);
+  assert.match(current.headers.get('cache-control'),/no-store/);
+  assert.deepEqual((await accepted(current)).templates,[h.option]);
+  approved=false;
+  assert.equal((await send(token)).status,403);
+  approved=true;offline=true;
+  assert.equal((await send(token)).status,503);
+  assert.equal(h.sends().length,0);
+  offline=false;
+  const result=await accepted(await send(token));
+  assert.equal(result.role,'sales');
+  assert.equal(h.sends().length,1);
+  assert.equal(deviceChecks.length,6);
+  for(const check of deviceChecks)assert.deepEqual(check,{method:'POST',params:{p_action:'check',p_hash:expectedHash,p_id:null}});
+  assert(!JSON.stringify([result,h.calls,h.errorLogs]).includes(token));
+});
+
+await test('A configured Sales password retains template access without additional device RPCs',async()=>{
+  const h=templateHarness('text',{SALES_PANEL_PASSWORD:'own-sales-password'}), draft=await h.prepare();
+  const sales={authorization:'Basic '+btoa('panel:own-sales-password')};
+  assert.equal((await accepted(await h.request(catalogPath,'POST',{},false,sales))).allowed,true);
+  const result=await accepted(await h.request('/api/messages','POST',{channel:'whatsapp',conversationId:h.chat.id,
+    to:h.chat.phone,...draft},false,sales));
+  assert.equal(result.role,'sales');
+  assert.equal(h.sends().length,1);
+  assert(!h.calls.some(c=>c.url.endsWith('/rpc/bormex_shipping_device')));
+});
+
+await test('A paid POST preserves the Meta billing or template rejection code and never falls back to a normal message',async()=>{
+  for(const code of [131042,141006,132001,132015,132016]){
+    const h=templateHarness('text'), previous=h.c.fetch;
+    h.c.fetch=async(input,options)=>{
+      const res=await previous(input,options);
+      return new URL(input).pathname.endsWith('/messages')
+        ? Response.json({error:{code,message:'private-provider-data'}},{status:400}) : res;
+    };
+    const res=await h.send(await h.prepare()), result=await res.json();
+    assert.equal(res.status,502);
+    assert.equal(result.code,code);
+    assert.equal(result.uncertain,false);
+    assert.match(result.error,[131042,141006].includes(code)?/pago/:/plantilla/);
+    assert(!JSON.stringify([result,h.errorLogs]).includes('private-provider-data'));
+    assert.equal(h.sends().length,1);
+    assert.equal(h.tables.bormex_messages.size,1);
+  }
+});
+
+await test('Support sends never retry on unknown status, never echo network details or convert an archive error into a rejection',async()=>{
+  for(const mode of ['timeout','missing','invalid','server','archive']){
+    const h=templateHarness('text',{TEST_SEND_EMPTY:mode==='missing',TEST_ARCHIVE_ERROR:mode==='archive'});
+    const previous=h.c.fetch;
+    h.c.fetch=async(input,options)=>{
+      const res=await previous(input,options);
+      if(!new URL(input).pathname.endsWith('/messages'))return res;
+      if(mode==='timeout')throw new Error('provider-private');
+      if(mode==='invalid')return new Response('provider-private');
+      if(mode==='server')return Response.json({error:{message:'provider-private',code:141006}},{status:500});
+      return res;
+    };
+    const res=await h.send(await h.prepare()), result=await res.json();
+    assert.equal(h.sends().length,1);
+    assert(!JSON.stringify([result,h.errorLogs]).includes('provider-private'));
+    if(mode==='archive'){
+      assert.equal(res.status,200);
+      assert(result.messages[0].id);
+      assert.match(result.historyError,/No lo reenvíes/);
+    }else{
+      assert.equal(res.status,502);
+      assert.equal(result.uncertain,true);
+      if(mode==='server')assert.equal(result.code,141006);
+    }
+  }
+});
 
 await test('Template catalog is private, omits examples, variable bodies, buttons and unapproved content',async()=>{
   const h=templateHarness('image',{SALES_PANEL_PASSWORD:'test-sales'});
@@ -2202,7 +2420,7 @@ await test("70h since the last customer message blocks media and text before Met
     assert.equal(problem.uncertain,false);
     assert.equal(problem.code,131047);
     assert.match(problem.error,/24 horas.*manualmente desde WhatsApp/i);
-    assert.doesNotMatch(problem.error,/plantilla/i);
+    assert.match(problem.error,/plantillas disponibles/i);
   }
   assert.deepEqual(h.tables.bormex_conversations.get(chat.id),before);
   assert.equal(h.tables.bormex_messages.size,count);
@@ -2249,7 +2467,7 @@ await test("Inconclusive WhatsApp history stays unknown and Meta still decides, 
   assert.equal(problem.uncertain,false);
   assert.equal(problem.code,131047);
   assert.match(problem.error,/24 horas.*manualmente desde WhatsApp/);
-  assert.doesNotMatch(problem.error,/plantilla/i);
+  assert.match(problem.error,/plantillas disponibles/i);
   assert(!problem.error.includes('untrusted'));
   assert.equal(denied.sends().length,1);
   assert.equal(denied.tables.bormex_messages.size,1);

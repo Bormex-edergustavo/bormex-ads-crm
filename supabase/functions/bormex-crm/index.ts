@@ -769,8 +769,13 @@ Deno.serve(async (req) => {
       return await adsFaqAdmin(req);
     }
 
-    if (pathname === "/api/whatsapp/media-templates" && req.method === "GET") {
-      return await templateCatalog(accessRole);
+    if (pathname === "/api/whatsapp/media-templates" && ["GET","POST"].includes(req.method)) {
+      // Never put a browser credential in the URL.
+      const body = req.method === "POST" ? await readJson(req).catch(() => null) : {};
+      if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => k !== "deviceToken")) {
+        throw new HttpError(400,"Vuelve a consultar las plantillas desde el chat.",false);
+      }
+      return await templateCatalog(accessRole,body.deviceToken);
     }
 
     if (pathname === "/api/messages/reaction" && req.method === "POST") {
@@ -1216,7 +1221,7 @@ function isPathAllowed(pathname: string, method: string, role: string) {
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
   if (pathname === "/api/stages" && ["GET", "POST"].includes(method)) return true;
   if (pathname === "/api/stages/chats" && method === "GET") return true;
-  if (method === "GET" && pathname === "/api/whatsapp/media-templates") return true;
+  if (["GET","POST"].includes(method) && pathname === "/api/whatsapp/media-templates") return true;
   if (method === "GET" && pathname === "/api/conversations/search") return true;
   if (method === "GET" && /^\/api\/conversations\/[^/]+\/(messages|window)$/.test(pathname)) return true;
   if (method === "GET" && /^\/api\/media\/(avatar|profile)\/[^/]+$/.test(pathname)) return true;
@@ -2595,7 +2600,7 @@ async function reactToMessage(body: any) {
 }
 
 const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
-const WHATSAPP_WINDOW_ERROR = "Terminó el plazo de 24 horas para responder desde el CRM. Envía el mensaje manualmente desde WhatsApp o espera a que el cliente vuelva a escribir.";
+const WHATSAPP_WINDOW_ERROR = "Terminó el plazo de 24 horas para enviar texto libre. Revisa las plantillas disponibles en el CRM o envía el mensaje manualmente desde WhatsApp.";
 
 function whatsappWindowState(inbound = 0, rejected = 0, now = Date.now()) {
   const expiry = inbound + WHATSAPP_WINDOW_MS;
@@ -2673,23 +2678,43 @@ async function readWhatsAppWindow(id: string) {
 }
 
 // Outside the service window a manual send must use a reviewed template.
-// Only static bodies with one photo/video header are supported. No arbitrary
-// text, URL, buttons or template components are accepted from the browser.
+// The two support replies use a fixed body only. Other approved templates
+// still need one photo/video header. Never take components from the browser.
+const SUPPORT_TEMPLATES = new Set(["bormex_atencion_consulta_v1", "bormex_revision_diseno_v1"]);
+
 function mediaTemplateAccess(role: string) {
   return !!Deno.env.get("PANEL_PASSWORD") && !dualhookRuntimeEnabled() &&
     (role === "ads" || (role === "sales" && !!Deno.env.get("SALES_PANEL_PASSWORD")));
 }
 
+// A fallback Sales login requires the same approved browser as a paid Flow.
+// Check again on send. This read cannot enroll a device or grant purchases.
+async function canUseTemplates(role: string, deviceToken?: unknown) {
+  if (mediaTemplateAccess(role)) return true;
+  if (role !== "sales" || !Deno.env.get("PANEL_PASSWORD") || dualhookRuntimeEnabled() ||
+      typeof deviceToken !== "string" || !/^[a-f0-9]{64}$/.test(deviceToken)) return false;
+  try {
+    const result = await supabaseFetch("/rest/v1/rpc/bormex_shipping_device", {
+      method:"POST", signal:AbortSignal.timeout(3500),
+      body:JSON.stringify({p_action:"check",p_hash:await sha256Hex(deviceToken),p_id:null}),
+    });
+    if (result.ok) return (await result.json())?.approved === true;
+  } catch { /* Do not log the browser credential or the RPC response. */ }
+  throw new HttpError(503,"No se pudo verificar este equipo. Vuelve a consultar las plantillas.",false);
+}
+
 function templateOption(row: any) {
-  if (!/^[a-z0-9_]{1,512}$/.test(row.name || "") || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(row.language || "") ||
-      !["UTILITY","MARKETING"].includes(row.category) || !Array.isArray(row.components) ||
-      row.components.length !== 2) return null;
-  const header = row.components.find((c:any) => c.type === "HEADER");
-  const body = row.components.find((c:any) => c.type === "BODY");
-  if (!["IMAGE","VIDEO"].includes(header?.format) || typeof body?.text !== "string" ||
+  if (typeof row?.name !== "string" || !/^[a-z0-9_]{1,512}$/.test(row.name) ||
+      typeof row.language !== "string" || !/^[a-z]{2,3}(_[A-Z]{2})?$/.test(row.language) ||
+      !["UTILITY","MARKETING"].includes(row.category) || !Array.isArray(row.components)) return null;
+  const textOnly = SUPPORT_TEMPLATES.has(row.name);
+  if (textOnly ? row.language !== "es_MX" || row.components.length !== 1 : row.components.length !== 2) return null;
+  const header = row.components.find((c:any) => c?.type === "HEADER");
+  const body = row.components.find((c:any) => c?.type === "BODY");
+  if ((!textOnly && !["IMAGE","VIDEO"].includes(header?.format)) || typeof body?.text !== "string" ||
       !body.text.trim() || body.text.includes("{{")) return null;
   return { name:row.name, language:row.language, category:row.category, status:row.status,
-    type:header.format.toLowerCase(), text:body.text };
+    type:textOnly ? "text" : header.format.toLowerCase(), text:body.text };
 }
 
 // Both checks must use the same WABA. Never expose the Graph response,
@@ -2729,17 +2754,21 @@ async function readMediaTemplates(name = "") {
 
 async function templateBilling() {
   const entities = await readTemplateAccount("health");
-  const waba = entities.find((e:any) => e.entity_type === "WABA");
+  const accounts = entities.filter((e:any) => e?.entity_type === "WABA");
   // A SIP, verification or phone limit is not evidence of a payment problem.
-  const payment = Array.isArray(waba?.errors) && waba.errors.find((e:any) =>
-    [141006,131042].includes(Number(e.error_code)));
-  if (payment) return {blocked:true,code:Number(payment.error_code)};
-  if (!waba?.can_send_message) throw new HttpError(503,"No se pudo verificar la facturación de WhatsApp. Vuelve a consultar.",false);
+  for (const entity of entities) {
+    const payment = Array.isArray(entity?.errors) && entity.errors.find((e:any) =>
+      [141006,131042].includes(Number(e?.error_code)));
+    if (payment) return {blocked:true,code:Number(payment.error_code)};
+  }
+  if (accounts.length !== 1 || accounts[0].can_send_message !== "AVAILABLE") {
+    throw new HttpError(503,"No se pudo confirmar que la cuenta de WhatsApp pueda enviar plantillas. Vuelve a consultar.",false);
+  }
   return {blocked:false,code:null};
 }
 
-async function templateCatalog(role: string) {
-  const allowed = mediaTemplateAccess(role);
+async function templateCatalog(role: string, deviceToken?: unknown) {
+  const allowed = await canUseTemplates(role,deviceToken);
   const [templates,billing] = allowed ? await Promise.all([readMediaTemplates(),templateBilling()]) : [[],null];
   const response = json({allowed, billing, templates:templates.filter((t:any)=>t.status==="APPROVED"),
     pending:[...new Set(templates.filter((t:any)=>t.status==="PENDING").map((t:any)=>t.type))]});
@@ -2748,25 +2777,35 @@ async function templateCatalog(role: string) {
 }
 
 async function confirmMediaTemplate(choice: any, chatId: string, to: string, media: any) {
-  if (!choice || choice.confirmed !== true || !/^[a-z0-9_]{1,512}$/.test(choice.name || "") ||
-      !media.id || media.id !== media.whatsappMediaId || !["image","video"].includes(media.type) ||
-      !media.storagePath || media.channel !== "whatsapp" || media.conversationId !== chatId) {
-    throw new HttpError(400,"Selecciona una foto o un video del chat y confirma la plantilla.",false);
+  if (choice?.confirmed !== true || typeof choice.name !== "string" || !/^[a-z0-9_]{1,512}$/.test(choice.name) ||
+      !validActionId(chatId) || !/^\d{7,15}$/.test(to)) {
+    throw new HttpError(400,"Revisa la conversación y confirma la plantilla de WhatsApp.",false);
+  }
+  const textOnly = SUPPORT_TEMPLATES.has(choice.name);
+  if (!textOnly && (!media.id || media.id !== media.whatsappMediaId || !["image","video"].includes(media.type) ||
+      !media.storagePath || media.channel !== "whatsapp" || media.conversationId !== chatId)) {
+    throw new HttpError(400,"Selecciona una foto o un video de este chat.",false);
   }
   const chat = await readItemById("conversations",chatId);
   if (chat?.id !== chatId || chat.channel !== "whatsapp" || normalizeWhatsAppEventPhone(chat.phone || chat.contactId) !== to) {
-    throw new HttpError(400,"Revisa el destinatario del archivo.",false);
+    throw new HttpError(400,"Revisa el destinatario de la plantilla.",false);
   }
   // Check status, category, content and language again after the upload. An
   // edited, paused or reclassified template requires a new explicit review.
   // Reread health at the last possible moment, including for older clients.
   const [options,billing] = await Promise.all([readMediaTemplates(choice.name),templateBilling()]);
   if (billing.blocked) throw new HttpError(409,
-    "Meta bloqueó las plantillas por un problema de pago de WhatsApp. Se conservó el archivo.", false, billing.code || 141006);
-  const current = options.find((t:any) =>
-    t.status==="APPROVED" && t.name === choice.name && t.language === choice.language &&
-    t.type === media.type && t.category === choice.category && t.text === choice.text);
-  if (!current) throw new HttpError(409,"La plantilla cambió o ya no está aprobada. Vuelve a elegirla.",false);
+    "Meta bloqueó las plantillas por un problema de pago de WhatsApp. Se conservó el borrador.", false, billing.code || 141006);
+  const matches = options.filter((t:any) => t.name === choice.name && t.language === choice.language);
+  const current = matches[0];
+  if (matches.length !== 1 || current.status !== "APPROVED" || current.type !== (textOnly ? "text" : media.type) ||
+      (choice.type !== undefined && choice.type !== current.type) ||
+      current.category !== choice.category || current.text !== choice.text) {
+    throw new HttpError(409,"La plantilla cambió o ya no está aprobada. Vuelve a elegirla.",false);
+  }
+  if (current.category === "MARKETING" && choice.recipientOptIn !== true) {
+    throw new HttpError(400,"Confirma el permiso del cliente para recibir esta plantilla de marketing.",false);
+  }
   return current;
 }
 
@@ -2774,20 +2813,30 @@ async function sendMediaTemplate(to: string, media: any, option: any) {
   const token = whatsappSendAccessToken();
   const phone = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
   if (!token || !phone) throw new HttpError(503,"Falta conectar WhatsApp para enviar la plantilla.",false);
-  const response = await postWhatsAppMessage(phone,token,{
-    messaging_product:"whatsapp", recipient_type:"individual", to, type:"template",
-    template:{name:option.name, language:{code:option.language},
-      components:[{type:"header",parameters:[{type:media.type,[media.type]:{id:media.id}}]}]},
-  },AbortSignal.timeout(25000));
-  const result = await response.json();
-  if (!response.ok) {
-    const code = Number(result.error?.code);
-    const reason = [132001,132015,132016].includes(code) ? "La plantilla no está disponible en Meta."
-      : [131042,141006].includes(code) ? "Revisa el método de pago de WhatsApp Business."
-      : "Meta rechazó el envío de la plantilla.";
-    throw new HttpError(502, reason + (code ? " Código " + code + "." : ""), response.status >= 500 || response.status === 408, code || undefined);
+  const unconfirmed = (code?:number) => new HttpError(502,"WhatsApp no confirmó el envío. Revisa el chat antes de reintentar.",true,code);
+  let response, result;
+  try {
+    response = await postWhatsAppMessage(phone,token,{
+      messaging_product:"whatsapp", recipient_type:"individual", to, type:"template",
+      template:{name:option.name, language:{code:option.language},
+        ...(option.type === "text" ? {} : {
+          components:[{type:"header",parameters:[{type:media.type,[media.type]:{id:media.id}}]}],
+        })},
+    },AbortSignal.timeout(25000));
+    result = await response.json();
+  } catch {
+    // The request may have reached Meta. No retry, fallback or raw network error.
+    throw unconfirmed();
   }
-  if (!result.messages?.[0]?.id) throw new HttpError(502,"No se pudo confirmar el envío. Revisa el chat antes de reintentar.",true);
+  const code = Number(result?.error?.code) || undefined;
+  if (!response.ok) {
+    if (response.status >= 500 || response.status === 408) throw unconfirmed(code);
+    const reason = [132001,132015,132016].includes(code || 0) ? "La plantilla no está disponible en Meta."
+      : [131042,141006].includes(code || 0) ? "Revisa el método de pago de WhatsApp Business."
+      : "Meta rechazó el envío de la plantilla.";
+    throw new HttpError(502, reason + (code ? " Código " + code + "." : ""), false, code);
+  }
+  if (!validActionId(result?.messages?.[0]?.id)) throw unconfirmed(code);
   return result.messages[0].id;
 }
 
@@ -2950,13 +2999,17 @@ async function sendCrmMessage(body: any, role = "") {
     throw new HttpError(400, "Selecciona el documento que quieres compartir.");
   }
   const useTemplate = body.mediaTemplate !== undefined;
-  if (useTemplate && !mediaTemplateAccess(role)) throw new HttpError(403,"Acceso no disponible para plantillas de WhatsApp.",false);
-  if (useTemplate && (channel !== "whatsapp" || textBody || body.replyToId !== undefined || shareLink || body.voice ||
-      !media.storagePath || !media.id || media.url)) {
-    throw new HttpError(400,"Envía solo un archivo con el texto aprobado, sin cita ni comentarios.",false);
+  if (useTemplate && !await canUseTemplates(role,body.mediaTemplate?.deviceToken)) {
+    throw new HttpError(403,"Abre el CRM en un equipo autorizado para enviar plantillas de WhatsApp.",false);
+  }
+  const textTemplate = useTemplate && SUPPORT_TEMPLATES.has(body.mediaTemplate?.name);
+  if (useTemplate && (channel !== "whatsapp" || textBody || body.replyToId !== undefined || shareLink || body.voice || media.url ||
+      (textTemplate ? media.type || media.storagePath || body.mediaType || body.media || body.attachments?.length
+        : !media.storagePath || !media.id))) {
+    throw new HttpError(400,"Envía solo la plantilla aprobada, sin cita, comentarios ni otros adjuntos.",false);
   }
   // Overlap the indexed lookup with file validation and quote resolution.
-  const windowHistory = channel === "whatsapp" && to && validActionId(conversationId) && (media.storagePath || body.replyToId)
+  const windowHistory = !useTemplate && channel === "whatsapp" && to && validActionId(conversationId) && (media.storagePath || body.replyToId)
     ? whatsappWindowHistory(conversationId,to) : null;
   if (media.storagePath) {
     const stored = await readCrmUpload(media.storagePath);
@@ -2971,7 +3024,7 @@ async function sendCrmMessage(body: any, role = "") {
     if (crossAppUpload) media.id = "";
     Object.assign(media, stored, { url: shareLink || (channel === "whatsapp" && media.id) ? "" : await signedCrmMediaUrl(media.storagePath) });
   }
-  if (!channel || !conversationId || !to || (!textBody && !media.url && !media.id && !shareLink)) {
+  if (!channel || !conversationId || !to || (!textTemplate && !textBody && !media.url && !media.id && !shareLink)) {
     throw new HttpError(400, "Faltan datos para enviar el mensaje.");
   }
   const target = body.replyToId === undefined ? null : await messageTarget(conversationId, body.replyToId);
@@ -3012,9 +3065,12 @@ async function sendCrmMessage(body: any, role = "") {
   let template;
   if (useTemplate) {
     template = await confirmMediaTemplate(body.mediaTemplate,conversationId,to,media);
-    const { inbound,rejected } = await (windowHistory || whatsappWindowHistory(conversationId,to));
-    if (whatsappWindowState(inbound,rejected).open !== false) {
-      throw new HttpError(409,"Actualiza el plazo de WhatsApp antes de enviar con plantilla.",false);
+    // A new inbound during the upload or approval check cancels the paid send.
+    const { inbound,rejected } = await whatsappWindowHistory(conversationId,to);
+    const {open} = whatsappWindowState(inbound,rejected);
+    if (open !== false) {
+      throw new HttpError(409,open ? "El cliente volvió a escribir. Pulsa Actualizar para responder sin plantilla."
+        : "No se pudo confirmar el plazo de WhatsApp. Pulsa Actualizar antes de enviar.",false);
     }
     textBody = template.text;
     await pauseAdsFaq(conversationId);
