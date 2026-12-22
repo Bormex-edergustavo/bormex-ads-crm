@@ -1,0 +1,76 @@
+/* Deliberately separate from read/unread counters. The controls reserve space
+   only when a recent bot transfer is waiting for someone to answer. */
+#crmView .crm-list-panel:has(> #salesWaiting:not([hidden])) {
+  grid-template-rows:64px 48px 47px auto minmax(0,1fr);
+}
+#crmView .crm-shell > .crm-thread-panel:has(> #salesAdvice:not([hidden])) {
+  grid-template-areas:"thread-header" "thread-search" "sales-help" "thread-messages" "thread-reply";
+  grid-template-rows:64px auto auto minmax(0,1fr) auto;
+}
+#shippingDialog #salesAdvice, #crmView .sales-notice[hidden] { display:none; }
+#crmView #salesAdvice { grid-area:sales-help; margin:6px 12px 0; }
+.sales-notice, #salesWaitingDialog [data-urgency] { --wait-background:#e7f6ef; --wait-ink:#046449; }
+#crmView .sales-notice[data-urgency="1"], #salesWaitingDialog [data-urgency="1"] { --wait-background:#fff2d9; --wait-ink:#874503; }
+#crmView .sales-notice[data-urgency="2"], #salesWaitingDialog [data-urgency="2"] { --wait-background:#ffede7; --wait-ink:#9a351e; }
+#crmView button.sales-notice {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin:0 14px 7px;
+  text-align:left; font:inherit; color:var(--wait-ink); background:var(--wait-background);
+  border:0; border-radius:14px; min-width:0; box-shadow:none; transform:none;
+}
+#crmView .sales-notice > svg { margin:0; width:18px; height:18px; flex:none; }
+#crmView .sales-notice span { min-width:0; flex:1; }
+#crmView .sales-notice :is(strong,small) {
+  display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:13px; line-height:18px;
+}
+#crmView .sales-notice small { font-size:12px; line-height:16px; }
+#crmView .sales-notice:hover, #salesWaitingDialog button:hover { filter:brightness(.97); }
+#crmView .sales-notice:focus-visible, #salesWaitingDialog button:focus-visible {
+  outline:2px solid var(--bx-tint,#00775c); outline-offset:-2px;
+}
+#salesWaitingDialog {
+  box-sizing:border-box; color:var(--bx-ink,#182b3b); border:0; border-radius:24px;
+  background:#fff; width:min(500px,calc(100vw - 22px)); max-width:none;
+  max-height:88vh; max-height:88dvh; margin:auto; padding:0; box-shadow:var(--bx-pop); overflow:hidden;
+}
+#salesWaitingDialog[open] { display:flex; flex-direction:column; }
+#salesWaitingDialog::backdrop { background:#162e3f55; }
+#salesWaitingDialog header { display:flex; align-items:center; gap:14px; padding:19px 20px 6px; }
+#salesWaitingDialog header div { flex:1; min-width:0; }
+#salesWaitingDialog header small { color:#00765b; font-size:12px; font-weight:650; }
+#salesWaitingDialog h2 {
+  margin:4px 0; line-height:1.2; font-size:21px; letter-spacing:-.035em; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
+}
+#salesWaitingDialog header button {
+  border-radius:50%; display:grid; place-items:center; background:#eff3f5; color:#52677a;
+  width:36px; height:36px; padding:0; flex:none; border:0; box-shadow:none;
+}
+#salesWaitingDialog header button svg { width:17px; height:17px; }
+#salesWaitingDialog [data-wait-content] { overflow-y:auto; overscroll-behavior:contain; padding:0 18px 16px; }
+#salesWaitingDialog p { margin:0 2px 12px; color:#536576; font-size:13px; line-height:1.45; }
+#salesWaitingDialog .sales-wait-list button {
+  display:flex; width:100%; justify-content:space-between; align-items:center; gap:12px;
+  color:inherit; text-align:left; padding:12px 4px; background:white; box-shadow:none;
+  border:0; border-top:1px solid #e5e9eb; font-size:15px; border-radius:0; transform:none;
+}
+#salesWaitingDialog .sales-wait-list span:first-child { min-width:0; }
+#salesWaitingDialog .sales-wait-list strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#salesWaitingDialog .sales-wait-list span:last-child { flex:none; text-align:right; }
+#salesWaitingDialog .sales-wait-list small { display:block; color:#516577; font-size:12px; font-weight:450; line-height:17px; margin-top:4px; }
+#salesWaitingDialog .sales-wait-list b {
+  font-size:11px; padding:4px 9px; background:var(--wait-background); color:var(--wait-ink); border-radius:20px;
+}
+#salesWaitingDialog .sales-advice-card { background:#f3f6f8; padding:15px; border-radius:14px; line-height:1.45; }
+#salesWaitingDialog .sales-advice-card strong { font-size:15px; }
+#salesWaitingDialog .sales-advice-card p { margin:6px 0 0; }
+#salesWaitingDialog h3 { color:#00664c; font-size:13px; margin:16px 0 5px; }
+#salesWaitingDialog blockquote { user-select:text; text-align:left; margin:0; font-size:15px; }
+#salesWaitingDialog .sales-return {
+  display:block; background:#007559; color:#fff; font-size:14px; font-weight:600; width:100%; border:0;
+  border-radius:14px; margin:15px auto 0; min-height:44px; box-shadow:none;
+}
+@media (max-width:760px) {
+  #crmView .crm-list-panel:has(> #salesWaiting:not([hidden])) {
+    grid-template-rows:60px 50px 53px auto minmax(0,1fr);
+  }
+  #crmView #salesAdvice { margin:4px 8px 0; }
+}
