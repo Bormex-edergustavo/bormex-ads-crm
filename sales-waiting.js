@@ -10,7 +10,15 @@ window.crmSalesWaiting = (function createSalesWaiting(){
   let boardRef, heading="", active="", detail="", stale=false, timer, lastBody="";
   const categories={humano:"Pide asesor",nota:"Revisar pedido",pago:"Revisión de pago",comprobante:"Revisar comprobante"};
   const delivery=/^(?:no_entregado|rechazo|acuse_pendiente|registro_tras_envio|antes_de_envio|configuracion_envio|entrega)$/;
+  function context(row) {
+    const p=row.pedido;
+    if(!p||!["Llaveros 3D","Pines de Resina","Imanes Bordados"].includes(p.producto))return "";
+    const qty=(n,unit)=>Number.isSafeInteger(n)&&n>0&&n<100000?n+" "+unit:"";
+    return [p.producto,qty(p.piezas,"piezas"),qty(p.modelos,p.modelos===1?"diseño":"diseños"),
+      row.precioEnviado===true?"Precio enviado":""].filter(Boolean).join(" · ");
+  }
   function topic(row) {
+    if(row.revision===true&&!delivery.test(row.reason))return "Revisar respuesta";
     if (delivery.test(row.reason)) return "Revisar entrega";
     if (Object.hasOwn(categories,row.reason)) return categories[row.reason];
     const text=normalizeInboxSearch(messageTools.lastText(row.chat));
@@ -37,6 +45,7 @@ window.crmSalesWaiting = (function createSalesWaiting(){
       b.level-a.level || b.priority-a.priority || Date.parse(a.row.since)-Date.parse(b.row.since));
   }
   function preview(row) {
+    if(row.revision===true&&!delivery.test(row.reason))return ["Respuesta por verificar","Compruebe las partes que sí se enviaron y la última solicitud antes de responder. No repita los archivos.",""];
     if (delivery.test(row.reason)) return ["Entrega por verificar","Revise los acuses y los adjuntos en el hilo antes de contestar. Evite duplicar mensajes.",""];
     const messages=messageTools.history(row.chat.id)
       .filter(m=>m.conversationId===row.chat.id && m.direction==="inbound" && !m.reaction && m.type!=="reaction"
@@ -99,6 +108,7 @@ window.crmSalesWaiting = (function createSalesWaiting(){
       return `<button type="button" data-wait-id="${escapeHtml(chat.id)}" data-urgency="${level}">
         <span><strong>${escapeHtml(getConversationDisplayName(chat)||"Contacto")}</strong>
         ${row.stageName!==heading?`<small>${escapeHtml(row.stageName)}</small>`:""}
+        ${context(row)?`<small>${escapeHtml(context(row))}</small>`:""}
         <small>${escapeHtml(channel)} · ${escapeHtml(reason)}${repeat}</small></span>
         <span><b>${duration[level]}</b><small>${escapeHtml(label)}</small></span>
       </button>`;
@@ -110,6 +120,7 @@ window.crmSalesWaiting = (function createSalesWaiting(){
     const since=shortDate.format(new Date(row.since));
     return `<p>${escapeHtml(getChannelLabel(row.chat.channel))} · En espera desde ${escapeHtml(since)} (CDMX)</p>
       <section class="sales-advice-card"><strong>${escapeHtml(summary)}</strong>
+        ${!stale&&context(row)?`<p>Última referencia del bot · ${escapeHtml(context(row))}</p><p>Confirme las cantidades y los cambios en el chat antes de hacer la nota.</p>`:""}
         <p>${escapeHtml(stale?"Compruebe la última actualización del chat.":check)}</p>
         ${suggestion && !stale ? `<h3>Respuesta sugerida</h3><blockquote>${escapeHtml(suggestion)}</blockquote>`:""}
       </section><button type="button" class="sales-return" data-wait-close>Volver al chat</button>`;
@@ -175,7 +186,7 @@ window.crmSalesWaiting = (function createSalesWaiting(){
     for (const row of Array.isArray(board.salesWaiting)?board.salesWaiting:[]) {
       const chat=row?.chat;
       if (!chat?.id || !stages.get(row.stageId) || (board.assignments[chat.id]||board.defaultStageId)!==row.stageId
-        || !(row.stageId==="interested" || (row.stageId==="new" && row.reason==="no_entregado" && chat.channel==="whatsapp"))
+        || !(row.stageId==="interested" || (row.stageId==="new" && (row.revision===true || (row.reason==="no_entregado" && chat.channel==="whatsapp"))))
         || !["whatsapp","messenger","instagram"].includes(chat.channel)
         || !Number.isSafeInteger(row.inbound) || row.inbound<1 || !Number.isFinite(Date.parse(row.since))
         || !Number.isFinite(Date.parse(row.latestAt))) continue;
