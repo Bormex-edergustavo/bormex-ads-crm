@@ -44,9 +44,9 @@ begin
     then raise exception 'other devices'; end if;
   result := public.bormex_stage_board();
   if board->'counts' is distinct from result->'counts' or
-     (board#>>array['unanswered',home])::int - (result#>>array['unanswered',home])::int <> 2 or
+     (board#>>array['unanswered',home])::int - (result#>>array['unanswered',home])::int <> 1 or
      (board#>>array['unansweredByChannel','whatsapp',home])::int -
-       (result#>>array['unansweredByChannel','whatsapp',home])::int <> 2 then raise exception 'totals'; end if;
+       (result#>>array['unansweredByChannel','whatsapp',home])::int <> 1 then raise exception 'totals'; end if;
   preview := public.bormex_stage_chats(home,'whatsapp',cid,0,1);
   if preview#>>'{conversations,0,unansweredCount}' is distinct from '0'
     or preview#>>'{conversations,0,unread}' is distinct from '0' then raise exception 'preview'; end if;

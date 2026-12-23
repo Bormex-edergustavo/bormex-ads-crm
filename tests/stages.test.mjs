@@ -12,8 +12,8 @@ const makeBoard = () => ({
   defaultStageId: "new",
   assignments: { old: "order" },
   counts: { new: 2, order: 1 },
-  unanswered: { new: 12, order: 0 },
-  unansweredByChannel: { whatsapp: { new: 2 }, messenger: { new: 10 } },
+  unanswered: { new: 2, order: 0 },
+  unansweredByChannel: { whatsapp: { new: 1 }, messenger: { new: 1 } },
   countsByChannel: { whatsapp: { new: 1, order: 1 }, messenger: { new: 1 } },
 });
 
@@ -69,8 +69,8 @@ test("Stage totals stay global while the channel filter narrows just the inbox",
   await h.flush();
   const bar = h.get("stageFilters").innerHTML;
   assert.equal(h.calls.length, 1);
-  assert.match(bar, /Nuevos · 2 contactos · 12 mensajes sin contestar/);
-  assert.match(bar, /Pedidos · 1 contacto · 0 mensajes sin contestar/);
+  assert.match(bar, /Nuevos · 2 contactos · 2 contactos por atender/);
+  assert.match(bar, /Pedidos · 1 contacto · 0 contactos por atender/);
   assert.doesNotMatch(bar, /data-stage-filter="(?:all|)"/);
   assert.equal(h.context.getConversationRows().length, 2);
   h.get("crmChannelFilter").value = "whatsapp";
@@ -86,13 +86,14 @@ test("Absent totals aren't zeros, and a single refresh handles a burst of messag
   const h = harness();
   delete h.board.unanswered;
   await h.ui.refresh();
-  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · Total de mensajes sin contestar no disponible/);
-  h.board.unanswered = {new:11234,order:1};
+  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · Total de contactos por atender no disponible/);
+  h.board.counts.order = 16094;
+  h.board.unanswered = {new:1,order:11234};
   for(let i=0;i<6;i++) h.ui.requestTotals();
   await h.flush();
   assert.equal(h.calls.length,2);
-  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · 11,234 mensajes sin contestar/);
-  assert.match(h.get("stageFilters").innerHTML, /Pedidos · 1 contacto · 1 mensaje sin contestar/);
+  assert.match(h.get("stageFilters").innerHTML, /Pedidos · 16,094 contactos · 11,234 contactos por atender/);
+  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · 1 contacto por atender/);
   h.ui.requestTotals();
   h.ui.reset();
   await h.flush();
@@ -113,29 +114,39 @@ test("A message arriving during a pending board fetch schedules a fresh count", 
   await reading;
   await h.flush();
   assert.equal(h.calls.length,2);
-  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · 0 mensajes sin contestar/);
+  assert.match(h.get("stageFilters").innerHTML, /Nuevos · 2 contactos · 0 contactos por atender/);
 });
 
-test("The preview lists pending messages on a chat even after it has been read", async () => {
+test("The stage counts a contact once while the preview keeps their exact pending messages", async () => {
   const h = harness();
-  h.board.unanswered.order=7;
+  h.board.unanswered.order=1;
+  let messages=7;
   await h.ui.refresh();
   const api = h.context.api;
   h.context.api = async (...args) => {
     const page = await api(...args);
-    if (page.conversations) Object.assign(page.conversations[0], {unread:0, unansweredCount:h.board.unanswered.order});
+    if (page.conversations) Object.assign(page.conversations[0], {unread:0, unansweredCount:messages});
     return page;
   };
   const filters=h.get("stageFilters");
   filters.handlers.pointerover({target:filters.children[1],pointerType:"mouse"});
   await h.flush();
   assert.match(h.get("stagePreviewPages").children[0].innerHTML,/7 mensajes sin contestar/);
-  assert.match(h.get("stagePreviewCount").innerHTML,/7 mensajes sin contestar/);
+  const summary=h.get("stageFilters").innerHTML;
+  assert.match(summary,/Pedidos · 1 contacto · 1 contacto por atender/);
+  assert.match(h.get("stagePreviewCount").innerHTML,/1 contacto por atender/);
+  messages++;
+  h.ui.requestTotals();
+  await h.flush();
+  assert.match(h.get("stageFilters").innerHTML,/Pedidos · 1 contacto · 1 contacto por atender/);
+  assert.match(h.get("stagePreviewPages").children[0].innerHTML,/8 mensajes sin contestar/);
+  assert.match(h.get("stagePreviewCount").innerHTML,/1 contacto por atender/);
+  messages=0;
   h.board.unanswered.order=0;
   h.ui.requestTotals();
   await h.flush();
   assert.doesNotMatch(h.get("stagePreviewPages").children[0].innerHTML,/stage-preview-unanswered/);
-  assert.match(h.get("stagePreviewCount").innerHTML,/0 mensajes sin contestar/);
+  assert.match(h.get("stagePreviewCount").innerHTML,/0 contactos por atender/);
 });
 
 test("Main search finds older chats outside a fully loaded stage and handles accents", async () => {

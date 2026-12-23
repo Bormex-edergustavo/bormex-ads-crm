@@ -81,8 +81,13 @@ Las transiciones de la bandeja, Guías y Confirmaciones respetan la preferencia
 del sistema para reducir el movimiento. Una actualización de fondo conserva
 el punto de lectura y no repite la entrada del historial.
 
+La barra de estatus muestra el total de contactos y cuántos están por atender
+en todos los canales. Cada chat con uno o más mensajes sin contestar cuenta
+una vez. En la vista previa, la fila de cada contacto conserva el número de
+mensajes sin contestar.
+
 En el menú **⋮** de cada chat, **Marcar como leído** retira el aviso de
-lectura y los mensajes pendientes de respuesta del estatus para todo el equipo.
+lectura y quita al contacto de los pendientes del estatus para todo el equipo.
 Abrir el chat conserva los pendientes. Agregar o cambiar una reacción propia
 en el último mensaje recibido aplica esa misma lectura cuando el CRM confirma
 el emoji. Se verifica que la conversación no haya recibido mensajes nuevos

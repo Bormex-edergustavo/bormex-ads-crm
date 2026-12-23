@@ -47,7 +47,7 @@ window.crmStages = (() => {
   const contactsIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/></svg>';
   const messageIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6l-4 4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H7ZM7 9h10M7 13h6"/></svg>';
   const figure = n => n === null ? "—" : format.format(n);
-  const pendingLabel = n => `${figure(n)} ${n === 1 ? "mensaje" : "mensajes"} sin contestar`;
+  const pendingMessagesLabel = n => `${figure(n)} ${n === 1 ? "mensaje" : "mensajes"} sin contestar`;
 
   // Both the bar and the preview cover all channels, even when the inbox is filtered.
   function stageTotals(id) {
@@ -57,16 +57,18 @@ window.crmStages = (() => {
       return Number.isSafeInteger(map[id]) && map[id] >= 0 ? map[id] : null;
     }
     const contacts = value(data.counts);
-    const unanswered = value(data.unanswered);
+    // The board counts each pending conversation once. Rows retain their message counts.
+    const pendingContacts = value(data.unanswered);
     return [
       { key: "contacts", icon: contactsIcon, count: contacts, label: `${figure(contacts)} ${contacts === 1 ? "contacto" : "contactos"}` },
-      { key: "unanswered", icon: messageIcon, count: unanswered, label: pendingLabel(unanswered) },
+      { key: "unanswered", icon: messageIcon, count: pendingContacts,
+        label: `${figure(pendingContacts)} ${pendingContacts === 1 ? "contacto" : "contactos"} por atender` },
     ];
   }
 
   function describeTotal({ key, count, label }) {
     if (count !== null) return label;
-    return key === "contacts" ? "Total de contactos no disponible" : "Total de mensajes sin contestar no disponible";
+    return key === "contacts" ? "Total de contactos no disponible" : "Total de contactos por atender no disponible";
   }
 
   function counter(total) {
@@ -511,7 +513,7 @@ window.crmStages = (() => {
     const label = getConversationDisplayName(chat) || "Contacto";
     const pending = chat.unansweredCount;
     const badge = Number.isSafeInteger(pending) && pending > 0
-      ? `<span class="stage-preview-unanswered" title="${pendingLabel(pending)}" role="img" aria-label="${pendingLabel(pending)}">${messageIcon}${figure(pending)}</span>` : "";
+      ? `<span class="stage-preview-unanswered" title="${pendingMessagesLabel(pending)}" role="img" aria-label="${pendingMessagesLabel(pending)}">${messageIcon}${figure(pending)}</span>` : "";
     return `<div role="option" id="stageChat${index}" data-preview-index="${index}"
         aria-posinset="${index + 1}" aria-setsize="${peek.total}" aria-selected="false">
       ${renderConversationAvatar(chat)}

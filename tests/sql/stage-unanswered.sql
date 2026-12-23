@@ -25,7 +25,7 @@ declare
   chats jsonb;
   expected record;
   contact_path text[];
-  message_path text[];
+  pending_path text[];
 begin
   if home is null or rev is null or not (before_board ?& array['counts','countsByChannel','unanswered','unansweredByChannel']) then
     raise exception 'Missing board metadata or counters';
@@ -52,7 +52,7 @@ begin
     case step
     when 'empty' then null;
     when 'initial batch' then
-      -- Two distinct incoming messages in the same second are two questions.
+      -- Two questions in one second are still one contact on the board.
       insert into public.bormex_messages(id,data)
       select marker||suffix, jsonb_build_object('id',marker||suffix,'conversationId',cid,'channel',channel,
         'direction',direction,'status',status,'text',suffix,'at',to_char(base_time + seconds * interval '1 second',iso))
@@ -128,23 +128,23 @@ begin
       with fixtures(channel,stage,pending) as (
         values ('whatsapp',wa_stage,wa_pending),('messenger',home,ms_pending),('instagram',home,0)
       ), stages as (select distinct unnest(array[home,destination]) as stage)
-      select s.stage,c.channel,count(f.channel) as contacts,coalesce(sum(f.pending),0) as pending
+      select s.stage,c.channel,count(f.channel) as contacts,count(f.channel) filter (where f.pending>0) as pending
       from stages s cross join (values ('all'),('whatsapp'),('messenger'),('instagram')) c(channel)
       left join fixtures f on f.stage=s.stage and (c.channel='all' or c.channel=f.channel)
       group by s.stage,c.channel
     loop
       if expected.channel='all' then
         contact_path := array['counts',expected.stage];
-        message_path := array['unanswered',expected.stage];
+        pending_path := array['unanswered',expected.stage];
       else
         contact_path := array['countsByChannel',expected.channel,expected.stage];
-        message_path := array['unansweredByChannel',expected.channel,expected.stage];
+        pending_path := array['unansweredByChannel',expected.channel,expected.stage];
       end if;
       if coalesce((board#>>contact_path)::bigint,0) - coalesce((before_board#>>contact_path)::bigint,0) <> expected.contacts then
         raise exception '% / %: contact count delta should be %',step,expected.channel,expected.contacts;
       end if;
-      if coalesce((board#>>message_path)::bigint,0) - coalesce((before_board#>>message_path)::bigint,0) <> expected.pending then
-        raise exception '% / %: unanswered delta should be %',step,expected.channel,expected.pending;
+      if coalesce((board#>>pending_path)::bigint,0) - coalesce((before_board#>>pending_path)::bigint,0) <> expected.pending then
+        raise exception '% / %: pending contact delta should be %',step,expected.channel,expected.pending;
       end if;
     end loop;
     -- Limit whole-inbox text searches while holding a test transaction.
