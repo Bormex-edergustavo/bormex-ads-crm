@@ -1651,6 +1651,15 @@ function createChatComposer({
 
   return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, prepareShippingFlow, syncShippingFlow, hasFiles: () => !!active?.items.some(it => it.file),
     observeWindow(messages) {
+      // Update a quoted placeholder in place without touching the draft.
+      const reply = active?.reply;
+      if (reply?.channel === "whatsapp") {
+        const row = messages.find(m => m.id === reply.id && m.conversationId === reply.conversationId && m.channel === reply.channel);
+        if (row) {
+          const preview = previewMessage(row) || "Mensaje";
+          if (preview !== reply.preview) { reply.preview = preview; renderQuote(); }
+        }
+      }
       replyWindow.observe(messages);
       messenger.observe(messages);
     }, recoveryActions: replyWindow.actions };

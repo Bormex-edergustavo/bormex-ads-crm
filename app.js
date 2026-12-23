@@ -2156,6 +2156,7 @@ function crmIcon(name) {
   const paths = {
     shipping: '<path d="M2 17V5a1 1 0 0 1 1-1h11v13H8M2 17h2m10-9h4l4 5v4h-2m-4 0h-2M18 8v5h4"/><circle cx="6" cy="17" r="2.3"/><circle cx="18" cy="17" r="2.3"/>',
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
     preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
     purchase: '<path d="m3 6 3-3h12l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6h18M8 10a4 4 0 0 0 8 0"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
@@ -2982,10 +2983,13 @@ function renderCrm({ listOnly = false } = {}) {
       const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
       const shippingFlow = outbound && message.channel === "whatsapp" && message.shippingFlow === true;
-      const contentKey = escapeHtml(JSON.stringify([message.text, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
-      return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
+      const notice = messageTools.whatsAppNotice(message);
+      const showNotice = notice && !message.attachments?.length;
+      const contentKey = escapeHtml(JSON.stringify([message.text, notice, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
+      return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}${showNotice ? " is-wa-notice" : ""}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
-        ${message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
+        ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<div><strong>${escapeHtml(notice)}</strong> Revisa el chat en WhatsApp Business.</div></div>` : ""}
+        ${!notice && message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${shippingFlow ? '<span class="shipping-flow-cta">Completar datos</span>' : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
         ${chatComposer.recoveryActions(message)}
@@ -3536,6 +3540,7 @@ function shippingMessages(id, channel, older = []) {
       rows.delete(message.id);
       continue;
     }
+    if (message.type === "unsupported" && messageTools.whatsAppNotice(message)) continue;
     if (hidden.has(message.id) || typeof message.text !== "string" || !message.text.trim()) continue;
     const {id:messageId, conversationId, direction, text, at, type} = message;
     rows.set(messageId, {id:messageId, conversationId, direction, text, at, type, manualOnly:message.manualOnly===true});
@@ -3989,6 +3994,21 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
   const existingTime = newestRecordTime(existing, dateFields);
   const incomingTime = newestRecordTime(incoming, dateFields);
   const merged = incomingTime < existingTime ? { ...incoming, ...existing } : { ...existing, ...incoming };
+  // A slow history page can carry the old placeholder even after the
+  // live inbox supplied the original message. Keep the verified content
+  // in both arrival orders, while still merging receipts and reactions.
+  if ((existing.type === "unsupported" || incoming.type === "unsupported") &&
+      existing.channel === "whatsapp" && incoming.channel === "whatsapp" &&
+      existing.conversationId === incoming.conversationId && existing.direction === incoming.direction) {
+    const empty = row => messageTools.whatsAppNotice(row) && !row.attachments?.length;
+    const original = empty(existing) ? incoming : empty(incoming) ? existing : null;
+    if (original && !empty(original) && (original.text || original.attachments?.length)) {
+      merged.text = original.text || "";
+      merged.attachments = original.attachments || [];
+      merged.type = original.type;
+      if (!original.unsupportedInfo) delete merged.unsupportedInfo;
+    }
+  }
   // The form indicator is removed from the complete chat row when seen.
   // Never resurrect it from an older page merged after that update.
   if (dateFields.includes("lastAt") && (existing.shippingFormAt || incoming.shippingFormAt)) {

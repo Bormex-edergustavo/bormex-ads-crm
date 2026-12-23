@@ -406,6 +406,14 @@ body[data-view="reviews"] .topbar-actions .secondary-button:hover { color: var(-
   box-shadow: 0 1px 2px #1734440b, inset 0 0 0 1px #00755a0f;
 }
 #crmView .message-bubble::before { content: none; }
+#crmView .message-bubble.is-wa-notice {
+  border-radius: 14px; background: #f8fbfbe6; color: var(--bx-muted); box-shadow: var(--bx-relief);
+}
+#crmView .wa-notice {
+  display: flex; align-items: flex-start; gap: 8px; max-width: 345px; font-size: 13px; line-height: 1.42;
+}
+#crmView .wa-notice svg { flex: 0 0 18px; height: 18px; color: var(--bx-tint); }
+#crmView .wa-notice strong { display: block; color: #304756; font-weight: 600; }
 #crmView .message-bubble:has(+ .inbound).inbound { border-bottom-left-radius: 10px; }
 #crmView .message-bubble:has(+ .outbound).outbound { border-bottom-right-radius: 10px; }
 #crmView .inbound + .message-bubble.inbound { border-top-left-radius: 10px; }

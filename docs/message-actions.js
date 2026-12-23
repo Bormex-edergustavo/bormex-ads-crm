@@ -24,11 +24,13 @@ const messageActions = (() => {
   let conversation, messages = new Map(), nodes = new Map(), open, press, flash, generation = 0;
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
-  function preview(message = {}) {
+  function preview(message = {}, quoteChannel) {
     if (messageTools.isRevoke(message)) return "";
     if (messageTools.isHidden(message)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
-    let text = String(message.text || "").trim().replace(/\s+/g, " ");
+    const notice = messageTools.whatsAppNotice(message, quoteChannel);
+    if (notice && !attachment) return notice;
+    let text = notice ? "" : String(message.text || "").trim().replace(/\s+/g, " ");
     const placeholder = text.match(/^\[(\w+)\]$/)?.[1]?.toLowerCase();
     const type = String(attachment?.type || placeholder || message.type || "").toLowerCase();
     const label = Object.hasOwn(labels, type) ? labels[type] : "";
@@ -65,7 +67,7 @@ const messageActions = (() => {
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
     const deleted = messageTools.isDeleted(original) || messageTools.isDeleted(message.replyTo);
     const excerpt = messageTools.isRemoved(id) || deleted ? "Mensaje eliminado" :
-      original?.text || original?.type || original?.attachments?.length ? preview(original) : "Carga mensajes anteriores para ver la cita";
+      original?.text || original?.type || original?.attachments?.length ? preview(original, message.channel) : "Carga mensajes anteriores para ver la cita";
     return `<button type="button" class="message-quote ${original?.direction === "outbound" ? "from-self" : ""}" ${deleted ? "disabled" : 'title="Ir al mensaje original"'}>
       <strong dir="auto">${escapeHtml(author)}</strong><bdi dir="auto">${escapeHtml(excerpt)}</bdi>
     </button>`;

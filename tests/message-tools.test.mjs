@@ -398,3 +398,87 @@ test("The first ten recipients are recent conversations across channels, without
   assert.equal(actions.contactMatches(saved,"522233"),true);
   assert.equal(actions.contactMatches(saved,"nadie"),false);
 });
+
+const oldNotice = "Mensaje no disponible en el CRM. Pide al cliente que lo reenvíe como texto o archivo.";
+const unavailable = {...message, id:"wamid.test", type:"unsupported", text:oldNotice, attachments:[], unsupportedInfo:{code:131060}};
+
+test("Los avisos de WhatsApp se identifican en el hilo, citas y resúmenes sin reenviarlos ni usarlos en Guías", () => {
+  const {actions,ui,ctx} = mount();
+  ctx.inboxSearch = {contextRows:()=>[]};
+  const shipping = runInNewContext(app.slice(app.indexOf("function shippingMessages("),app.indexOf("function shippingHistory(")) + "\nshippingMessages", ctx);
+  const chat = {id:"c",name:"Cliente",channel:"whatsapp",lastAt:message.at,unread:1,lastMessage:"[unsupported]"};
+  for (const [code,text,expected] of [
+    [131060,oldNotice,/WhatsApp aún no entregó/],
+    ["131051","[unsupported]",/no es compatible/],
+    [null,"",/no está disponible/],
+  ]) {
+    const row = {...unavailable,text,unsupportedInfo:{code}};
+    ctx.state.messages = [row];
+    assert.equal(actions.threadRows(actions.history("c")).length,1);
+    assert.equal(actions.canForward(row),false);
+    assert.equal(actions.canRemove(row),true);
+    assert.equal(shipping("c","whatsapp").length,0);
+    assert.match(actions.lastText(chat),expected);
+    assert.match(ui.preview(row),expected);
+    ui.sync(chat,[row]);
+    assert.match(ui.quote({...message,replyToId:row.id}),expected);
+    ui.sync(chat,[]);
+    assert.doesNotMatch(ui.quote({...message,replyTo:{...row,channel:undefined,unsupportedInfo:undefined}}),/Pide al cliente|\[unsupported\]/);
+    actions.save(row,true);
+    assert.equal(actions.lastText(chat),"Mensaje eliminado");
+    actions.save(row,false);
+    assert.match(actions.lastText(chat),expected);
+    assert.equal(chat.unread,1);
+  }
+});
+
+test("Los textos auténticos, las leyendas y los mensajes simultáneos se conservan", () => {
+  const {actions,ui,ctx}=mount();
+  for (const row of [
+    {...message,type:"text",text:oldNotice}, {...message,type:"text",text:"[unsupported]"},
+    {...unavailable,text:"Consulta real"}, {...unavailable,channel:"messenger"},
+    {...unavailable,type:"image",attachments:[{type:"image"}]},
+  ]) {
+    assert.equal(actions.whatsAppNotice(row),"");
+    assert.equal(actions.bodyText(row),row.text);
+    assert.equal(actions.canForward(row),true);
+  }
+  const file = {...unavailable,attachments:[{type:"image",caption:"Medidas"}]};
+  assert.equal(actions.canForward(file),true);
+  assert.equal(actions.bodyText(file),"Medidas");
+  assert.equal(ui.preview(file),"📷 Foto · Medidas");
+  ctx.state.messages = [unavailable,{...message,type:"text",text:"[unsupported]"}];
+  const chat = {id:"c",channel:"whatsapp",lastAt:message.at,lastMessage:"[unsupported]"};
+  assert.equal(actions.lastText(chat),"[unsupported]");
+  assert.match(actions.lastText({...chat,lastMessageId:unavailable.id}),/WhatsApp aún no entregó/);
+});
+
+test("Una entrega tardía reemplaza el aviso una sola vez y una respuesta vieja no oculta el contenido", () => {
+  const {actions,ui,ctx}=mount();
+  const merge = runInNewContext(app.slice(app.indexOf("function mergeRemoteRows("),app.indexOf("function persistAndRender(")) + "\nmergeRemoteRows",ctx);
+  const chat = {id:"c",name:"Cliente",channel:"whatsapp",lastAt:message.at,lastMessage:oldNotice,lastMessageId:unavailable.id};
+  const pending = {...unavailable,reactionVersion:3,reactions:{outbound:"👍"}};
+  for (const row of [
+    {...message,id:unavailable.id,type:"text",text:"Cotización para 50",attachments:[]},
+    {...message,id:unavailable.id,type:"image",text:"[image]",attachments:[{type:"image",id:"10"}]},
+  ]) {
+    let rows=merge([pending],[row],["at"]);
+    for (let i=0;i<2;i++) {
+      assert.equal(rows.length,1);
+      const [got] = rows;
+      assert.equal(got.type,row.type);
+      assert.equal(got.text,row.text);
+      assert.equal(got.attachments,row.attachments);
+      assert.equal(got.unsupportedInfo,undefined);
+      assert.equal(got.reactions.outbound,"👍");
+      assert.equal(actions.canForward(got),true);
+      ctx.state.messages=rows;
+      assert.equal(actions.lastText(chat),row.text);
+      ui.sync(chat,rows);
+      assert.doesNotMatch(ui.quote({...message,replyTo:pending}),/Pide al cliente|aún no entregó/);
+      rows=merge(rows,[pending],["at"]);
+    }
+    const deleted = merge(rows,[{id:row.id,deleted:true}],["at"]);
+    assert.equal(merge(deleted,[row],["at"])[0].text,"");
+  }
+});

@@ -38,6 +38,19 @@ const messageTools = (() => {
     return m.text === "[revoke]" && legacySource &&
       !m.attachments?.length && !m.replyToId && !m.replyTo;
   }
+  // Only a typed WhatsApp record can carry the provider placeholder.
+  // A person may send either string as literal text. Never forward the
+  // CRM instruction, including as a caption if the file arrived first.
+  const legacyNotice = "Mensaje no disponible en el CRM. Pide al cliente que lo reenvíe como texto o archivo.";
+  const isPlaceholder = text => !text || text === "[unsupported]" || text === legacyNotice;
+  function whatsAppNotice(m, quoteChannel) {
+    if (m?.type !== "unsupported" || (m.channel || quoteChannel) !== "whatsapp" || !isPlaceholder(m.text)) return "";
+    switch (Number(m.unsupportedInfo?.code)) {
+      case 131060: return "WhatsApp aún no entregó el contenido.";
+      case 131051: return "Este tipo de mensaje no es compatible con el CRM.";
+      default: return "El contenido de WhatsApp no está disponible en el CRM.";
+    }
+  }
   const isDeleted = m => !!(m?.deleted || m?.status === "deleted" || m?.type === "deleted");
   const isHidden = m => isDeleted(m) || isRevoke(m) || isRemoved(m.id);
 
@@ -80,13 +93,21 @@ const messageTools = (() => {
       const previous = rows.reduce((best, m) => !isRevoke(m) && Date.parse(m.at) <= Date.parse(last.at) &&
         (!best || Date.parse(m.at) >= Date.parse(best.at)) ? m : best, null);
       if (!previous) return "";
-      return isHidden(previous) ? "Mensaje eliminado" : previous.text || messageActions.preview(previous);
+      return isHidden(previous) ? "Mensaje eliminado" : whatsAppNotice(previous) ? messageActions.preview(previous)
+        : previous.text || messageActions.preview(previous);
     }
     if (isDeleted(last)) return "Mensaje eliminado";
     const at = latest.get(chat.id);
-    if (!at || at !== lastAt) return chat.lastMessage;
     const id = chat.lastMessageId || last?.id;
-    return id && !removed.has(id) ? chat.lastMessage : "Mensaje eliminado";
+    if (at && at === lastAt && (!id || removed.has(id))) return "Mensaje eliminado";
+    // A summary can lag behind the message update. Never guess which
+    // message was last in a same-second batch without an explicit ID.
+    if (last?.channel === "whatsapp" && chat.channel === "whatsapp" && isPlaceholder(chat.lastMessage) && Date.parse(last.at) === lastAt &&
+        (chat.lastMessageId || !rows.some(row => row !== last && Date.parse(row.at) === lastAt))) {
+      if (isRemoved(last.id)) return "Mensaje eliminado";
+      return whatsAppNotice(last) ? messageActions.preview(last) : last.text || messageActions.preview(last);
+    }
+    return chat.lastMessage;
   }
   function save(message, hide) {
     cachedKey = null;
@@ -118,7 +139,7 @@ const messageTools = (() => {
   const attachments = m => Array.isArray(m.attachments) ? m.attachments : [];
   function bodyText(m) {
     const files = attachments(m);
-    const text = String(m.text || "");
+    const text = whatsAppNotice(m) ? "" : String(m.text || "");
     if (files.length && (m.mediaTemplate || [131042,141006].includes(Number(m.deliveryError?.code)))) return "";
     if (/^\[(?:image|photo|video|audio|file|document|archivo|sticker|location|contacts?)(?:,\s*\w+)*\]$/i.test(text.trim())) {
       return files[0]?.caption || "";
@@ -825,5 +846,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, close };
+  return { isRemoved, whatsAppNotice, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, close };
 })();
