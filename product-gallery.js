@@ -17,7 +17,7 @@ function createProductGallery(issueTicket) {
   };
   // Keep a small in-memory cache only for this signed-in panel session.
   const thumbCache = new Map();
-  let active, catalog, lastProduct = "iman", observer, currentPreview;
+  let active, catalog, catalogAt = 0, lastProduct = "iman", observer, currentPreview;
   const endpoint = "https://bormex-galeria-crm.bormex-lab-b647d41a.workers.dev/read";
 
   // Coalesce concurrent renewals. The short-lived ticket stays in memory and
@@ -144,7 +144,7 @@ function createProductGallery(issueTicket) {
 
   function filter(s) {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
-    s.matches = s.review ? [...s.chosen.values()] : (catalog || []).filter(item =>
+    s.matches = s.review ? [...s.chosen.values()] : (s.catalog || []).filter(item =>
       item.product === s.product && (s.kind === "all" || s.kind === item.kind) &&
       words.every(word => item.index.includes(word)));
     for (const btn of dialog.querySelectorAll("[data-product]")) {
@@ -220,6 +220,7 @@ function createProductGallery(issueTicket) {
   function reset() {
     close();
     catalog = null;
+    catalogAt = 0;
     thumbCache.clear();
     lastProduct = "iman";
     byId("productPreviewTitle").textContent = "";
@@ -227,7 +228,7 @@ function createProductGallery(issueTicket) {
 
   async function load(s) {
     filter(s);
-    if (catalog) return;
+    if (catalog && Date.now() - catalogAt < 60_000) return;
     try {
       const response = await read(s,"catalog.json");
       const list = await response.json();
@@ -237,10 +238,14 @@ function createProductGallery(issueTicket) {
         /^[a-f0-9]{64}$/.test(item.id) && typeof item.title === "string" &&
         typeof item.tags === "string" && item.bytes > 0 && item.bytes <= 16 * 1024 * 1024)) throw new Error();
       catalog = list.map(item => ({...item, index:fold(item.title+" "+item.tags)}));
+      catalogAt = Date.now();
+      // A late refresh belongs to the next opening once the user starts browsing.
+      if (s.ready && (s.interacted || results.scrollTop)) return;
+      s.catalog = catalog;
       s.ready = true;
       filter(s);
     } catch {
-      if (active !== s) return;
+      if (active !== s || s.ready) return;
       empty.querySelector("span").textContent = "No se pudo abrir la galería. Revisa tu conexión y tu acceso al CRM.";
       empty.querySelector("button").hidden = false;
     }
@@ -249,7 +254,7 @@ function createProductGallery(issueTicket) {
   function open(product, recipient, apply) {
     close();
     const s = active = {
-      product:product || lastProduct, kind:"all", chosen:new Map(), apply, ready:!!catalog,
+      product:product || lastProduct, kind:"all", chosen:new Map(), apply, catalog, ready:!!catalog,
       life:new AbortController(), matches:[], busy:false, review:false,
     };
     lastProduct = s.product;
@@ -290,6 +295,9 @@ function createProductGallery(issueTicket) {
     }
   }
 
+  for (const event of ["pointerdown", "click", "input", "keydown", "wheel"]) {
+    dialog.addEventListener(event, () => { if (active) active.interacted = true; }, true);
+  }
   search.oninput = () => { if (active && !active.busy && active.ready) filter(active); };
   dialog.onclick = event => {
     const s = active, button = event.target.closest("button");
