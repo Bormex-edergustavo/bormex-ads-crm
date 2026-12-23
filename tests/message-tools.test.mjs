@@ -402,6 +402,86 @@ test("The first ten recipients are recent conversations across channels, without
 const oldNotice = "Mensaje no disponible en el CRM. Pide al cliente que lo reenvíe como texto o archivo.";
 const unavailable = {...message, id:"wamid.test", type:"unsupported", text:oldNotice, attachments:[], unsupportedInfo:{code:131060}};
 
+const systemEvent = {...message, id:"wamid.system", type:"system", status:"received", text:"[system]",
+  sourceField:"messages", windowEligible:false, attachments:[]};
+
+test("Los eventos de sistema de WhatsApp no son mensajes, citas ni eliminaciones", () => {
+  const {actions,ui,ctx,cleared}=mount();
+  for (const event of [systemEvent,{...systemEvent,direction:"system",text:""},{...systemEvent,type:"status",text:"[status]"}]) {
+    const chat={id:"c",channel:"whatsapp",lastMessage:event.text,lastAt:event.at};
+    ctx.state.messages=[event];
+    const live=actions.history(chat.id);
+    assert.equal(live.length,1);
+    assert.equal(actions.threadRows(live).length,0);
+    assert.equal(cleared.at(-1),event.id);
+    assert.equal(actions.lastText(chat),"");
+    assert.equal(actions.lastText({...chat,lastMessageId:event.id}),"");
+    assert.equal(actions.isHidden(event),true);
+    assert.equal(actions.canRemove(event),false);
+    assert.equal(actions.canForward(event),false);
+    assert.equal(ui.preview(event),"");
+    ui.sync(chat,live);
+    assert.equal(ui.quote({...message,replyToId:event.id}),"");
+    ui.sync(chat,[]);
+    const {id,type,direction,text}=event;
+    assert.equal(ui.quote({...message,replyTo:{id,type,direction,text}}),"");
+    for (const rows of [[event,message],[message,event]]) {
+      ctx.state.messages=rows;
+      assert.deepEqual(Array.from(actions.threadRows(rows),m=>m.id),[message.id]);
+      assert.equal(actions.lastText({...chat,lastMessageId:event.id}),message.text);
+      if (text) assert.equal(actions.lastText(chat),message.text);
+    }
+  }
+});
+
+test("Purgar el historial no revive un resumen técnico confirmado ni oculta el mismo texto en otro envío", () => {
+  const {actions,ctx}=mount();
+  const chat={id:"c",channel:"whatsapp",lastMessageId:systemEvent.id,lastMessage:systemEvent.text,lastAt:systemEvent.at};
+  ctx.state.messages=[systemEvent];
+  assert.equal(actions.lastText(chat),"");
+  ctx.state.messages=[];
+  assert.equal(actions.lastText(chat),"");
+  assert.equal(actions.lastText({...chat}),"");
+  assert.equal(actions.lastText({...chat,lastMessageId:"wamid.other"}),systemEvent.text);
+  assert.equal(actions.lastText({...chat,id:"other"}),systemEvent.text);
+  const previous=ctx.state;
+  ctx.state={messages:[]};
+  assert.equal(actions.lastText(chat),systemEvent.text);
+  ctx.state=previous;
+  ctx.state.messages=[{...systemEvent,type:"text"}];
+  assert.equal(actions.lastText(chat),systemEvent.text);
+  ctx.state.messages=[];
+  assert.equal(actions.lastText(chat),systemEvent.text);
+});
+
+test("Los literales, adjuntos, otros canales y eventos con contenido se conservan", () => {
+  const {actions,ui,ctx}=mount();
+  for (const change of [{type:"text"},{type:undefined},{channel:"messenger"},{channel:"instagram"},
+      {attachments:[{type:"image"}]},{text:"Cambio de teléfono"},{direction:"outbound"}]) {
+    const row={...systemEvent,...change,id:"wamid.literal"};
+    assert.equal(actions.isHidden(row),false);
+    assert.equal(actions.threadRows([row]).length,1);
+    assert.ok(ui.preview(row).includes(row.text));
+    const chat={id:"c",channel:row.channel,lastMessage:row.text,lastAt:row.at,lastMessageId:row.id};
+    ctx.state.messages=[row,systemEvent];
+    assert.equal(actions.lastText(chat),row.text);
+    ui.sync(chat,[row]);
+    assert.ok(ui.quote({...message,replyToId:row.id}).includes(row.text));
+  }
+});
+
+test("Una reacción reconoce la última entrada real y conserva los ID técnicos para comprobar la lectura", () => {
+  const {ctx,target}=reactionHarness();
+  const at=new Date(Date.parse(target.at)+1000).toISOString();
+  const status={...systemEvent,id:"wamid.status",type:"status",text:"[status]",at};
+  ctx.state.messages=[...ctx.state.messages,{...systemEvent,at},status];
+  assert.equal(ctx.chatReadSnapshot("c",status.id),undefined);
+  const snapshot=ctx.chatReadSnapshot("c",target.id);
+  assert.deepEqual(Array.from(snapshot.messageIds),[systemEvent.id,status.id,target.id,"wamid.album"]);
+  ctx.state.messages=[...ctx.state.messages,{...systemEvent,id:"wamid.literal",type:"text",at}];
+  assert.equal(ctx.chatReadSnapshot("c",target.id),undefined);
+});
+
 test("El encabezado técnico de un álbum saliente no es una burbuja, una cita ni un archivo", () => {
   const {actions,ui,ctx,cleared}=mount();
   const album={...unavailable, direction:"outbound", status:"sent", sourceField:"smb_message_echoes",

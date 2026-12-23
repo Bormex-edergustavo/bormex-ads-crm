@@ -519,7 +519,7 @@ const inboxSync = createInboxSync({
     mergeRemoteState(delta);
     if (delta.conversations.length || delta.messages.length) window.crmStages?.requestTotals?.();
     for (const message of state.messages) {
-      if (message.conversationId !== delta.conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
+      if (message.conversationId !== delta.conversationId || messageTools.isDeleted(message) || messageTools.isProtocolEvent(message)) continue;
       const update = delta.reactionsByMessage[message.id];
       if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
     }
@@ -2630,7 +2630,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     // A reaction may target a message earlier than the most recent history page.
     if (remoteState.reactionsByMessage) {
       for (const message of state.messages) {
-        if (message.conversationId !== conversationId || messageTools.isDeleted(message) || messageTools.isRevoke(message)) continue;
+        if (message.conversationId !== conversationId || messageTools.isDeleted(message) || messageTools.isProtocolEvent(message)) continue;
         const update = remoteState.reactionsByMessage[message.id];
         if (update?.reactionVersion > (message.reactionVersion || 0)) Object.assign(message, update);
       }
@@ -2647,7 +2647,7 @@ async function loadConversationMessages(conversationId, options = {}) {
       meta.nextBefore = remoteState.nextBefore || "";
       meta.nextBeforeId = remoteState.nextBeforeId || "";
       if (!meta.hasMore || page.some(m => m.id === meta.gapAnchor)) meta.gapAnchor = "";
-      meta.gapBeforeId = meta.gapAnchor ? page.find(m => !messageTools.isRevoke(m) && !messageTools.isAlbumNotice(m))?.id : "";
+      meta.gapBeforeId = meta.gapAnchor ? page.find(m => !messageTools.isProtocolEvent(m))?.id : "";
     }
     meta.loaded = true;
     meta.failedOlder = false;
@@ -2756,7 +2756,7 @@ function chatReadSnapshot(id, reactedId = "") {
     let latest;
     for (const row of history) {
       if (!["inbound","in"].includes(row.direction) || row.type === "reaction" || row.reaction ||
-          messageTools.isDeleted(row) || messageTools.isRevoke(row)) continue;
+          messageTools.isDeleted(row) || messageTools.isProtocolEvent(row)) continue;
       if (!latest || Date.parse(row.at) >= Date.parse(latest.at)) latest = row;
     }
     if (latest?.id !== reactedId) return;
@@ -2995,7 +2995,7 @@ function renderCrm({ listOnly = false } = {}) {
         ${chatComposer.recoveryActions(message)}
         <div class="message-meta"><time title="${escapeHtml(date.toLocaleString("es-MX"))}">${escapeHtml(Number.isFinite(date.getTime()) ? messageTimeFormat.format(date) : "")}</time>${receipt}</div>
       </div>`;
-    }).join("")
+    }).join("") + inboxSearch.gap(null)
     : `<div class="empty" data-thread-key="empty">Todavía no hay mensajes guardados.</div>`);
   updateMessageThread(thread, threadHtml, activeConversationId);
   thread.dataset.conversationId = activeConversationId;

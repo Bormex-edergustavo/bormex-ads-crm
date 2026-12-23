@@ -84,7 +84,7 @@ const inboxSearch = (() => {
         if (current !== page) return;
         if (!Array.isArray(response.matches) || response.matches.some(hit =>
           !hit?.id || !hit.conversationId || hit.conversationId!==hit.conversation?.id || typeof hit.text!=="string")) throw new Error();
-        const additions = response.matches.filter(m=>!seen.has(m.id));
+        const additions = response.matches.filter(m=>!seen.has(m.id) && (!m.type || !messageTools.isProtocolEvent(m, m.conversation.channel)));
         const next = response.nextCursor || response.matches.at(-1);
         if (response.hasMore && (!next?.at || !next.id || next.id===cursor?.id)) throw new Error();
         current.matches.push(...additions);
@@ -213,7 +213,9 @@ const inboxSearch = (() => {
     const loaded = new Set(recent.map(m=>m.id));
     if (target.context.messages.every(m=>loaded.has(m.id))) return live;
     if (target.context.hasNewer && recent.length && !target.context.messages.some(m=>loaded.has(m.id))) {
-      gapId = messageTools.threadRows(recent)[0]?.id;
+      // If the entire recent page consists of control records, keep the
+      // navigation after the search context instead of losing the gap.
+      gapId = messageTools.threadRows(recent)[0]?.id ?? null;
     }
     return withContext(id, live);
   }
@@ -221,7 +223,7 @@ const inboxSearch = (() => {
     return target?.context.hasMore ? '<div class="thread-history-action" data-thread-key="context-start"><button type="button" class="secondary-button compact" data-extend-context="older">Cargar mensajes anteriores</button></div>' : "";
   }
   function gap(id) {
-    return gapId && gapId===id ? '<div class="thread-history-action search-gap" data-thread-key="context-gap"><button type="button" class="secondary-button compact" data-extend-context="newer">Cargar mensajes intermedios</button><button type="button" class="secondary-button compact" data-return-recent>Ir al más reciente</button></div>' : "";
+    return gapId!=="" && gapId===id ? '<div class="thread-history-action search-gap" data-thread-key="context-gap"><button type="button" class="secondary-button compact" data-extend-context="newer">Cargar mensajes intermedios</button><button type="button" class="secondary-button compact" data-return-recent>Ir al más reciente</button></div>' : "";
   }
   async function extend(older) {
     const current = target;
@@ -229,7 +231,7 @@ const inboxSearch = (() => {
     const context = current.context;
     const edge = older ? context.messages[0] : context.messages.at(-1);
     // Deleted bubbles remain in history but cannot be opened as a target.
-    const available = m => !messageTools.isDeleted(m) && !messageTools.isRevoke(m) && m.type!=="reaction";
+    const available = m => !messageTools.isDeleted(m) && !messageTools.isProtocolEvent(m) && m.type!=="reaction";
     const pivot = older ? context.messages.find(available) : [...context.messages].reverse().find(available);
     if (!pivot) return;
     current.controller = new AbortController();
@@ -240,7 +242,7 @@ const inboxSearch = (() => {
       if (response.conversationId!==current.conversationId || response.messages.some(m=>m.conversationId!==current.conversationId)) throw new Error();
       const idx = response.messages.findIndex(m=>m.id===edge.id);
       if (idx<0) throw new Error();
-      const anchor = [...thread.children].find(node=>node.dataset.threadKey==="msg:"+edge.id);
+      const anchor = [...thread.children].find(node=>node.dataset.threadKey==="msg:"+pivot.id);
       const top = anchor?.getBoundingClientRect().top;
       if (older) {
         context.messages.unshift(...response.messages.slice(0,idx));

@@ -26,7 +26,7 @@ const messageActions = (() => {
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
   function preview(message = {}, quoteChannel) {
-    if (messageTools.isRevoke(message) || messageTools.isAlbumNotice(message)) return "";
+    if (messageTools.isProtocolEvent(message, quoteChannel)) return "";
     if (messageTools.isHidden(message)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
     const notice = messageTools.whatsAppNotice(message, quoteChannel);
@@ -43,7 +43,7 @@ const messageActions = (() => {
 
   const noticeOnly = m => !m.attachments?.length && !!messageTools.whatsAppNotice(m);
   function capabilities(message) {
-    if (noticeOnly(message)) return {};
+    if (noticeOnly(message) || messageTools.isProtocolEvent(message)) return {};
     const channel = message.channel;
     const configured = { whatsapp:remoteConfig.whatsappSendApiConfigured, messenger:remoteConfig.messengerPageConfigured, instagram:remoteConfig.instagramAccountConfigured };
     const whatsapp = channel === "whatsapp";
@@ -66,7 +66,7 @@ const messageActions = (() => {
     const original = loaded || message.replyTo;
     // Legacy quote summaries omitted the channel, source and text type.
     // A loaded original or an explicit text type always takes precedence.
-    if (messageTools.isRevoke(original, loaded ? undefined : message.channel) || messageTools.isAlbumNotice(original)) return "";
+    if (messageTools.isProtocolEvent(original, loaded ? undefined : message.channel)) return "";
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
     const deleted = messageTools.isDeleted(original) || messageTools.isDeleted(message.replyTo);
     const excerpt = messageTools.isRemoved(id) || deleted ? "Mensaje eliminado" :

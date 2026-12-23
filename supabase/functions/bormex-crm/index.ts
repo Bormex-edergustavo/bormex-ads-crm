@@ -383,7 +383,7 @@ function extractAdsFaqInputs(payload: any): any[] {
     for (const change of entry.changes || []) {
       if (change.field !== "messages" || String(change.value?.metadata?.phone_number_id) !== phoneId) continue;
       for (const message of change.value?.messages || []) {
-        if (isWhatsAppRevoke(message) || isWhatsAppForm(message)) continue;
+        if (isWhatsAppSystemEvent(message) || isWhatsAppRevoke(message) || isWhatsAppForm(message)) continue;
         const from = String(message.from || "");
         // Preserve international numbers; only strip Mexico's historic mobile 1.
         const phone = /^521\d{10}$/.test(from) ? "52" + from.slice(3) : from;
@@ -391,7 +391,7 @@ function extractAdsFaqInputs(payload: any): any[] {
         if (!/^\d{11,15}$/.test(phone) || !String(message.id || "") ||
           !Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(new Date(seconds * 1000).getTime()) ||
           isWhatsAppEcho(message, "messages", phone, normalizePhone(Deno.env.get("WHATSAPP_DISPLAY_PHONE_NUMBER") || "")) ||
-          message.reaction || ["reaction", "status", "system", "unsupported"].includes(String(message.type))) continue;
+          message.reaction || ["reaction", "unsupported"].includes(String(message.type))) continue;
         const referral = message.referral || {};
         const adId = String(referral.source_id || "");
         const sourceIsAd = referral.source_type === "ad" && /^\d{14,20}$/.test(adId) && adId !== phone && adId !== from;
@@ -2492,7 +2492,7 @@ async function messageTarget(conversationId: string, id: unknown) {
   const contact = message.direction === "inbound" ? message.from : message.to;
   if (!to || (contact && normalizeChannelRecipient(channel, contact) !== to) ||
       !["inbound", "outbound"].includes(message.direction) || ["failed","deleted"].includes(message.status) ||
-      message.type === "reaction" || message.deleted || (channel === "whatsapp" && isWhatsAppRevoke(message)) ||
+      message.type === "reaction" || message.deleted || (channel === "whatsapp" && (isWhatsAppRevoke(message) || isWhatsAppSystemEvent(message))) ||
       (channel === "whatsapp" ? !/^wamid\..+/.test(id) : /^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(id))) {
     throw new HttpError(400, "Este mensaje no admite respuestas ni reacciones.");
   }
@@ -2503,7 +2503,7 @@ function applyChatReactions(messages: any[], reactionsByMessage?: Record<string,
   if (!reactionsByMessage) return;
   for (const row of messages) {
     if (!Object.hasOwn(reactionsByMessage, row.id)) continue;
-    if (row.deleted || row.status === "deleted" || (row.channel === "whatsapp" && isWhatsAppRevoke(row))) {
+    if (row.deleted || row.status === "deleted" || (row.channel === "whatsapp" && (isWhatsAppRevoke(row) || isWhatsAppSystemEvent(row)))) {
       delete reactionsByMessage[row.id];
     } else Object.assign(row, reactionsByMessage[row.id]);
   }
@@ -2528,7 +2528,7 @@ async function hydrateQuotes(page: any[], conversationId: string) {
     if (!validActionId(row.replyToId)) continue;
     const original = originals.get(row.replyToId);
     if (!original || original.conversationId !== conversationId || original.channel !== row.channel) continue;
-    if (row.deleted || row.status === "deleted" || (original.channel === "whatsapp" && isWhatsAppRevoke(original))) {
+    if (row.deleted || row.status === "deleted" || (original.channel === "whatsapp" && (isWhatsAppRevoke(original) || isWhatsAppSystemEvent(original)))) {
       delete row.replyTo;
       delete row.replyToId;
       continue;
@@ -4583,7 +4583,7 @@ function extractWhatsAppEvents(payload: any, signatureVerified = false, revoked?
           status: isEcho ? "sent" : "received",
           sourceField: field,
           ...(typeof message.type === "string" ? { type: message.type } : {}),
-          ...(!isEcho && (["system","status"].includes(message.type) || !(Number(message.timestamp)>0))
+          ...(!isEcho && !(Number(message.timestamp)>0)
             ? {windowEligible:false} : {}),
           attachments: form ? [] : extractMessageAttachments(message),
           ...attribution,
@@ -5468,15 +5468,23 @@ function collectNestedWhatsAppMessages(root: any) {
     if (looksLikeWhatsAppMessage(node)) {
       found.set(String(node.id || `${node.from || ""}_${node.to || ""}_${node.timestamp || crypto.randomUUID()}`), node);
     }
-    if (isWhatsAppRevoke(node)) return;
+    if (isWhatsAppRevoke(node) || isWhatsAppSystemEvent(node)) return;
     for (const value of Object.values(node)) visit(value, depth + 1);
   };
   visit(root);
   return [...found.values()];
 }
 
+// WhatsApp can send account notices in the messages array. Inspect the
+// envelope type only. Text that a customer typed (even "[system]") is content.
+function isWhatsAppSystemEvent(value: any) {
+  const type = String(value?.type || "").toLowerCase();
+  return type === "system" || type === "status";
+}
+
 function looksLikeWhatsAppMessage(value: any) {
   if (!value || typeof value !== "object") return false;
+  if (isWhatsAppSystemEvent(value)) return false;
   const hasSenderOrRecipient = Boolean(value.from || value.to || value.recipient_id || value.sender || value.recipient);
   const hasMessageShape = Boolean(
     value.text ||

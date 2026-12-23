@@ -59,8 +59,16 @@ const messageTools = (() => {
       Number(m.unsupportedInfo?.code) === 131051 && m.unsupportedInfo.subtype === "album" &&
       isPlaceholder(m.text) && !m.attachments?.length;
   }
+  // WhatsApp control records can survive in older pages or quote summaries.
+  // Require the provider type. People can also send "[system]" as text.
+  function isSystemEvent(m, quoteChannel) {
+    return (m?.channel || quoteChannel) === "whatsapp" && ["system", "status"].includes(m?.type) &&
+      !m.attachments?.length && (!m.text || m.text === "[" + m.type + "]") &&
+      (!m.direction || ["inbound", "in", "system"].includes(m.direction));
+  }
+  const isProtocolEvent = (m, quoteChannel) => isRevoke(m, quoteChannel) || isAlbumNotice(m) || isSystemEvent(m, quoteChannel);
   const isDeleted = m => !!(m?.deleted || m?.status === "deleted" || m?.type === "deleted");
-  const isHidden = m => isDeleted(m) || isRevoke(m) || isAlbumNotice(m) || isRemoved(m.id);
+  const isHidden = m => isDeleted(m) || isProtocolEvent(m) || isRemoved(m.id);
 
   // The list and stage previews share this index. A history page or inbox
   // delta replaces the array, so the old index can be collected on logout.
@@ -86,11 +94,14 @@ const messageTools = (() => {
   function threadRows(rows) {
     if (session && !current(session)) close();
     return rows.filter(m => {
-      const event = isRevoke(m) || isAlbumNotice(m);
+      const event = isProtocolEvent(m);
       if (event || isDeleted(m)) chatComposer.clearRemovedReply(m.id);
       return !event;
     }).sort((a,b) => new Date(a.at || 0) - new Date(b.at || 0));
   }
+  // The list and the stage preview can outlive their cached history page.
+  // Keep only a confirmed ID per chat, scoped to the current session state.
+  const systemSummaryIds = new WeakMap();
   function lastText(chat) {
     load();
     const rows = history(chat.id);
@@ -103,8 +114,18 @@ const messageTools = (() => {
         !rows.some(m => !isAlbumNotice(m) && m.text === chat.lastMessage && Date.parse(m.at) === lastAt)) {
       return "Álbum de WhatsApp";
     }
-    if (isRevoke(last)) {
-      const previous = rows.reduce((best, m) => !isRevoke(m) && !isAlbumNotice(m) && Date.parse(m.at) <= Date.parse(last.at) &&
+    const marker = chat.channel === "whatsapp" && ["[system]", "[status]"].includes(chat.lastMessage);
+    if (marker && chat.lastMessageId) {
+      if (!systemSummaryIds.has(state)) systemSummaryIds.set(state, new Map());
+      const ids = systemSummaryIds.get(state);
+      if (isSystemEvent(last)) ids.set(chat.id, last.id);
+      else if (last) ids.delete(chat.id);
+      else if (ids.get(chat.id) === chat.lastMessageId) return "";
+    }
+    const systemSummary = marker && !chat.lastMessageId &&
+      rows.some(m => isSystemEvent(m) && "[" + m.type + "]" === chat.lastMessage && Date.parse(m.at) === lastAt);
+    if (isRevoke(last) || isSystemEvent(last) || systemSummary) {
+      const previous = rows.reduce((best, m) => !isProtocolEvent(m) && Date.parse(m.at) <= Date.parse(last.at) &&
         (!best || Date.parse(m.at) >= Date.parse(best.at)) ? m : best, null);
       if (!previous) return "";
       return isHidden(previous) ? "Mensaje eliminado" : whatsAppNotice(previous) ? messageActions.preview(previous)
@@ -347,7 +368,7 @@ const messageTools = (() => {
     if (!button) return;
     const id = button.closest("[data-thread-key]").dataset.threadKey.slice(4);
     const m = visibleRows(activeConversationId).find(row => row.id === id);
-    if (m && !isDeleted(m) && !isRevoke(m) && isRemoved(id)) save(m, false);
+    if (m && !isDeleted(m) && !isProtocolEvent(m) && isRemoved(id)) save(m, false);
   });
   window.addEventListener("storage", event => {
     if (event.key !== null && event.key !== key()) return;
@@ -983,5 +1004,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, whatsAppNotice, isAlbumNotice, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, withdrawalPhone, removeEveryone, close };
+  return { isRemoved, whatsAppNotice, isAlbumNotice, hasPhotos, selectPhotos, teamPhotos, isRevoke, isProtocolEvent, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, withdrawalPhone, removeEveryone, close };
 })();

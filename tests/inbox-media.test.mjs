@@ -2761,6 +2761,69 @@ await test('A failed revoke RPC returns a retryable webhook failure without disp
   assert.equal(unavailable.faqSends().length,0);
 });
 
+function localWhatsAppParser() {
+  const local=fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  return vm.runInNewContext(['extractWhatsAppEvents','getWhatsAppMessageItems','collectNestedWhatsAppMessages',
+    'isWhatsAppSystemEvent','looksLikeWhatsAppMessage','isWhatsAppEcho','normalizePhone','extractMessageText','extractMessageAttachments','timestampToIso']
+    .map(name=>fn(local,name)).join('\n')+'\nextractWhatsAppEvents',{process:{env:{}}});
+}
+
+await test('WhatsApp: los eventos de cuenta no crean chats, avisos, consultas, conversiones ni ventas',async()=>{
+  const local=localWhatsAppParser();
+  for(const type of ['system','status','SYSTEM']){
+    const h=faqHarness();
+    const payload=h.faqPayload({id:'wamid.system-only',type,text:undefined,
+      system:{type:'user_changed_number',body:'Cambio de cuenta',wa_id:'525555000000',
+        embedded:{type:'text',from:h.faqPhone,id:'wamid.nested',text:{body:'Omitir'}}}});
+    const initial=JSON.stringify([...h.tables.bormex_conversations]);
+    for(const body of [payload,structuredClone(payload)]){
+      if(body!==payload){
+        const change=body.entry[0].changes[0];
+        change.field='history';
+        change.value.history=[{threads:[{messages:change.value.messages}]}];
+        delete change.value.messages;
+      }
+      for(const parsed of [h.c.extractWhatsAppEvents(body,true),local(body)]){
+        assert.equal(parsed.conversations.length,0);assert.equal(parsed.messages.length,0);assert.equal(parsed.leads.length,0);
+      }
+      for(const signed of [true,true,false]){
+        const r=await accepted(await h.faqPost(body,signed));
+        assert.equal(r.messages,0);assert.equal(r.leads,0);assert.equal(r.metaCapi.events,0);
+      }
+    }
+    assert.equal(JSON.stringify([...h.tables.bormex_conversations]),initial);
+    assert.equal(h.tables.bormex_messages.size,0);
+    assert.equal(h.tables.bormex_leads.size,0);
+    assert.equal(h.faqDispatches.size,0);assert.equal(h.faqSends().length,0);
+    assert.equal(h.calls.filter(c=>c.url.endsWith('/rpc/bormex_receive_whatsapp')).length,0);
+  }
+});
+
+await test('WhatsApp: un evento técnico en el lote conserva el texto literal, el adjunto y el acuse de entrega',async()=>{
+  const local=localWhatsAppParser();
+  for(const reverse of [true,false]){
+    const h=faqHarness();
+    h.tables.bormex_settings.set('whatsappAdsFaq',{enabled:false});
+    const payload=h.faqPayload({id:'wamid.literal',type:'text',text:{body:'[system]'},referral:undefined});
+    const v=payload.entry[0].changes[0].value;
+    const original=v.messages[0];
+    const notice={...original,id:'wamid.system',type:'system',text:undefined,system:{type:'user_changed_user_id'}};
+    v.messages.push(notice,{...original,id:'wamid.photo',type:'image',text:undefined,image:{id:'554433'}});
+    if(reverse)v.messages.reverse();
+    v.statuses=[{id:'wamid.delivery',status:'read',timestamp:original.timestamp}];
+    for(const parsed of [h.c.extractWhatsAppEvents(payload,true),local(payload)]){
+      assert.equal(parsed.messages.length,2);assert.equal(parsed.conversations.length,2);
+      assert.equal(parsed.messages.find(x=>x.id===original.id).text,'[system]');
+      assert.equal(parsed.messages.find(x=>x.id==='wamid.photo').attachments[0].id,'554433');
+    }
+    const r=await accepted(await h.faqPost(payload));
+    assert.equal(r.messages,2);assert.equal(r.receipts,1);assert.equal(r.metaCapi.events,2);
+    assert.equal(h.tables.bormex_messages.size,2);
+    assert.equal(h.tables.bormex_messages.has(notice.id),false);
+    assert.equal(h.faqSends().length,0);
+  }
+});
+
 await test('Nested WhatsApp history skips revoke payloads while literal [revoke] text survives both edge and local parsers',async()=>{
   const h=faqHarness();
   const body=h.faqPayload({id:'wamid.literal',text:{body:'[revoke]'},referral:undefined});
@@ -2769,10 +2832,7 @@ await test('Nested WhatsApp history skips revoke payloads while literal [revoke]
   delete change.value.messages;
   change.value.history=[{threads:[{messages:[literal,{...literal,id:'wamid.drop',type:'revoke',text:undefined,
     revoke:{original_message_id:literal.id,content:{...literal,id:'wamid.nested'}}}]}]}];
-  const local=fs.readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
-  const parser=vm.runInNewContext(['extractWhatsAppEvents','getWhatsAppMessageItems','collectNestedWhatsAppMessages',
-    'looksLikeWhatsAppMessage','isWhatsAppEcho','normalizePhone','extractMessageText','extractMessageAttachments','timestampToIso']
-    .map(name=>fn(local,name)).join('\n')+'\nextractWhatsAppEvents',{process:{env:{}}});
+  const parser=localWhatsAppParser();
   for(const parsed of [h.c.extractWhatsAppEvents(history,true),parser(history)]){
     assert.equal(parsed.messages.length,1);
     assert.equal(parsed.messages[0].text,'[revoke]');

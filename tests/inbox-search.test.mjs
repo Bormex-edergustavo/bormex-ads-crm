@@ -20,7 +20,8 @@ function setup(responses) {
   }
   const scope={
     document:{getElementById},window:{},accessRole:"sales",AbortController,
-    state:{conversations:[],messages:[]},messageTools:{isRemoved:()=>false,isHidden:m=>m.deleted},
+    state:{conversations:[],messages:[]},messageTools:{isRemoved:()=>false,isHidden:m=>m.deleted,
+      isProtocolEvent:(m,channel)=>channel==="whatsapp" && m.type==="system"},
     escapeHtml:s=>String(s).replaceAll("<","&lt;").replaceAll(">","&gt;"),
     getConversationDisplayName:c=>c.name,getChannelLabel:s=>s,
     setTimeout(cb){return timers.push(cb);},clearTimeout(){},
@@ -59,7 +60,12 @@ test("An old receipt inside the search context is not a continuous page, even at
   assert.equal(combined.length,2);
   assert.equal(combined[0].status,"read");
   assert.equal(ui.withContext("elsewhere",live),live);
+  scope.messageTools.threadRows=rows=>rows.filter(m=>m.type!=="system");
+  ui.history("c",[{...live[1],type:"system"}],meta);
+  assert.equal(ui.gap(cursor.id),"");
+  assert.match(ui.gap(null),/Cargar mensajes intermedios/);
   assert.equal(ui.history("c",live,{...meta,nextBeforeId:hit.id}),live);
+  assert.equal(ui.gap(null),"");
   assert.equal(ui.gap(cursor.id),"");
   ui.leave();
   assert.equal(ui.contextRows("c").length,0);
@@ -77,6 +83,18 @@ test("Search follows a scan cursor even on an empty filtered block and escapes t
   h.scope.state.messages=[{...match,deleted:true}];
   h.scope.ui.sync(0);
   assert(!h.results.innerHTML.includes("m1"));
+});
+
+test("La búsqueda continúa tras un evento técnico y conserva el texto literal",async()=>{
+  const event={...match,id:"metadata",type:"system",direction:"inbound",text:"[system]"};
+  const h=setup([{matches:[event],hasMore:true},{matches:[
+    {...event,id:"literal",type:"text"},{...event,id:"legacy",type:undefined}
+  ],hasMore:false}]);
+  await h.search("system");
+  assert.equal(h.calls[1].body.beforeId,event.id);
+  assert.doesNotMatch(h.results.innerHTML,/data-message-id="metadata"/);
+  assert.match(h.results.innerHTML,/data-message-id="literal"/);
+  assert.match(h.results.innerHTML,/data-message-id="legacy"/);
 });
 
 test("Empty scans are bounded and can be continued without declaring no matches",async()=>{

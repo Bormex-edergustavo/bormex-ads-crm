@@ -1107,7 +1107,7 @@ function collectNestedWhatsAppMessages(root) {
       for (const item of node) visit(item, depth + 1);
       return;
     }
-    if (typeof node !== "object" || String(node.type || "").toLowerCase() === "revoke") return;
+    if (typeof node !== "object" || isWhatsAppSystemEvent(node) || String(node.type || "").toLowerCase() === "revoke") return;
     if (looksLikeWhatsAppMessage(node)) {
       found.set(String(node.id || `${node.from || ""}_${node.to || ""}_${node.timestamp || Math.random()}`), node);
     }
@@ -1117,8 +1117,16 @@ function collectNestedWhatsAppMessages(root) {
   return [...found.values()];
 }
 
+// WhatsApp can send account notices in the messages array. Inspect the
+// envelope type only. Text that a customer typed (even "[system]") is content.
+function isWhatsAppSystemEvent(value) {
+  const type = String(value?.type || "").toLowerCase();
+  return type === "system" || type === "status";
+}
+
 function looksLikeWhatsAppMessage(value) {
   if (!value || typeof value !== "object") return false;
+  if (isWhatsAppSystemEvent(value)) return false;
   const hasSenderOrRecipient = Boolean(value.from || value.to || value.recipient_id || value.sender || value.recipient);
   const hasMessageShape = Boolean(
     value.text ||
