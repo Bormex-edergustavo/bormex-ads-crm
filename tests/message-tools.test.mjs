@@ -402,6 +402,104 @@ test("The first ten recipients are recent conversations across channels, without
 const oldNotice = "Mensaje no disponible en el CRM. Pide al cliente que lo reenvíe como texto o archivo.";
 const unavailable = {...message, id:"wamid.test", type:"unsupported", text:oldNotice, attachments:[], unsupportedInfo:{code:131060}};
 
+test("El encabezado técnico de un álbum saliente no es una burbuja, una cita ni un archivo", () => {
+  const {actions,ui,ctx,cleared}=mount();
+  const album={...unavailable, direction:"outbound", status:"sent", sourceField:"smb_message_echoes",
+    unsupportedInfo:{code:131051,subtype:"album"}};
+  const images=["1","2"].map(id=>({...message, id:"wamid.img"+id, direction:"outbound", status:"sent",
+    type:"image",text:"[image]",attachments:[{type:"image",id}]}));
+  const chat={id:"c",channel:"whatsapp",lastMessage:oldNotice,lastAt:album.at,unread:0};
+  for (const rows of [[album,...images],[...images,album],[images[0],album,images[1]]]) {
+    ctx.state.messages=rows;
+    const live=actions.history(chat.id);
+    assert.deepEqual(Array.from(actions.threadRows(live), row=>row.id),images.map(m=>m.id));
+    assert.equal(live.length,3);
+    assert.equal(actions.lastText(chat),"Álbum de WhatsApp");
+    assert.equal(actions.lastText({...chat,lastMessageId:album.id}),"Álbum de WhatsApp");
+    assert.equal(actions.lastText({...chat,lastMessage:images[0].text}),images[0].text);
+    ui.sync(chat,live);
+    assert.equal(ui.quote({...message,replyToId:album.id}),"");
+    assert.equal(ui.preview(album),"");
+    assert.equal(actions.canRemove(album),false);
+    assert.equal(actions.canForward(album),false);
+    assert.ok(images.every(actions.canForward));
+  }
+  assert.deepEqual(cleared,[album.id,album.id,album.id]);
+  assert.equal(actions.threadRows([album]).length,0);
+  assert.equal(actions.threadRows(images).length,2);
+  for (const change of [{type:"text"},{type:undefined},{direction:"inbound"},{channel:"instagram"},
+      {sourceField:"messages"},{text:"Descripción"},{attachments:images[1].attachments},
+      {unsupportedInfo:{code:131060,subtype:"album"}},{unsupportedInfo:{code:131051}}]) {
+    const row={...album,...change};
+    assert.equal(actions.isAlbumNotice(row),false);
+    assert.equal(actions.threadRows([row]).length,1);
+  }
+  ctx.state.messages=[{...message,type:"text",text:oldNotice},album];
+  assert.equal(actions.lastText(chat),oldNotice);
+  assert.equal(chat.unread,0);
+});
+
+test("Pasar a WhatsApp sólo está disponible para envíos propios recientes y del chat exacto",()=>{
+  const {actions}=mount();
+  const phone="525500000000";
+  const chat={id:"whatsapp_"+phone,phone,contactId:phone,channel:"whatsapp"};
+  const now=Date.now();
+  const row={...message,id:"wamid.example",direction:"outbound",status:"sent",type:"text",
+    at:new Date(now-1000).toISOString(),to:phone,conversationId:chat.id};
+  for (const status of ["sent","delivered","read"]) {
+    assert.equal(actions.withdrawalPhone({...row,status},chat),phone);
+    assert.equal(actions.withdrawalPhone({...row,status,sourceField:"smb_message_echoes",to:"+5215500000000"},chat),phone);
+  }
+  for (const change of [{id:"local"},{direction:"inbound"},{channel:"messenger"},{channel:"instagram"},
+      {conversationId:"other"},{to:""},{to:phone+"?text=x"},{to:"525500000001"},{at:"?"},
+      {at:new Date(now-48*3600000).toISOString()},{at:new Date(now+30000).toISOString()},
+      {status:"failed"},{status:"pending"},{revoked:true},{deleted:true},{type:"reaction"},
+      {type:"unsupported"},{type:"revoke"},{type:"system"}]) {
+    assert.equal(actions.withdrawalPhone({...row,...change},chat),"");
+  }
+  for (const change of [{contactId:"525500000001"},{phone:"525500000001"},{id:"wrong"},{channel:"messenger"}]) {
+    assert.equal(actions.withdrawalPhone(row,{...chat,...change}),"");
+  }
+  actions.save(row,true);
+  assert.equal(actions.withdrawalPhone(row,chat),"");
+  actions.save(row,false);
+  assert.equal(actions.withdrawalPhone(row,chat),phone);
+});
+
+test("El acceso a WhatsApp abre sólo el número sin texto ni cambios locales y descarta diálogos obsoletos",()=>{
+  for (const mode of ["mx","us","closed","changed","deleted","account","attachment","chat","out","edited"]) {
+    const {actions,ctx,store,paths}=mount();
+    const phone=mode==="us"?"12025550123":"525500000000";
+    const chat={id:"whatsapp_"+phone,phone,channel:"whatsapp",name:"Prueba"};
+    const row={...message,id:"wamid.example",direction:"outbound",status:"sent",type:"text",
+      at:new Date(Date.now()-5000).toISOString(),to:phone,conversationId:chat.id};
+    const calls=[];
+    Object.assign(ctx.window,{showModal(){},open:(...args)=>calls.push(args),close(){}});
+    ctx.getActiveConversation=()=>chat;
+    ctx.activeConversationId=chat.id;
+    ctx.state.messages=[row];
+    actions.removeEveryone(row);
+    const press=ctx.window.onclick;
+    assert.equal(typeof press,"function");
+    if (mode==="closed") actions.close();
+    if (mode==="changed") chat.phone="525500000001";
+    if (mode==="deleted") ctx.state.messages=[{...row,deleted:true}];
+    if (mode==="account") ctx.state.messages=[{...row,from:"otra"}];
+    if (mode==="edited") ctx.state.messages=[{...row,text:"Otra vista"}];
+    if (mode==="attachment") ctx.state.messages=[{...row,attachments:[{id:"otro"}]}];
+    if (mode==="chat") ctx.activeConversationId="otro";
+    if (mode==="out") ctx.accessRole="guest";
+    if (mode==="mx") ctx.state.messages=[{...row,status:"read"}];
+    press();
+    press();
+    const link=mode==="mx"?"5215500000000":mode==="us"?phone:null;
+    assert.deepEqual(calls,link?[["https://wa.me/"+link,"_blank","noopener,noreferrer"]]:[]);
+    assert.equal(store.size,0);
+    assert.equal(paths.length,0);
+    assert.equal(row.text,message.text);
+  }
+});
+
 test("Los avisos de WhatsApp se identifican en el hilo, citas y resúmenes sin reenviarlos ni usarlos en Guías", () => {
   const {actions,ui,ctx} = mount();
   ctx.inboxSearch = {contextRows:()=>[]};

@@ -2647,7 +2647,7 @@ async function loadConversationMessages(conversationId, options = {}) {
       meta.nextBefore = remoteState.nextBefore || "";
       meta.nextBeforeId = remoteState.nextBeforeId || "";
       if (!meta.hasMore || page.some(m => m.id === meta.gapAnchor)) meta.gapAnchor = "";
-      meta.gapBeforeId = meta.gapAnchor ? page.find(m => m.type !== "revoke")?.id : "";
+      meta.gapBeforeId = meta.gapAnchor ? page.find(m => !messageTools.isRevoke(m) && !messageTools.isAlbumNotice(m))?.id : "";
     }
     meta.loaded = true;
     meta.failedOlder = false;
@@ -2980,11 +2980,11 @@ function renderCrm({ listOnly = false } = {}) {
       previousDay = day;
       if (messageTools.isHidden(message)) return divider + messageTools.placeholder(message);
       const outbound = message.direction === "outbound";
-      const receipt = outbound && ["sent", "delivered", "read"].includes(message.status)
-        ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
-      const shippingFlow = outbound && message.channel === "whatsapp" && message.shippingFlow === true;
       const notice = messageTools.whatsAppNotice(message);
       const showNotice = notice && !message.attachments?.length;
+      const receipt = outbound && !showNotice && ["sent", "delivered", "read"].includes(message.status)
+        ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
+      const shippingFlow = outbound && message.channel === "whatsapp" && message.shippingFlow === true;
       const contentKey = escapeHtml(JSON.stringify([message.text, notice, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}${showNotice ? " is-wa-notice" : ""}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}

@@ -15,6 +15,7 @@ const messageActions = (() => {
   const forward = icon('<path d="m15 4 7 7-7 7v-4.4c-5.6 0-9.1 1-12.7 6C4 12.4 7 8.4 15 8.4z"/>');
   const photos = icon('<rect x="6" y="3" width="15" height="15" rx="3"/><path d="m6 14 4-4 3 3 3-4 5 6M3 7v11a3 3 0 0 0 3 3h11"/><circle cx="11" cy="7" r="1"/>');
   const trash = icon('<path d="M3 6h18M9 6V3h6v3M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/>');
+  const external = icon('<path d="M14 4h6v6m0-6L10 14m9-1v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>');
   const plus = icon('<path d="M5 12h14M12 5v14"/>');
   const quick = ["👍","❤️","😂","😮","😢","🙏"];
   const more = "😀 😃 😄 😁 😆 😅 🤣 😊 😇 🥰 😍 🤩 😘 😋 😜 🤗 🫡 🤔 🫢 🤭 🤫 😎 🥳 😌 😏 🥹 🤓 😬 🙄 😴 😞 😕 🥺 😭 😡 🤯 😱 🤪 🫠 😓 🥲 👏 👋 🤝 🫶 🙌 💪 🤙 👌 ✌️ 🤞 👀 👎 👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 🧡 💛 💚 🩵 💙 💜 🩷 🤍 💔 💖 💯 ✨ 🔥 🎉 🎂 🌹 🌟 🎁 💐 🥂 🚀 📦 🚚 📲 ⏰ 💰 📍 ✅ ☑️ ❌ ❓ ⚠️ 🔔".split(" ");
@@ -25,7 +26,7 @@ const messageActions = (() => {
 
   // Pure text, also used for the reply draft. Never use a media URL as a preview.
   function preview(message = {}, quoteChannel) {
-    if (messageTools.isRevoke(message)) return "";
+    if (messageTools.isRevoke(message) || messageTools.isAlbumNotice(message)) return "";
     if (messageTools.isHidden(message)) return "Mensaje eliminado";
     const attachment = message.attachments?.[0];
     const notice = messageTools.whatsAppNotice(message, quoteChannel);
@@ -47,6 +48,7 @@ const messageActions = (() => {
     const providerId = whatsapp ? /^wamid\..+/.test(message.id) : !/^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(message.id);
     const respond = Boolean(typeof message.id === "string" && message.id.length && message.id.length <= 512 && !/[\s\x00-\x1f\x7f]/.test(message.id) &&
       providerId && configured[channel] && channel === conversation.channel && !message.deleted && !["deleted", "failed"].includes(message.status) &&
+      !(message.direction === "outbound" && messageTools.whatsAppNotice(message) && !message.attachments?.length) &&
       message.type !== "reaction" && ["inbound", "outbound"].includes(message.direction));
     const react = respond && message.direction === "inbound" && (!whatsapp || Date.now() - Date.parse(message.at) <= 30 * 86400000);
     return { respond, react, forward:messageTools.canForward(message), remove:messageTools.canRemove(message) };
@@ -63,7 +65,7 @@ const messageActions = (() => {
     const original = loaded || message.replyTo;
     // Legacy quote summaries omitted the channel, source and text type.
     // A loaded original or an explicit text type always takes precedence.
-    if (messageTools.isRevoke(original, loaded ? undefined : message.channel)) return "";
+    if (messageTools.isRevoke(original, loaded ? undefined : message.channel) || messageTools.isAlbumNotice(original)) return "";
     const author = original?.direction === "outbound" ? "Tú" : original?.direction === "inbound" ? contact() : "Mensaje anterior";
     const deleted = messageTools.isDeleted(original) || messageTools.isDeleted(message.replyTo);
     const excerpt = messageTools.isRemoved(id) || deleted ? "Mensaje eliminado" :
@@ -282,6 +284,7 @@ const messageActions = (() => {
         ${available.forward ? `<button type="button" data-forward-message>${forward} Reenviar</button>` : ""}
         ${available.forward && messageTools.hasPhotos(message) ? `<button type="button" data-select-photos>${photos} Seleccionar fotos</button>` : ""}
         ${outbound && react ? `<button type="button" data-emoji="">${smile} Quitar reacción</button>` : ""}
+        ${messageTools.withdrawalPhone(message, conversation) ? `<button type="button" data-remove-everyone aria-haspopup="dialog">${external}<span>Eliminar para todos<small>En WhatsApp Business</small></span></button>` : ""}
         ${available.remove ? `<button type="button" data-remove-message>${trash} Eliminar para mí</button>` : ""}
         ${!respond && !react && !available.forward && !available.remove ? '<button type="button" data-close>Cerrar</button>' : ""}
       </div>`;
@@ -307,7 +310,9 @@ const messageActions = (() => {
       if (expanded && event.detail === 0) picker.querySelector(".reaction-more button").focus();
       return;
     }
+    const bubble = open.bubble;
     close(true);
+    if (button.hasAttribute("data-remove-everyone")) return messageTools.removeEveryone(message, bubble);
     if (button.hasAttribute("data-forward-message") && messageTools.canForward(message)) return messageTools.forward(message);
     if (button.hasAttribute("data-select-photos")) return messageTools.selectPhotos(message);
     if (button.hasAttribute("data-remove-message") && messageTools.canRemove(message)) return messageTools.remove(message);

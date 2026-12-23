@@ -182,6 +182,8 @@
   border-radius: 10px;
 }
 #reactionPicker .reaction-footer button svg { flex: 0 0 auto; }
+#reactionPicker .reaction-footer button[data-remove-everyone] { padding-block: 7px; color: #006b55; text-align: left; }
+#reactionPicker [data-remove-everyone] small { display: block; margin-top: 2px; color: #536770; font-size: 12px; font-weight: 400; }
 #reactionPicker .reaction-footer button[data-remove-message] { color: #b22a39; }
 #reactionPicker .reaction-footer button[data-remove-message]:hover { background: #fff0f1; }
 

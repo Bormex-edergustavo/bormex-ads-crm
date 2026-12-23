@@ -51,8 +51,16 @@ const messageTools = (() => {
       default: return "El contenido de WhatsApp no está disponible en el CRM.";
     }
   }
+  // The app echoes a separate album envelope with its own ID. It is
+  // neither a sent text nor an image. Never group or discard by time.
+  function isAlbumNotice(m) {
+    return m?.type === "unsupported" && m.channel === "whatsapp" &&
+      m.direction === "outbound" && m.sourceField === "smb_message_echoes" &&
+      Number(m.unsupportedInfo?.code) === 131051 && m.unsupportedInfo.subtype === "album" &&
+      isPlaceholder(m.text) && !m.attachments?.length;
+  }
   const isDeleted = m => !!(m?.deleted || m?.status === "deleted" || m?.type === "deleted");
-  const isHidden = m => isDeleted(m) || isRevoke(m) || isRemoved(m.id);
+  const isHidden = m => isDeleted(m) || isRevoke(m) || isAlbumNotice(m) || isRemoved(m.id);
 
   // The list and stage previews share this index. A history page or inbox
   // delta replaces the array, so the old index can be collected on logout.
@@ -78,7 +86,7 @@ const messageTools = (() => {
   function threadRows(rows) {
     if (session && !current(session)) close();
     return rows.filter(m => {
-      const event = isRevoke(m);
+      const event = isRevoke(m) || isAlbumNotice(m);
       if (event || isDeleted(m)) chatComposer.clearRemovedReply(m.id);
       return !event;
     }).sort((a,b) => new Date(a.at || 0) - new Date(b.at || 0));
@@ -89,8 +97,14 @@ const messageTools = (() => {
     const lastAt = Date.parse(chat.lastAt);
     const last = chat.lastMessageId ? rows.find(m => m.id === chat.lastMessageId)
       : rows.findLast(m => Date.parse(m.at) === lastAt);
+    if (isAlbumNotice(last) && chat.lastMessageId) return "Álbum de WhatsApp";
+    if (!chat.lastMessageId && chat.channel === "whatsapp" && isPlaceholder(chat.lastMessage) &&
+        rows.some(m => isAlbumNotice(m) && Date.parse(m.at) === lastAt) &&
+        !rows.some(m => !isAlbumNotice(m) && m.text === chat.lastMessage && Date.parse(m.at) === lastAt)) {
+      return "Álbum de WhatsApp";
+    }
     if (isRevoke(last)) {
-      const previous = rows.reduce((best, m) => !isRevoke(m) && Date.parse(m.at) <= Date.parse(last.at) &&
+      const previous = rows.reduce((best, m) => !isRevoke(m) && !isAlbumNotice(m) && Date.parse(m.at) <= Date.parse(last.at) &&
         (!best || Date.parse(m.at) >= Date.parse(best.at)) ? m : best, null);
       if (!previous) return "";
       return isHidden(previous) ? "Mensaje eliminado" : whatsAppNotice(previous) ? messageActions.preview(previous)
@@ -169,7 +183,9 @@ const messageTools = (() => {
       s.tiles[i].remove();
       releasePhoto(s,i);
     }
-    return visibleRows(s.chat).find(m => m.id === s.id && canRemove(m));
+    const row = visibleRows(s.chat).find(m => m.id === s.id && canRemove(m));
+    if (s.withdraw && (!row || s.withdraw !== withdrawalKey(row, getActiveConversation()))) return;
+    return row;
   }
   function close() {
     if (session?.inline) endSelection();
@@ -203,6 +219,66 @@ const messageTools = (() => {
       const message = current(s);
       close();
       if (message) save(message, true);
+    };
+  }
+  // Cloud API has no unsend operation. Opening a chat must never change
+  // local visibility. Only a verified revoke can withdraw the original.
+  function waNumber(value) {
+    const phone = String(value || "");
+    if (!/^\+?[1-9]\d{6,14}$/.test(phone)) return "";
+    return phone.replace(/^\+/, "").replace(/^521(\d{10})$/, "52$1");
+  }
+  function withdrawalPhone(m, chat) {
+    if (!canRemove(m) || m.channel !== "whatsapp" || chat?.channel !== "whatsapp" ||
+        m.direction !== "outbound" || m.conversationId !== chat.id || !/^wamid\.\S{1,506}$/.test(m.id) ||
+        !["sent", "delivered", "read"].includes(m.status) || m.revoked || m.hidden ||
+        ["reaction", "unsupported", "system", "status", "protocol", "edit"].includes(m.type)) return "";
+    const age = Date.now() - Date.parse(m.at);
+    if (!(age >= 0 && age < 2 * 86400000)) return "";
+    const phone = waNumber(m.to);
+    if (!phone || chat.id !== "whatsapp_" + phone || waNumber(chat.phone || chat.contactId) !== phone ||
+        (chat.contactId && waNumber(chat.contactId) !== phone)) return "";
+    return phone;
+  }
+  function withdrawalKey(m, chat) {
+    const phone = withdrawalPhone(m, chat);
+    return phone && JSON.stringify([phone, m.from, m.at, m.type, m.text, signature(m)]);
+  }
+  function removeEveryone(m, bubble) {
+    const chat = getActiveConversation();
+    const phone = withdrawalPhone(m, chat);
+    if (!phone) return toast("Revisa si WhatsApp Business todavía permite eliminar este mensaje.");
+    const stamp = new Date(m.at).toLocaleString("es-MX", {
+      day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", second:"2-digit"
+    });
+    const s = begin(m, "Eliminar para todos", `<div class="withdraw-contact">
+        <strong dir="auto">${escapeHtml(getConversationDisplayName(chat))}</strong>
+        <small>+${phone} · ${escapeHtml(stamp)}</small>
+      </div>
+      <p>En WhatsApp Business, verifica que estés en la cuenta de Bormex. Selecciona este mensaje y elige <strong>Eliminar → Eliminar para todos</strong>.</p>
+      <small>Abrir el chat no borra nada. WhatsApp permite hacerlo durante dos días si la opción está disponible.</small>
+      <footer><button type="button" data-message-cancel>Cancelar</button>
+      <button type="button" data-open-whatsapp>Abrir WhatsApp</button></footer>`);
+    if (!s) return;
+    s.withdraw = withdrawalKey(m, chat);
+    if (!s.withdraw || !current(s)) return close();
+    // Two photos can share the exact same timestamp. Reuse the visible
+    // image without downloading it again or passing its URL to WhatsApp.
+    const photo = bubble?.querySelector("img[data-media-preview]");
+    if (photo?.naturalWidth && photo.naturalHeight) {
+      const thumb = document.createElement("canvas");
+      const scale = Math.min(1, 160 / Math.max(photo.naturalWidth, photo.naturalHeight));
+      thumb.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+      thumb.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+      thumb.getContext("2d")?.drawImage(photo, 0, 0, thumb.width, thumb.height);
+      find(".tool-excerpt").prepend(thumb);
+    }
+    find("[data-open-whatsapp]").onclick = () => {
+      if (!current(s)) return close();
+      close();
+      // WhatsApp click-to-chat requires 521 for Mexican mobile numbers.
+      const destination = phone.replace(/^52(\d{10})$/, "521$1");
+      window.open("https://wa.me/" + destination, "_blank", "noopener,noreferrer");
     };
   }
   thread.addEventListener("click", event => {
@@ -846,5 +922,5 @@ const messageTools = (() => {
     event.stopPropagation();
     if (event.key === "Enter" && (event.repeat || event.target.matches("input"))) event.preventDefault();
   });
-  return { isRemoved, whatsAppNotice, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, close };
+  return { isRemoved, whatsAppNotice, isAlbumNotice, hasPhotos, selectPhotos, teamPhotos, isRevoke, isDeleted, isHidden, history, threadRows, lastText, placeholder, canRemove, canForward, copyFile, forward, syncForward, remove, withdrawalPhone, removeEveryone, close };
 })();
