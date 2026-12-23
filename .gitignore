@@ -5,3 +5,6 @@ dist/
 data/db.json
 supabase/.temp/
 *.log
+
+/gallery/assets/
+/gallery/.wrangler/

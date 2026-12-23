@@ -171,7 +171,7 @@ function bindReplyKeyboard(input, submit, canEdit) {
 }
 
 function createChatComposer({
-  apiBlob, normalizePhone, toast, getShippingDevice = () => ({}),
+  productGalleryTicket, apiBlob, normalizePhone, toast, getShippingDevice = () => ({}),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,
   getConversationDisplayName, previewMessage, onAccepted, onFinished,
 }) {
@@ -977,8 +977,56 @@ function createChatComposer({
     refresh();
   }
 
+  // A draft with attachments clips the menu at the bottom of the chat
+  // header. Account for that space even on short or rotated screens.
+  function fitAttachmentMenu() {
+    if (!picker.open) return;
+    const available = picker.getBoundingClientRect().top -
+      Math.max(byId("threadHeader").getBoundingClientRect().bottom, window.visualViewport?.offsetTop || 0) - 22;
+    picker.style.setProperty("--attachment-height", Math.max(100, Math.floor(available)) + "px");
+  }
+  picker.addEventListener("toggle", () => {
+    if (picker.open) {
+      fitAttachmentMenu();
+      picker.querySelector(".chat-popover-content").scrollTop = 0;
+    }
+  });
+  window.addEventListener("resize", fitAttachmentMenu);
+  window.visualViewport?.addEventListener("resize", fitAttachmentMenu);
+  if (typeof ResizeObserver === "function") new ResizeObserver(fitAttachmentMenu).observe(panel);
+
+  let products;
+  function browseProducts(product) {
+    const draft = active, view = viewVersion, recipient = replyRecipientKey(draft.conversation);
+    const current = () => view === viewVersion && draft === active && canEdit() && !draft.shippingFlow &&
+      replyRecipientKey(draft.conversation) === recipient && replyRecipientKey(getActiveConversation()) === recipient;
+    if (!current()) return;
+    syncInput();
+    picker.open = false;
+    body.querySelector("audio, video")?.pause();
+    products ||= createProductGallery(productGalleryTicket);
+    products.open(product, getConversationDisplayName(draft.conversation), files => {
+      if (!current()) return toast("Cambió el destinatario. Vuelve a elegir los productos en su chat.");
+      const prior = { index:draft.index, text:draft.text, length:draft.items.length };
+      try {
+        addFiles(draft, files);
+      } catch (error) {
+        draft.items.splice(prior.length).forEach(dispose);
+        draft.index = prior.index;
+        draft.text = prior.text;
+        refresh(draft);
+        throw error;
+      }
+      // Restore desktop keyboard shortcuts only after the dialog has closed.
+      if (window.matchMedia?.("(pointer:fine)").matches) queueMicrotask(() => {
+        if (current()) input.focus({preventScroll:true});
+      });
+    });
+  }
+
   function leave() {
     viewVersion++;
+    products?.close();
     closeReview();
     clearTemplate();
     replyWindow.select(null);
@@ -996,6 +1044,7 @@ function createChatComposer({
 
   function reset() {
     leave();
+    products?.reset();
     for (const draft of drafts.values()) {
       draft.disposed = true;
       clearTimeout(draft.feedbackTimer);
@@ -1448,6 +1497,7 @@ function createChatComposer({
       return;
     }
     if ("cancelReply" in data) return cancelReply();
+    if ("productGallery" in data || data.productShortcut) return browseProducts(data.productShortcut);
     if (data.pick) return pick(data.pick);
     if ("camera" in data) return startCapture("camera");
     if ("toggleVideoAudio" in data) return toggleVideoAudio(active);

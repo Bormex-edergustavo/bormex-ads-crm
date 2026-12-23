@@ -4305,7 +4305,22 @@ document.querySelector('#saleForm input[name="adId"]').addEventListener("input",
 document.getElementById("runFollowups")?.addEventListener("click", runFollowups);
 document.getElementById("openWhatsAppDraft").addEventListener("click", openWhatsAppDraft);
 
+async function productGalleryTicket(signal) {
+  const session = remoteSession;
+  if (!panelCode) throw new Error("Inicia sesión en el CRM para ver los productos.");
+  const response = await fetch(API_BASE.replace(/\/bormex-crm$/, "") + "/bormex-galeria", {
+    headers: { Authorization: `Basic ${btoa(`panel:${panelCode}`)}` },
+    cache: "no-store", credentials: "omit", redirect: "error", signal,
+  });
+  if (response.status === 401 || response.status === 403) throw new Error("Revisa tu acceso al CRM.");
+  if (!response.ok) throw new Error("No se pudo abrir la galería.");
+  const {token} = await response.json();
+  if (session !== remoteSession || !/^\d{10}\.[a-f0-9]{64}$/.test(token)) throw new Error("El acceso cambió.");
+  return token;
+}
+
 const chatComposer = createChatComposer({
+  productGalleryTicket,
   apiBlob, normalizePhone:avatarPhone, toast, getShippingDevice:shippingBrowser,
   getConversationDisplayName, previewMessage: message => messageActions.preview(message),
   api, apiForm, getActiveConversation, getMediaFileType, validateMediaUpload, formatBytes, escapeHtml,

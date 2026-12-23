@@ -484,7 +484,7 @@ test("WhatsApp payment failures allow private media recovery without closing an 
   select(null, "");
 });
 
-function forwardFixture(overrides = {}) {
+function forwardFixture(overrides = {}, createProductGallery) {
   const node = () => {
     const children = new Map();
     return Object.assign(new EventTarget(), {
@@ -507,7 +507,7 @@ function forwardFixture(overrides = {}) {
   const input = node(), requests = [];
   byId("replyForm").elements = { text: input };
   const create = runInNewContext(source.replace("return { select, leave,", "return { submitDraft, select, leave,") + "\ncreateChatComposer", {
-    document, navigator: {}, window: node(), URL, File, FormData, AbortController, setTimeout, clearTimeout,
+    document, navigator: {}, window: node(), createProductGallery, URL, File, FormData, AbortController, setTimeout, clearTimeout,
   });
   let chat;
   const composer = create({
@@ -1416,5 +1416,49 @@ test("La plantilla multimedia envía un único archivo y preserva comentario y c
     await assert.rejects(album.submit,/plantilla/);
     assert.equal(album.uploads.length,0);
     assert.equal(album.messages.length,0);
+  }
+});
+
+test("Product shortcuts append an editable selection in order without uploading or sending", async () => {
+  let selection;
+  const gallery = {open(product, name, apply) { selection = {product,name,apply}; }, close(){}, reset(){}};
+  const {composer, select, input, byId, click, requests} = forwardFixture({}, () => gallery);
+  select("client");
+  input.value = "Una muestra";
+  click({productShortcut:"llavero"});
+  assert.equal(selection.product, "llavero");
+  assert.equal(selection.name, "client");
+  selection.apply(["one","two"].map(name => new File([name],name+".jpg",{type:"image/jpeg"})));
+  await afterFlowCheck();
+  assert.equal(composer.hasFiles(),true);
+  assert.equal(byId("replyFilename").textContent,"one.jpg");
+  assert.equal(input.value,"Una muestra");
+  click({thumb:"1"});
+  assert.equal(byId("replyFilename").textContent,"two.jpg");
+  assert.equal(input.value,"");
+  click({cancelSelection:""});
+  assert.equal(input.value,"Una muestra");
+  assert.deepEqual(requests,[]);
+  composer.reset();
+});
+
+test("Gallery downloads cannot enter a different conversation, phone, account or session", () => {
+  for (const change of ["chat","phone","businessAccountId","leave","reset"]) {
+    let apply, closed=false;
+    const gallery = {open(_product, _name, fn){apply=fn;},close(){closed=true;},reset(){}};
+    const {composer, select, type, input, click, requests} = forwardFixture({toast:()=>{}}, () => gallery);
+    select("a");
+    type("a");
+    click({productGallery:""});
+    if (change==="chat") { select("b"); type("b"); }
+    else if (change==="phone" || change==="businessAccountId") select("a","instagram",{[change]:"new"});
+    else { composer[change](); select("a"); }
+    if (change!=="phone" && change!=="businessAccountId") assert.equal(closed,true);
+    const before=input.value;
+    apply([new File(["test"],"sample.jpg",{type:"image/jpeg"})]);
+    assert.equal(composer.hasFiles(),false);
+    assert.equal(input.value,before);
+    assert.deepEqual(requests,[]);
+    composer.reset();
   }
 });

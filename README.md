@@ -36,6 +36,23 @@ audio salen en un mensaje aparte. Una respuesta incierta detiene la cola para
 revisar el historial. Los borradores se conservan por chat en la pestaña actual
 hasta que se recargue la página o se cierre la sesión.
 
+En **+ → Galería de productos**, los accesos **Imán**, **Llavero** y **Pin**
+abren el muestrario de Ventas. Busca por destino o diseño, filtra fotos o
+videos y toca una miniatura para ampliarla. Los círculos numeran la
+selección, incluso al cambiar de producto. **Ver selección** reúne lo
+marcado y **Adjuntar** lo deja en el borrador del chat de origen. Si se
+interrumpe la descarga, el borrador se conserva. Al cambiar de chat se
+cancela el selector abierto.
+
+El catálogo, las miniaturas y los originales están fuera de Git y Pages.
+La función `bormex-galeria` verifica el acceso con la configuración del CRM
+y entrega un permiso de lectura de cinco minutos. El servicio de archivos
+en `gallery/` valida ese permiso antes de cada lectura. El directorio privado
+`gallery/assets/` se prepara por separado. Debe contener sólo `catalog.json`,
+las fotos y videos identificados por SHA-256 y sus miniaturas WebP.
+Mantén `run_worker_first` activo para proteger también las rutas directas.
+El selector verifica tamaño, tipo y huella antes de crear el adjunto.
+
 La conexión oficial de WhatsApp admite imágenes de hasta 5 MiB, audio y video
 de hasta 16 MiB y documentos compatibles de hasta 100 MiB. El navegador prepara
 copias si hace falta. Para video incompatible dentro del límite se solicita

@@ -5,3 +5,7 @@ verify_jwt = false
 
 [functions.bormex-confirmaciones]
 verify_jwt = true
+
+# La galería valida la sesión del panel con bormex-crm.
+[functions.bormex-galeria]
+verify_jwt = false

@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="workspace-design.css?v=20261223-app-2" />
     <link rel="stylesheet" href="panels-design.css?v=20261219-design-1" />
     <link rel="stylesheet" href="reviews-design.css?v=20261219-design-1" />
+    <link rel="stylesheet" href="product-gallery.css?v=20261223-galeria-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -322,6 +323,12 @@
                   <details class="chat-popover composer-attachments">
                     <summary class="chat-icon-button" aria-label="Adjuntar archivo" title="Adjuntar archivo"><i data-lucide="plus"></i></summary>
                     <div class="chat-popover-content">
+                      <button type="button" data-product-gallery aria-haspopup="dialog" aria-controls="productGallery"><i data-lucide="images"></i>Galería de productos</button>
+                      <div class="product-shortcuts" role="group" aria-label="Accesos a productos">
+                        <button type="button" data-product-shortcut="iman">Imán</button>
+                        <button type="button" data-product-shortcut="llavero">Llavero</button>
+                        <button type="button" data-product-shortcut="pin">Pin</button>
+                      </div>
                       <button type="button" data-pick="mediaFile"><i data-lucide="file-text"></i>Documento</button>
                       <button type="button" data-pick="galleryFile"><i data-lucide="image"></i>Fotos y videos</button>
                       <button type="button" data-camera><i data-lucide="camera"></i>Cámara · Foto o video</button>
@@ -805,6 +812,52 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog id="productGallery" class="product-browser" aria-labelledby="productTitle">
+      <header>
+        <div>
+          <h2 id="productTitle">Galería de productos</h2>
+          <div id="productRecipient"></div>
+        </div>
+        <button type="button" data-product-close class="product-close" aria-label="Cerrar galería"><i data-lucide="x"></i></button>
+      </header>
+      <div class="product-controls">
+        <div class="product-segments" role="group" aria-label="Producto">
+          <button type="button" data-product="iman"><i data-lucide="magnet"></i>Imán</button>
+          <button type="button" data-product="llavero"><i data-lucide="key-round"></i>Llavero</button>
+          <button type="button" data-product="pin"><i data-lucide="pin"></i>Pin</button>
+        </div>
+        <div class="product-filters">
+          <label><i data-lucide="search"></i><input type="search" placeholder="Buscar destino o diseño" aria-label="Buscar destino o diseño" id="productSearch" autocomplete="off" /></label>
+          <div role="group" aria-label="Tipo de archivo">
+            <button type="button" data-kind="all">Todo</button>
+            <button type="button" data-kind="image">Fotos</button>
+            <button type="button" data-kind="video">Videos</button>
+          </div>
+        </div>
+      </div>
+      <div id="productResults">
+        <div id="productGrid"></div>
+        <div class="product-empty" hidden><span role="status"></span><button type="button" data-product-retry>Reintentar</button></div>
+        <button type="button" id="productMore" hidden>Ver más</button>
+      </div>
+      <div class="product-feedback" role="alert" hidden></div>
+      <footer>
+        <span id="productCount" role="status"></span>
+        <button type="button" id="productSelected" hidden></button>
+        <button type="button" id="productAttach" disabled>Adjuntar</button>
+      </footer>
+    </dialog>
+    <dialog id="productPreview" class="product-browser" aria-labelledby="productPreviewTitle">
+      <header>
+        <h2 id="productPreviewTitle"></h2>
+        <button type="button" class="product-close" data-product-back aria-label="Volver a la galería"><i data-lucide="x"></i></button>
+      </header>
+      <div id="productViewer"></div>
+      <footer>
+        <button type="button" data-product-back>Volver</button>
+        <button type="button" id="productChoose">Seleccionar</button>
+      </footer>
+    </dialog>
     <dialog id="mediaGallery" aria-label="Visor de fotos y videos">
       <header>
         <div><strong></strong><small></small></div>
@@ -820,7 +873,8 @@
     <script src="thread-media.js?v=20261219-audit-2"></script>
     <script src="message-tools.js?v=20261223-sistema-1"></script>
     <script src="message-actions.js?v=20261223-sistema-1"></script>
-    <script src="composer.js?v=20261223-wa-1"></script>
+    <script src="product-gallery.js?v=20261223-galeria-1"></script>
+    <script src="composer.js?v=20261223-galeria-1"></script>
     <script src="stages.js?v=20261223-contactos-1"></script>
     <script src="review-chat-picker.js?v=20261221-notas-seguro-1"></script>
     <script src="payment-reviews.js?v=20261219-audit-2"></script>
@@ -833,7 +887,7 @@
     <script src="shipping-catalog.js?v=20261218-catalog-1"></script>
     <script src="shipping.js?v=20261221-seguro-pago-1"></script>
     <script src="panel-motion.js?v=20261219-fluid-1"></script>
-    <script src="app.js?v=20261223-sistema-1"></script>
+    <script src="app.js?v=20261223-galeria-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>
