@@ -17,8 +17,15 @@
 #messageToolDialog header button { padding:0; width:36px; font-size:22px; }
 #messageToolDialog footer { justify-content:flex-end; flex-wrap:wrap; }
 #messageToolDialog button[data-remove-confirm] { background:#b02542; color:white; }
-#messageToolDialog button[data-open-whatsapp] { background:#00775f; color:white; }
+#messageToolDialog button[data-check-withdrawal] { background:#00775f; color:white; }
 #messageToolDialog .withdraw-contact { display:grid; gap:2px; overflow-wrap:anywhere; }
+#messageToolDialog .withdraw-contact bdi { user-select:all; -webkit-user-select:all; }
+#messageToolDialog .withdraw-links { display:flex; flex-wrap:wrap; gap:8px; }
+#messageToolDialog .withdraw-links :is(a,button) {
+  display:flex; align-items:center; justify-content:center; flex:auto; padding:9px 10px;
+  background:#e8f5f0; border-radius:24px; color:#006651; font-size:14px; font-weight:600; text-decoration:none;
+}
+#messageToolDialog .withdraw-links :is(a,button):hover { background:#d5efe6; }
 #messageToolDialog .tool-excerpt:has(canvas) { justify-content:flex-start; gap:12px; }
 #messageToolDialog .tool-excerpt canvas { width:72px; height:72px; flex:none; object-fit:contain; background:#d9eae6; border-radius:9px; }
 #messageToolDialog .tool-excerpt {

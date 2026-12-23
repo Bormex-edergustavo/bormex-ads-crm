@@ -466,21 +466,33 @@ test("Pasar a WhatsApp sólo está disponible para envíos propios recientes y d
   assert.equal(actions.withdrawalPhone(row,chat),phone);
 });
 
-test("El acceso a WhatsApp abre sólo el número sin texto ni cambios locales y descarta diálogos obsoletos",()=>{
+function withdrawalHarness(phone="525500000000") {
+  const {actions,ctx,store,paths}=mount();
+  const chat={id:"whatsapp_"+phone,phone,channel:"whatsapp",name:"Prueba"};
+  const row={...message,id:"wamid.example",direction:"outbound",status:"sent",type:"text",
+    at:new Date(Date.now()-5000).toISOString(),to:phone,conversationId:chat.id};
+  const calls=[], nodes={},copied=[],notices=[];
+  Object.assign(ctx.window,{showModal(){},open:(...args)=>calls.push(args),close(){},
+    querySelector:key=>nodes[key]??={}});
+  ctx.getActiveConversation=()=>chat;
+  ctx.activeConversationId=chat.id;
+  ctx.state.messages=[row];
+  ctx.navigator={clipboard:{writeText:async value=>copied.push(value)}};
+  ctx.URLSearchParams=URLSearchParams;
+  ctx.toast=msg=>notices.push(msg);
+  ctx.mergeRemoteRows=runInNewContext(app.slice(app.indexOf("function mergeRemoteRows("),
+    app.indexOf("function persistAndRender("))+"\nmergeRemoteRows",ctx);
+  actions.removeEveryone(row);
+  return {ctx,actions,store,paths,nodes,chat,row,calls,copied,notices};
+}
+
+test("El retiro permite sólo la app nativa, nunca una página web ni texto precargado",async()=>{
   for (const mode of ["mx","us","closed","changed","deleted","account","attachment","chat","out","edited"]) {
-    const {actions,ctx,store,paths}=mount();
     const phone=mode==="us"?"12025550123":"525500000000";
-    const chat={id:"whatsapp_"+phone,phone,channel:"whatsapp",name:"Prueba"};
-    const row={...message,id:"wamid.example",direction:"outbound",status:"sent",type:"text",
-      at:new Date(Date.now()-5000).toISOString(),to:phone,conversationId:chat.id};
-    const calls=[];
-    Object.assign(ctx.window,{showModal(){},open:(...args)=>calls.push(args),close(){}});
-    ctx.getActiveConversation=()=>chat;
-    ctx.activeConversationId=chat.id;
-    ctx.state.messages=[row];
-    actions.removeEveryone(row);
-    const press=ctx.window.onclick;
-    assert.equal(typeof press,"function");
+    const {actions,ctx,store,paths,nodes,chat,row,calls,copied}=withdrawalHarness(phone);
+    const url=ctx.window.innerHTML.match(/href="([^"]+)"/)?.[1];
+    assert.equal(url,"whatsapp://send?phone="+(mode==="us"?phone:"5215500000000"));
+    assert.doesNotMatch(ctx.window.innerHTML,/https?:|wa\.me|web\.whatsapp|target=_blank/);
     if (mode==="closed") actions.close();
     if (mode==="changed") chat.phone="525500000001";
     if (mode==="deleted") ctx.state.messages=[{...row,deleted:true}];
@@ -490,13 +502,48 @@ test("El acceso a WhatsApp abre sólo el número sin texto ni cambios locales y 
     if (mode==="chat") ctx.activeConversationId="otro";
     if (mode==="out") ctx.accessRole="guest";
     if (mode==="mx") ctx.state.messages=[{...row,status:"read"}];
-    press();
-    press();
-    const link=mode==="mx"?"5215500000000":mode==="us"?phone:null;
-    assert.deepEqual(calls,link?[["https://wa.me/"+link,"_blank","noopener,noreferrer"]]:[]);
+    let blocked=false;
+    nodes["[data-native-whatsapp]"].onclick({preventDefault(){blocked=true;}});
+    await nodes["[data-copy-phone]"].onclick();
+    assert.equal(blocked,!["mx","us"].includes(mode));
+    assert.deepEqual(copied,blocked?[]:["+"+phone]);
+    assert.deepEqual(calls,[]);
     assert.equal(store.size,0);
     assert.equal(paths.length,0);
     assert.equal(row.text,message.text);
+  }
+});
+
+test("Comprobar borrado exige el retiro confirmado del mensaje exacto, incluso entre páginas",async()=>{
+  for (const mode of ["revoked","earlier","foreign","duplicate","missing","time","other","inbound","offline","pending","partial","changed"]) {
+    const {ctx,store,nodes,chat,row,notices,calls}=withdrawalHarness();
+    const deleted={...row,deleted:true,type:"deleted",status:"deleted",text:""};
+    const reads=[];
+    ctx.api=async (url,options)=>{
+      assert.equal(options.method??"GET","GET");
+      assert.equal(options.cache,"no-store");
+      assert.ok(url.startsWith("/api/conversations/"+chat.id+"/messages?"));
+      reads.push(new URL(url,"https://crm.invalid").searchParams);
+      if(mode==="offline") throw Error();
+      if(mode==="changed") ctx.activeConversationId="otro";
+      if(mode==="duplicate" || (mode==="earlier" && reads.length===1)) {
+        return {conversationId:chat.id,messages:[],hasMore:true,nextBefore:row.at,nextBeforeId:"wamid.zzz"};
+      }
+      const changes={foreign:{conversationId:"whatsapp_00000000000"},time:{at:"different"},
+        other:{id:"wamid.other"},inbound:{direction:"inbound"},partial:{deleted:undefined},pending:row};
+      return {conversationId:chat.id,messages:mode==="missing"?[]:[{...deleted,...changes[mode]}]};
+    };
+    const verify=nodes["[data-check-withdrawal]"];
+    await Promise.all([verify.onclick(),verify.onclick()]);
+    const ok=mode==="revoked"||mode==="earlier";
+    assert.equal(reads.length,mode==="earlier"||mode==="duplicate"?2:1,mode);
+    assert.equal(Date.parse(reads[0].get("before")),Date.parse(row.at)+1);
+    if (reads.length>1) assert.equal(reads[1].get("beforeId"),"wamid.zzz");
+    assert.equal(ctx.state.messages[0].text,ok?"":row.text,mode);
+    assert.equal(notices.length,ok?1:0);
+    assert.equal(store.size,0);
+    assert.deepEqual(calls,[]);
+    assert.equal(verify.disabled,false);
   }
 });
 

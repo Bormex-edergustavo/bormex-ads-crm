@@ -2988,7 +2988,7 @@ function renderCrm({ listOnly = false } = {}) {
       const contentKey = escapeHtml(JSON.stringify([message.text, notice, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}${showNotice ? " is-wa-notice" : ""}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
-        ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<div><strong>${escapeHtml(notice)}</strong> Revisa el chat en WhatsApp Business.</div></div>` : ""}
+        ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<span>${escapeHtml(notice)}</span></div>` : ""}
         ${!notice && message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
         ${shippingFlow ? '<span class="shipping-flow-cta">Completar datos</span>' : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}

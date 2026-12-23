@@ -251,14 +251,19 @@ const messageTools = (() => {
     const stamp = new Date(m.at).toLocaleString("es-MX", {
       day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", second:"2-digit"
     });
+    const destination = phone.replace(/^52(\d{10})$/, "521$1");
     const s = begin(m, "Eliminar para todos", `<div class="withdraw-contact">
         <strong dir="auto">${escapeHtml(getConversationDisplayName(chat))}</strong>
-        <small>+${phone} · ${escapeHtml(stamp)}</small>
+        <small><bdi>+${phone}</bdi> · ${escapeHtml(stamp)}</small>
       </div>
-      <p>En WhatsApp Business, verifica que estés en la cuenta de Bormex. Selecciona este mensaje y elige <strong>Eliminar → Eliminar para todos</strong>.</p>
-      <small>Abrir el chat no borra nada. WhatsApp permite hacerlo durante dos días si la opción está disponible.</small>
-      <footer><button type="button" data-message-cancel>Cancelar</button>
-      <button type="button" data-open-whatsapp>Abrir WhatsApp</button></footer>`);
+      <p>WhatsApp exige confirmar el borrado en la app. En la cuenta de Bormex, selecciona este mensaje y elige <strong>Eliminar → Eliminar para todos</strong>.</p>
+      <div class="withdraw-links">
+        <a href="whatsapp://send?phone=${destination}" data-native-whatsapp rel="noreferrer">Abrir la app</a>
+        <button type="button" data-copy-phone>Copiar número</button>
+      </div>
+      <small>Si la app no está instalada aquí, busca el número en WhatsApp Business en el celular. Tienes dos días desde el envío.</small>
+      <footer><button type="button" data-message-cancel>Cerrar</button>
+      <button type="button" data-check-withdrawal>Comprobar borrado</button></footer>`);
     if (!s) return;
     s.withdraw = withdrawalKey(m, chat);
     if (!s.withdraw || !current(s)) return close();
@@ -273,12 +278,68 @@ const messageTools = (() => {
       thumb.getContext("2d")?.drawImage(photo, 0, 0, thumb.width, thumb.height);
       find(".tool-excerpt").prepend(thumb);
     }
-    find("[data-open-whatsapp]").onclick = () => {
-      if (!current(s)) return close();
-      close();
-      // WhatsApp click-to-chat requires 521 for Mexican mobile numbers.
-      const destination = phone.replace(/^52(\d{10})$/, "521$1");
-      window.open("https://wa.me/" + destination, "_blank", "noopener,noreferrer");
+    // Only the operator can launch the native app. Never fall back to
+    // a web page, prefill a draft or assume that opening the app worked.
+    const status = find("[data-tool-status]");
+    const valid = () => {
+      if (current(s)) return true;
+      if (session === s) close();
+      return false;
+    };
+    find("[data-native-whatsapp]").onclick = event => {
+      if (!valid()) event.preventDefault();
+    };
+    find("[data-copy-phone]").onclick = async () => {
+      if (!valid()) return;
+      try {
+        await navigator.clipboard.writeText("+" + phone);
+        if (valid()) status.textContent = "Número copiado.";
+      } catch {
+        if (valid()) status.textContent = "Selecciona y copia el número que aparece arriba.";
+      }
+    };
+    const check = find("[data-check-withdrawal]");
+    check.onclick = async () => {
+      if (!valid() || check.disabled) return;
+      check.disabled = true;
+      status.textContent = "Consultando el historial del CRM…";
+      s.request = new AbortController();
+      try {
+        // An old search result may be outside the newest 200 records.
+        // Seek directly to its timestamp, following same-second ties only.
+        const params = new URLSearchParams({limit:"40",before:new Date(Date.parse(m.at)+1).toISOString()});
+        const cursors = new Set();
+        while (valid()) {
+          const page = await api(`/api/conversations/${encodeURIComponent(s.chat)}/messages?${params}`,
+            {cache:"no-store", signal:s.request.signal});
+          if (!valid()) return;
+          if (page.conversationId !== s.chat || !Array.isArray(page.messages)) throw new Error();
+          const row = page.messages.find(x => x.id === s.id);
+          if (row) {
+            if (row.conversationId !== s.chat || row.channel !== "whatsapp" ||
+                row.direction !== "outbound" || row.at !== m.at) throw new Error();
+            if (row.deleted === true && row.status === "deleted" && row.type === "deleted") {
+              state.messages = mergeRemoteRows(state.messages, [row], ["at"]);
+              close();
+              renderCrm();
+              toast("WhatsApp confirmó el retiro del mensaje.");
+            } else {
+              status.textContent = "El CRM aún no recibió la confirmación de WhatsApp.";
+            }
+            return;
+          }
+          if (!page.hasMore || page.nextBefore !== m.at || !page.nextBeforeId ||
+              cursors.has(page.nextBeforeId)) throw new Error();
+          cursors.add(page.nextBeforeId);
+          params.set("before", page.nextBefore);
+          params.set("beforeId", page.nextBeforeId);
+        }
+      } catch {
+        if (valid()) status.textContent = "No se pudo consultar el historial. Inténtalo de nuevo.";
+      } finally {
+        check.disabled = false;
+        s.request = null;
+      }
     };
   }
   thread.addEventListener("click", event => {

@@ -41,14 +41,15 @@ const messageActions = (() => {
     return value.length > 240 ? value.slice(0, 239).replace(/[\ud800-\udbff]$/, "") + "…" : value;
   }
 
+  const noticeOnly = m => !m.attachments?.length && !!messageTools.whatsAppNotice(m);
   function capabilities(message) {
+    if (noticeOnly(message)) return {};
     const channel = message.channel;
     const configured = { whatsapp:remoteConfig.whatsappSendApiConfigured, messenger:remoteConfig.messengerPageConfigured, instagram:remoteConfig.instagramAccountConfigured };
     const whatsapp = channel === "whatsapp";
     const providerId = whatsapp ? /^wamid\..+/.test(message.id) : !/^(msg_\d+_|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$)/i.test(message.id);
     const respond = Boolean(typeof message.id === "string" && message.id.length && message.id.length <= 512 && !/[\s\x00-\x1f\x7f]/.test(message.id) &&
       providerId && configured[channel] && channel === conversation.channel && !message.deleted && !["deleted", "failed"].includes(message.status) &&
-      !(message.direction === "outbound" && messageTools.whatsAppNotice(message) && !message.attachments?.length) &&
       message.type !== "reaction" && ["inbound", "outbound"].includes(message.direction));
     const react = respond && message.direction === "inbound" && (!whatsapp || Date.now() - Date.parse(message.at) <= 30 * 86400000);
     return { respond, react, forward:messageTools.canForward(message), remove:messageTools.canRemove(message) };
@@ -93,7 +94,7 @@ const messageActions = (() => {
   }
 
   function annotate(bubble, message) {
-    const removed = messageTools.isHidden(message);
+    const removed = messageTools.isHidden(message) || noticeOnly(message);
     const available = removed ? {} : capabilities(message);
     const citation = removed ? "" : quote(message);
     const badges = removed ? "" : reactions(message);
@@ -135,7 +136,7 @@ const messageActions = (() => {
         getActiveConversation()?.id !== conversation.id || conversation.id !== thread.dataset.conversationId) return;
     const id = bubble.dataset.threadKey.slice(4);
     const message = messages.get(id);
-    if (message && nodes.get(id) === bubble && !messageTools.isHidden(message)) return message;
+    if (message && nodes.get(id) === bubble && !messageTools.isHidden(message) && !noticeOnly(message)) return message;
   }
 
   let jump = 0;
@@ -284,7 +285,7 @@ const messageActions = (() => {
         ${available.forward ? `<button type="button" data-forward-message>${forward} Reenviar</button>` : ""}
         ${available.forward && messageTools.hasPhotos(message) ? `<button type="button" data-select-photos>${photos} Seleccionar fotos</button>` : ""}
         ${outbound && react ? `<button type="button" data-emoji="">${smile} Quitar reacción</button>` : ""}
-        ${messageTools.withdrawalPhone(message, conversation) ? `<button type="button" data-remove-everyone aria-haspopup="dialog">${external}<span>Eliminar para todos<small>En WhatsApp Business</small></span></button>` : ""}
+        ${messageTools.withdrawalPhone(message, conversation) ? `<button type="button" data-remove-everyone aria-haspopup="dialog">${external}<span>Eliminar para todos<small>Confirmar en la app</small></span></button>` : ""}
         ${available.remove ? `<button type="button" data-remove-message>${trash} Eliminar para mí</button>` : ""}
         ${!respond && !react && !available.forward && !available.remove ? '<button type="button" data-close>Cerrar</button>' : ""}
       </div>`;
