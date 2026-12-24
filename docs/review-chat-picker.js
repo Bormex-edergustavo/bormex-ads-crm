@@ -22,6 +22,11 @@ window.reviewChatPicker = (() => {
   }
 
   function release(item) {
+    if (item.cancelPdf) {
+      item.cancelPdf();
+      item.cancelPdf = null;
+      item.tile.querySelector(".review-chat-pdf").textContent = "PDF";
+    }
     if (!item.asset) return;
     item.asset.controller.abort();
     if (item.asset.url) URL.revokeObjectURL(item.asset.url);
@@ -146,6 +151,7 @@ window.reviewChatPicker = (() => {
     button.disabled = Number(a.size) > limit;
     const preview = button.disabled ? "Supera 16 MB" : type === "image"
       ? '<img alt="" decoding="async"><span>Cargando…</span>'
+      : item.pdf ? '<span class="review-chat-pdf">PDF</span>'
       : icon + '<span>' + ext + '</span>';
     button.innerHTML = `<span class="review-chat-media">${preview}<b aria-hidden="true"></b></span>
       <strong dir="auto">${escapeHtml(item.name)}</strong>
@@ -170,7 +176,8 @@ window.reviewChatPicker = (() => {
         let item = s.items.get(key);
         if (!item) {
           const name = String(a.filename || a.title || (type === "image" ? "Foto" : "Documento"));
-          item = {source,key,type,name,attachment:a,message,index};
+          const pdf = type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(name,a.mimeType);
+          item = {source,key,type,name,attachment:a,message,index,pdf};
           item.tile = tileFor(item);
           s.tiles.set(item.tile,item);
           item.tile.onclick = () => toggle(s,item);
@@ -214,7 +221,7 @@ window.reviewChatPicker = (() => {
         continue;
       }
       visible++;
-      if (item.type === "image" && !tile.disabled) {
+      if ((item.type === "image" || item.pdf) && !tile.disabled) {
         if (s.observer) s.observer.observe(tile);
         else if (!item.asset) preview(s,item);
       }
@@ -248,7 +255,7 @@ window.reviewChatPicker = (() => {
     paint(s);
   }
 
-  // Images are loaded near the viewport. Documents are fetched on confirmation.
+  // Load images and PDFs near the viewport. Other documents wait for selection.
   // Keep recent bytes while scrolling and switching from note to proof. Do
   // not pin the entire photo history or retain any file after the last close.
   function remember(files, item, file) {
@@ -333,6 +340,22 @@ window.reviewChatPicker = (() => {
   }
 
   async function preview(s,item) {
+    if (item.pdf) {
+      if (item.cancelPdf) return;
+      const frame = item.tile.querySelector(".review-chat-pdf");
+      // Leave the selection number outside the thumbnail. The same private
+      // read backs the preview and the file eventually handed to the form.
+      item.cancelPdf = pdfPreviews.thumbnail(frame, async signal => {
+        if (signal.aborted || !active(s) || s.items.get(item.key) !== item) throw new Error();
+        const asset = assetFor(s,item);
+        try { return await asset.ready; }
+        catch (error) {
+          if (item.asset === asset) release(item);
+          throw error;
+        }
+      });
+      return;
+    }
     const asset = assetFor(s,item);
     const label = item.tile.querySelector(".review-chat-media span");
     label.textContent = "Cargando…";

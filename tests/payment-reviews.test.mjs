@@ -456,6 +456,47 @@ test("Actualizar las miniaturas de la lista respeta el PDF abierto y cancela las
   assert.equal(ctx.previewVersion,3);
 });
 
+test("Una miniatura PDF y su visor comparten el original privado de cada folio y se descartan al renovar el acceso",async()=>{
+  const reads=[],jobs=[];
+  const ctx={
+    AbortController,queueMicrotask,$:()=>({open:false}),previewVersion:0,
+    request:async(path,{signal})=>{
+      signal.throwIfAborted();
+      reads.push(path);
+      const type=path.endsWith("/note")?"application/octet-stream":"application/pdf";
+      return new Response("%PDF-1.7 "+path,{headers:{"Content-Type":type}});
+    },
+    document:{createElement:()=>({dataset:{},isConnected:true,setAttribute(){},append(node){this.child=node;}})},
+    button:(name,open)=>({open,setAttribute(){},replaceChildren(frame){this.frame=frame;}}),
+    pdfPreviews:{isPdf:(name,type)=>type==="application/pdf",thumbnail:(frame,read)=>jobs.push({frame,read})},
+  };
+  const {attachmentTile,resetThumbnails}=vm.runInNewContext(
+    reviewPart("let thumbnailLoads =","const zoomLevels =")+
+    ";const preview=path=>readFile(path); ({attachmentTile,resetThumbnails})",ctx);
+  const tile=(id,slot,thumbnails=new Map())=>attachmentTile({id},slot,"doc.pdf","application/pdf","Nota",thumbnails);
+  const note=tile("a","note"), proof=tile("a","proofs/3");
+  const previous={};
+  assert.equal(tile("b","note",new Map([["/records/b/note",previous]])).frame.child,previous);
+  tile("c","note").frame.isConnected=false;
+  await Promise.resolve();
+  assert.equal(jobs.length,2);
+  assert.deepEqual(reads,[]);
+  const [file,opened]=await Promise.all([jobs[0].read(),note.open()]);
+  assert.equal(file.type,"application/pdf");
+  assert.equal(await opened.text(),"%PDF-1.7 /records/a/note");
+  assert.equal(file,opened);
+  assert.equal(await note.open(),file);
+  assert.equal(await jobs[1].read(),await proof.open());
+  assert.deepEqual(reads,["/records/a/note","/records/a/proofs/3"]);
+  tile("z","proof");
+  resetThumbnails();
+  const next=tile("a","note");
+  await Promise.resolve();
+  assert.equal(jobs.length,3);
+  assert.notEqual(await next.open(),file);
+  assert.equal(reads.length,3);
+});
+
 test("Un error tardío al leer el cuerpo de la respuesta no cierra un nuevo acceso",async()=>{
   const started=Promise.withResolvers(),body=Promise.withResolvers();
   const ctx={epoch:1,endpoint:"https://local.test",key:"old",publicKey:"test",locks:0,

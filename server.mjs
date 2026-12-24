@@ -388,7 +388,7 @@ function isPathAllowed(pathname, method, role) {
   if (role === "ads") return true;
   if (role !== "sales") return false;
   if (method === "GET" && /^\/vendor\/pdfjs-6\.5\.438\/pdf(?:\.worker)?\.min\.mjs$/.test(pathname)) return true;
-  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/payment-reviews.js", "/review-chat-picker.js", "/review-chat-picker.css", "/privacy.html"].includes(pathname)) return true;
+  if (method === "GET" && ["/", "/index.html", "/styles.css", "/app.js", "/pdf-previews.js", "/pdf-previews.css", "/payment-reviews.js", "/review-chat-picker.js", "/review-chat-picker.css", "/privacy.html"].includes(pathname)) return true;
   if (method === "GET" && ["/api/config", "/api/state"].includes(pathname)) return true;
   if (method === "POST" && pathname === "/api/sales") return true;
   if (method === "DELETE" && pathname.startsWith("/api/sales/")) return true;

@@ -3073,7 +3073,9 @@ function renderMessageAttachments(attachments = [], message = {}) {
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
             return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type, attachment.ticket), type, label, attachment);
           }
-          if (attachment.url) {
+          // Prefer the authenticated media route for WhatsApp documents with
+          // an ID. Never preload a remote URL supplied in a message.
+          if (attachment.url && !(attachment.id && type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(label, attachment.mimeType))) {
             return renderMediaPreview(attachment.url, type, label, attachment);
           }
           if (attachment.id) {
@@ -3081,7 +3083,8 @@ function renderMessageAttachments(attachments = [], message = {}) {
               <div class="message-media-frame is-loading"
                 data-whatsapp-media-id="${escapeHtml(attachment.id)}" data-ticket="${escapeHtml(attachment.ticket || "")}"
                 data-received-photo="${message.channel === "whatsapp" && message.direction === "inbound" && type === "image" ? escapeHtml(message.at || "unknown") : ""}"
-                data-media-type="${escapeHtml(type)}" data-voice="${attachment.voice === true}"
+                data-media-type="${escapeHtml(type)}" data-media-mime="${escapeHtml(attachment.mimeType)}"
+                data-media-size="${Number(attachment.size) || 0}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
                 <span>Cargando ${escapeHtml(label)}</span>
               </div>
@@ -3261,6 +3264,7 @@ async function hydrateMediaAttachments(root) {
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
         frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true",
+          mimeType: frame.dataset.mediaMime, size: Number(frame.dataset.mediaSize),
           oldPhoto: received && Date.now() - Date.parse(received) > 7 * 86400000 });
       } catch {
         frame.classList.remove("is-loading");

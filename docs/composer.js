@@ -661,6 +661,16 @@ function createChatComposer({
         body.append(card);
       } else if (pendingMute) {
         body.textContent = "Video sin audio";
+      } else if (item.type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(file.name, file.type)) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.dataset.pdfOpen = "";
+        card.setAttribute("aria-label", "Ampliar PDF " + file.name);
+        card.title = "Ampliar PDF";
+        card.textContent = "Preparando PDF…";
+        card.onclick = () => pdfPreviews.open(card, file, file.name);
+        body.append(card);
+        pdfPreviews.thumbnail(card, file, {onError() { card.textContent = "Vista previa no disponible"; }});
       } else if (item.type === "document") {
         const card = document.createElement("div");
         card.className = "reply-document";
@@ -695,6 +705,11 @@ function createChatComposer({
       }).join("");
     }
     [...thumbs.children].forEach((btn, i) => {
+      const it = draft.items[i];
+      if (it.type === "document" && !it.shareLink && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(it.file.name, it.file.type) && !btn.classList.contains("pdf-thumb")) {
+        btn.classList.add("pdf-thumb");
+        pdfPreviews.thumbnail(btn, it.file);
+      }
       const current = draft.index === i;
       btn.setAttribute("aria-pressed", String(current));
       if (current && (btn.offsetLeft < thumbs.scrollLeft || btn.offsetLeft + btn.offsetWidth > thumbs.scrollLeft + thumbs.clientWidth)) {

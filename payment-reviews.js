@@ -80,7 +80,7 @@ const paymentReviews = (() => {
   const labels = {sale:["venta","Ventas"],supplement:["complemento de pago","Complementos de pago"]};
   let key = sessionStorage.getItem("bormex-review-key") || "", role = "";
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
-  let previewVersion = 0, pdfTask, previewSource;
+  let previewVersion = 0, pdfController, previewSource;
   document.body.dataset.reviewKind = kind;
   let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
   const receiptKey = (category = kind) => "bormex-review-receipt-"+category;
@@ -108,8 +108,8 @@ const paymentReviews = (() => {
     previewVersion++;
     previewSource = null;
     moving.get($("reviewPreview").firstElementChild)?.cancel();
-    pdfTask?.destroy().catch(()=>{});
-    pdfTask = null;
+    pdfController?.abort();
+    pdfController = null;
     $("reviewPages").hidden = true;
     $("reviewPrevPage").onclick = $("reviewNextPage").onclick = null;
     $("reviewDialog").close();
@@ -381,15 +381,20 @@ const paymentReviews = (() => {
   }
   let thumbnailLoads = new AbortController();
   // A thumbnail and its viewer use the same authenticated original. Keep at
-  // most 16 MiB of images from the current list in memory, never in storage.
+  // most 16 MiB of images and PDFs from this list in memory, never in storage.
   const originals = new Map(), inFlight = new Map();
   const maxOriginals = 16 * 1024 * 1024;
   function readFile(path) {
     if (originals.has(path)) return originals.get(path);
     if (inFlight.has(path)) return inFlight.get(path);
     const { signal } = thumbnailLoads;
-    const pending = request(path, {signal}).then(response => response.blob()).then(blob => {
-      if (!signal.aborted && blob.type.startsWith("image/") && blob.size <= maxOriginals) {
+    const pending = request(path, {signal}).then(response => response.blob()).then(async blob => {
+      // Historical files may have a generic content type. Verify their bytes
+      // before allowing the same document to open in the full PDF viewer.
+      if ((!blob.type || blob.type.startsWith("application/octet-stream")) && await blob.slice(0,5).text() === "%PDF-") {
+        blob = blob.slice(0,blob.size,"application/pdf");
+      }
+      if (!signal.aborted && (blob.type.startsWith("image/") || blob.type === "application/pdf") && blob.size <= maxOriginals) {
         let size = blob.size;
         for (const original of originals.values()) size += original.size;
         for (const [id, original] of originals) {
@@ -459,11 +464,19 @@ const paymentReviews = (() => {
     const frame = document.createElement("span");
     frame.className = "review-file-frame";
     frame.setAttribute("aria-hidden","true");
-    if (type?.startsWith("image/")) {
+    const pdf = typeof pdfPreviews !== "undefined" && !type?.startsWith("image/") && pdfPreviews.isPdf(name,type);
+    if (type?.startsWith("image/") || pdf) {
       frame.dataset.path = path;
       const previous = thumbnails.get(path);
       if (previous) frame.append(previous);
-      else {
+      else if (pdf) {
+        // Keep the PDF label and its normal open/download action on failure.
+        frame.textContent = "PDF";
+        const {signal} = thumbnailLoads;
+        queueMicrotask(() => {
+          if (!signal.aborted && frame.isConnected) pdfPreviews.thumbnail(frame, () => readFile(path));
+        });
+      } else {
         frame.textContent = "Cargando…";
         frame.setAttribute("aria-busy","true");
         if (thumbnailObserver) thumbnailObserver.observe(frame);
@@ -501,11 +514,6 @@ const paymentReviews = (() => {
     const factor = zoomLevels[index];
     stage.style.width = Math.round(width * factor)+"px";
     stage.style.height = Math.round(height * factor)+"px";
-    if (media.tagName === "IFRAME") {
-      media.style.width = Math.round(width)+"px";
-      media.style.height = Math.round(height)+"px";
-      media.style.transform = "scale("+factor+")";
-    }
     viewport.scrollLeft = index ? stage.offsetLeft + centerX * stage.offsetWidth - viewport.clientWidth / 2 : 0;
     viewport.scrollTop = index ? stage.offsetTop + centerY * stage.offsetHeight - viewport.clientHeight / 2 : 0;
     // The final scroll position is ready immediately. Repeated zooms start
@@ -531,37 +539,25 @@ const paymentReviews = (() => {
   // Render only the visible page, using local code and bytes, with a bounded
   // canvas even for a full-resolution scan. Closing invalidates all pending work.
   async function renderPdf(blob, stage, generation) {
-    const active = () => previewVersion === generation && stage.isConnected;
+    const controller = pdfController = new AbortController();
+    const active = () => previewVersion === generation && stage.isConnected && !controller.signal.aborted;
     const prev = $("reviewPrevPage"), next = $("reviewNextPage");
     const failed = () => {
       if (!active()) return;
+      controller.abort();
+      $("reviewPages").hidden = true;
       $("reviewZoom").hidden = true;
       $("reviewPreview").textContent = "Usa «Abrir PDF completo» o descarga el archivo para verlo.";
     };
     try {
       stage.textContent = "Preparando PDF…";
-      const [lib, bytes] = await Promise.all([
-        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
-      ]);
-      if (!active()) return;
-      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs", document.baseURI).href;
-      pdfTask = lib.getDocument({data:new Uint8Array(bytes), isEvalSupported:false, useWasm:false, useSystemFonts:true});
-      const doc = await pdfTask.promise;
+      const doc = await pdfPreviews.readPdf(blob,controller.signal);
       if (!active()) return;
       let currentPage = 0;
       async function draw(number) {
         prev.disabled = next.disabled = true;
-        const page = await doc.getPage(number);
+        const canvas = await pdfPreviews.draw(doc,number,1950,controller.signal);
         if (!active()) return;
-        const base = page.getViewport({scale:1});
-        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
-        await page.render({canvas,viewport}).promise;
-        if (!active()) return;
-        page.cleanup();
         stage.replaceChildren(canvas);
         $("reviewPages").hidden = doc.numPages === 1;
         $("reviewPageNumber").textContent = number+" / "+doc.numPages;
@@ -583,8 +579,7 @@ const paymentReviews = (() => {
     let blob;
     try {
       if (localFile) {
-        // Only the PDF viewer receives a frame. Other local documents stay
-        // download-only, even if their supplied MIME type is renderable HTML.
+        // Other local documents stay download-only, even when labelled HTML.
         const pdf = (await localFile.slice(0,5).text()) === "%PDF-";
         const image = /^image\/(?:jpeg|png|gif|webp|avif|heic|heif|bmp|tiff)$/i.test(localFile.type);
         blob = localFile.slice(0,localFile.size,pdf ? "application/pdf" : image ? localFile.type : "application/octet-stream");
@@ -606,14 +601,7 @@ const paymentReviews = (() => {
       area.append(stage);
       $("reviewZoom").hidden = false;
       if (pdf) {
-        if (!navigator.pdfViewerEnabled || navigator.vendor === "Apple Computer, Inc.") {
-          renderPdf(blob,stage,previewVersion);
-        } else {
-          const frame = document.createElement("iframe");
-          frame.title = name;
-          frame.src = previewUrl+"#view=FitH&toolbar=1";
-          stage.append(frame);
-        }
+        renderPdf(blob,stage,previewVersion);
         $("reviewOpenPdf").href = previewUrl;
         $("reviewOpenPdf").hidden = false;
       } else {
@@ -955,6 +943,14 @@ const paymentReviews = (() => {
     control.setAttribute("aria-label","Revisar "+label.toLowerCase()+" · "+file.name);
     control.title = "Revisar " + file.name;
     control.querySelector("span").textContent = text;
+    if (typeof pdfPreviews !== "undefined" && !file.type.startsWith("image/") && pdfPreviews.isPdf(file.name,file.type)) {
+      const frame = document.createElement("strong");
+      frame.className = "review-draft-pdf";
+      frame.setAttribute("aria-hidden","true");
+      frame.textContent = "PDF";
+      control.prepend(frame);
+      queueMicrotask(() => { if (frame.isConnected) pdfPreviews.thumbnail(frame,file); });
+    }
     control.onclick = () => preview(null,file.name,label,file,control).catch(()=>uploadStatus("No se pudo abrir el archivo."));
   }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
@@ -981,6 +977,7 @@ const paymentReviews = (() => {
     }
     $("reviewNoteSelection").hidden = !file;
     const inspect = $("reviewNoteSelection").querySelector("button");
+    inspect.querySelector(".review-draft-pdf")?.remove();
     if (file) inspectButton(inspect,file,"Nota",file.name);
     else {
       inspect.onclick = null;

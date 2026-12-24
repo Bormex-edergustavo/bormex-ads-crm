@@ -36,6 +36,16 @@ audio salen en un mensaje aparte. Una respuesta incierta detiene la cola para
 revisar el historial. Los borradores se conservan por chat en la pestaña actual
 hasta que se recargue la página o se cierre la sesión.
 
+Los PDF muestran la primera página al adjuntar y en los mensajes enviados
+y recibidos. Toca la miniatura para ampliar, cambiar de página o descargar
+el original. En el chat, los PDF de más de 16 MiB se abren al tocarlos para
+evitar transferencias pesadas al recorrer el historial. Los documentos con
+contraseña se pueden descargar y abrir en un lector compatible.
+
+Las miniaturas de **Previas**, **Compras** y **Confirmaciones** usan el
+mismo lector local de PDF. Los archivos se leen con los permisos de cada
+sección. El visor funciona en el navegador sin enviar el contenido a terceros.
+
 En **+ → Galería de productos**, los accesos **Imán**, **Llavero** y **Pin**
 abren el muestrario de Ventas. Busca por destino o diseño, filtra fotos o
 videos y toca una miniatura para ampliarla. Los círculos numeran la

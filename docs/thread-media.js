@@ -36,6 +36,19 @@ const threadMedia = (() => {
     </div>`;
     const ext = label.match(/\.([a-z0-9]{1,6})$/i)?.[1]?.toUpperCase() || "DOC";
     const detail = [attachment.size && formatBytes(attachment.size), attachment.shareLink && "Enlace de 7 días"].filter(Boolean).join(" · ");
+    if (type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(label, attachment.mimeType) && mediaPath(url)) {
+      const manual = attachment.size > autoPreviewLimit;
+      return `<div class="thread-pdf">
+        <button type="button" data-pdf-open aria-label="Ver PDF ${name}" title="${name}">
+          <span class="pdf-paper" aria-hidden="true" ${manual ? "data-large-pdf" : ""}>${manual ? "Toca para ver el PDF" : "Preparando PDF…"}</span>
+          <span class="pdf-info">
+            <b class="file-extension" data-extension="PDF">PDF</b>
+            <span><strong dir="auto">${name}</strong><span data-pdf-details>${escapeHtml(detail || "Ver documento")}</span></span>
+          </span>
+        </button>
+        ${save}
+      </div>`;
+    }
     return `<a class="message-file-link" ${link} aria-label="Descargar ${name}">
       <b class="file-extension" data-extension="${ext}">${ext}</b>
       <div>${name}${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</div>${saveIcon}
@@ -56,6 +69,32 @@ const threadMedia = (() => {
   }, { root: thread, rootMargin: "100px 0px" });
 
   function observe() {
+    for (const anchor of pdfFiles.keys()) if (!thread.contains(anchor)) pdfFiles.delete(anchor);
+    for (const card of thread.querySelectorAll(".thread-pdf")) {
+      if (pdfThumbnails.has(card)) continue;
+      const anchor = card.querySelector("[data-save-file]");
+      const page = card.querySelector(".pdf-paper");
+      const details = card.querySelector("[data-pdf-details]");
+      const info = details.textContent;
+      const thumbnail = {
+        frame:page,
+        invalidate:() => pdfFiles.delete(anchor),
+        onReady(count) {
+          const text = count === 1 ? "1 página" : count + " páginas";
+          details.textContent = text + (info === "Ver documento" ? "" : " · " + info);
+        },
+        onError(error) {
+          if (error.name !== "PasswordException") pdfFiles.delete(anchor);
+          page.textContent = error.manual ? "Toca para ver el PDF"
+            : error.name === "PasswordException" ? "PDF protegido con contraseña"
+            : "Vista previa no disponible. Toca para reintentar.";
+        }
+      };
+      pdfThumbnails.set(card, thumbnail);
+      if (!page.hasAttribute("data-large-pdf")) {
+        pdfPreviews.thumbnail(page, signal => readPdfFile(anchor, signal, true), thumbnail);
+      }
+    }
     if (!observer) return; // Without an observer, native controls still load on play.
     observer.disconnect();
     for (const player of thread.querySelectorAll('[data-media-preview][preload="none"]')) {
@@ -63,23 +102,31 @@ const threadMedia = (() => {
     }
   }
 
-  async function refreshUrl(src, retry = false) {
+  async function refreshUrl(src, retry = false, signal) {
     const url = new URL(src, document.baseURI);
-    const base = new URL(API_BASE || "/", document.baseURI);
-    const prefix = base.pathname.replace(/\/$/, "");
-    const path = url.pathname.slice(prefix.length);
-    const scoped = /^\/api\/media\/(?:whatsapp\/\d{1,40}|message\/[^/]+\/\d+)\/[^/]+$/.test(path);
-    if (url.origin === base.origin && url.pathname.startsWith(prefix + "/") && scoped) {
+    const path = mediaPath(url);
+    if (path) {
       const token = url.searchParams.get("ticket");
       // On an explicit retry use the server's clock, even if the device's
       // clock suggests the ticket is still valid.
       if (retry || !token || !(Number(token.split(".")[0]) > Date.now()/1000 + 60)) {
-        const fresh = await api(path + "?renew=1");
+        const fresh = await api(path + "?renew=1", {signal});
         url.searchParams.set("ticket", fresh.ticket);
       }
       if (retry) url.searchParams.set("retry", String(Date.now()));
     }
     return url.href;
+  }
+
+  function mediaPath(src) {
+    let url;
+    try { url = new URL(src, document.baseURI); }
+    catch { return ""; }
+    const base = new URL(API_BASE || "/", document.baseURI);
+    const prefix = base.pathname.replace(/\/$/, "");
+    if (url.origin !== base.origin || !url.pathname.startsWith(prefix + "/")) return "";
+    const path = url.pathname.slice(prefix.length);
+    return /^\/api\/media\/(?:whatsapp\/\d{1,40}|message\/[^/]+\/\d+)\/[^/]+$/.test(path) ? path : "";
   }
 
   async function failed(media, card) {
@@ -186,31 +233,97 @@ const threadMedia = (() => {
     for (const other of thread.querySelectorAll("audio,video")) if (other !== event.target && !other.paused) other.pause();
   }, true);
 
+  // Use the same expiring media ticket for the preview and original. Fetch
+  // PDF bytes only from our two media endpoints, never a remote viewer.
+  const autoPreviewLimit = 16 * 1024 * 1024;
+  const pdfFiles = new Map(), pdfRequests = new WeakMap(), pdfThumbnails = new WeakMap();
+
+  async function fetchFile(anchor, signal, automatic = false) {
+    const url = anchor.href;
+    const options = { signal, referrerPolicy:"no-referrer", cache:"no-store" };
+    if (anchor.closest(".thread-pdf")) options.redirect = "error";
+    let src = await refreshUrl(url, false, signal);
+    let response = await fetch(src, options);
+    if (response.status === 401 && src === url && anchor.isConnected) {
+      const fresh = await refreshUrl(src, true, signal);
+      if (fresh !== src && anchor.isConnected && anchor.href === url) {
+        await response.body?.cancel();
+        src = fresh;
+        response = await fetch(src, options);
+      }
+    }
+    if (!response.ok) throw Object.assign(new Error(), {status:response.status});
+    const blob = automatic ? await readSmallFile(response) : await response.blob();
+    if (!anchor.isConnected || anchor.href !== url || !blob.size) throw new Error();
+    if (src !== url) anchor.href = src;
+    return blob;
+  }
+
+  // A WhatsApp message can omit the size. Stop streaming at the same limit
+  // even if the server also omitted Content-Length.
+  async function readSmallFile(response) {
+    const length = Number(response.headers.get("content-length"));
+    const tooLarge = Object.assign(new Error(), {manual:true});
+    if (length > autoPreviewLimit) {
+      await response.body?.cancel();
+      throw tooLarge;
+    }
+    if (length || !response.body) return response.blob();
+    const reader = response.body.getReader(), chunks = [];
+    let bytes = 0;
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) return new Blob(chunks, {type:"application/pdf"});
+      bytes += value.byteLength;
+      if (bytes > autoPreviewLimit) {
+        await reader.cancel();
+        throw tooLarge;
+      }
+      chunks.push(value);
+    }
+  }
+
+  // Key by the actual message node, not the filename. Share in-flight reads
+  // with the viewer but retain at most a few recent files for this thread.
+  async function readPdfFile(anchor, signal, automatic) {
+    if (pdfFiles.has(anchor)) return pdfFiles.get(anchor);
+    const pending = pdfRequests.get(anchor);
+    if (pending) {
+      try { return await pending; }
+      catch (error) { if (automatic || (!error.manual && error.name !== "AbortError")) throw error; }
+    }
+    signal?.throwIfAborted();
+    if (!thread.contains(anchor) || !mediaPath(anchor.href)) throw new Error();
+    const request = fetchFile(anchor, signal, automatic);
+    pdfRequests.set(anchor, request);
+    try {
+      const blob = await request;
+      if (blob.size <= autoPreviewLimit && thread.contains(anchor)) {
+        pdfFiles.set(anchor, blob);
+        while (pdfFiles.size > 6 || [...pdfFiles.values()].reduce((sum, file) => sum + file.size, 0) > 24 * 1024 * 1024) {
+          pdfFiles.delete(pdfFiles.keys().next().value);
+        }
+      }
+      return blob;
+    } finally {
+      if (pdfRequests.get(anchor) === request) pdfRequests.delete(anchor);
+    }
+  }
+
   async function saveFile(anchor) {
     if (anchor.getAttribute("aria-busy") === "true") return;
     anchor.setAttribute("aria-busy", "true");
     const url = anchor.href, filename = anchor.download;
     try {
-      const options = { referrerPolicy: "no-referrer", cache: "no-store" };
-      let src = await refreshUrl(url);
-      let response = await fetch(src, options);
-      if (response.status === 401 && src === url && anchor.isConnected) {
-        const fresh = await refreshUrl(src, true);
-        if (fresh !== src && anchor.isConnected && anchor.href === url) {
-          await response.body?.cancel();
-          src = fresh;
-          response = await fetch(src, options);
-        }
-      }
-      if (!response.ok) throw Object.assign(new Error(), { status: response.status });
-      const blob = await response.blob();
-      if (!anchor.isConnected || anchor.href !== url) return;
-      if (src !== url) anchor.href = src;
-      if (!blob.size) throw new Error();
+      const pdf = anchor.closest(".thread-pdf");
+      const blob = await (pdf ? readPdfFile(anchor) : fetchFile(anchor));
+      if (!anchor.isConnected) return;
       const extension = blob.type.split(";")[0].split("/")[1];
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "") ? filename : filename + "." + extension;
+      const withExtension = /\.[a-z0-9]{1,8}$/i.test(filename) || !/^[a-z0-9]{2,6}$/i.test(extension || "");
+      link.download = pdf && !/\.pdf$/i.test(filename) ? filename + ".pdf"
+        : withExtension ? filename : filename + "." + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch (error) {
@@ -262,6 +375,13 @@ const threadMedia = (() => {
   }
 
   thread.addEventListener("click", event => {
+    const trigger = event.target.closest("[data-pdf-open]");
+    if (trigger) {
+      const card = trigger.closest(".thread-pdf");
+      const anchor = card.querySelector("[data-save-file]");
+      pdfPreviews.open(trigger, signal => readPdfFile(anchor, signal), anchor.download, pdfThumbnails.get(card));
+      return;
+    }
     const anchor = event.target.closest("[data-save-file]");
     if (anchor) { event.preventDefault(); saveFile(anchor); return; }
     const card = event.target.closest(".message-audio-card");
@@ -313,6 +433,8 @@ const threadMedia = (() => {
     files = [];
   });
   function leave() {
+    if (typeof pdfPreviews !== "undefined") pdfPreviews.close();
+    pdfFiles.clear();
     if (gallery.open) gallery.close();
     for (const item of thread.querySelectorAll("audio,video")) if (!item.paused) item.pause();
   }

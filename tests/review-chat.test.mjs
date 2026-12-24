@@ -162,3 +162,34 @@ test("Transient photo reads retry once, access and rate failures do not, and the
   for (let i=100;i<104;i++) remember(files,{key:i},{size:12*1024*1024});
   assert.deepEqual([...files.keys()],[102,103]);
 });
+
+test("PDF previews share the selected chat file and cannot read a replaced or closed conversation",async()=>{
+  const session={items:new Map(),files:new Map(),loading:0,queue:[]};
+  const reads=[],jobs=[],frame={};
+  const file=new File(["%PDF-1.7"],"ticket.pdf",{type:"application/pdf"});
+  const item={pdf:true,key:"p",type:"document",source:"message-id",message:photo("m"),index:2,tile:{querySelector:()=>frame}};
+  session.items.set(item.key,item);
+  const ctx={
+    AbortController,limit:16*1024*1024,sourceKeys:new WeakMap(),
+    active:s=>s===session&&!s.closed, available:()=>true,readWithRetry:(_,fn)=>fn(),
+    pdfPreviews:{thumbnail:(_,read)=>{jobs.push(read);return ()=>{};}},
+    messageTools:{copyFile:async(m,index,signal)=>{signal.throwIfAborted();reads.push([m.id,index]);return file;}},
+  };
+  const {preview,assetFor}=runInNewContext(section(selector,"function remember(","async function choose(")+
+    ";({preview,assetFor})",ctx);
+  await preview(session,item);
+  await preview(session,item);
+  assert.equal(jobs.length,1);
+  assert.equal(reads.length,0);
+  const signal=new AbortController().signal;
+  session.items.clear();
+  await assert.rejects(jobs[0](signal));
+  session.items.set(item.key,item);
+  session.closed=true;
+  await assert.rejects(jobs[0](signal));
+  session.closed=false;
+  assert.equal(reads.length,0);
+  assert.equal(await jobs[0](signal),file);
+  assert.equal(await assetFor(session,item).ready,file);
+  assert.deepEqual(reads,[["m",2]]);
+});

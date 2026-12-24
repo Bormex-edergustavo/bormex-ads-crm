@@ -75,6 +75,10 @@
 }
 #reviewChatPicker [data-review-older] { color: var(--primary-strong); background: var(--surface-muted); }
 #reviewChatPicker .review-chat-media > span { text-align: center; padding-inline: 6px; }
+#reviewChatPicker .review-chat-media > .review-chat-pdf {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 0;
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
 #reviewChatPicker [hidden] { display: none; }
 #reviewChatPicker .review-chat-empty { padding-block: 20px; text-align: center; }
 #reviewChatPicker [role=status] { overflow-wrap: anywhere; }

@@ -368,6 +368,11 @@ const messageActions = (() => {
   // A long press on a preview opens its menu. Ignore the matching release
   // click so the browser won't also open the gallery or download the file.
   let heldLink;
+  // On touch release Chromium emits a compatibility mousedown before the
+  // click. Do not let it refocus the PDF button and dismiss the open menu.
+  thread.addEventListener("mousedown", event => {
+    if (heldLink?.contains(event.target) && event.detail) event.preventDefault();
+  }, true);
   thread.addEventListener("click", event => {
     if (!heldLink?.contains(event.target) || !event.detail) return;
     heldLink = null;
@@ -377,9 +382,9 @@ const messageActions = (() => {
   thread.addEventListener("pointerdown", event => {
     cancelPress();
     heldLink = null;
-    if (event.pointerType !== "touch" || !event.isPrimary || event.target.closest("button,video,audio,input")) return;
-    const link = event.target.closest("a");
-    if (link && !link.matches(".message-media-link, .message-file-link")) return;
+    if (event.pointerType !== "touch" || !event.isPrimary || event.target.closest("button:not([data-pdf-open]),video,audio,input")) return;
+    const link = event.target.closest("a, [data-pdf-open]");
+    if (link && !link.matches(".message-media-link, .message-file-link, [data-pdf-open]")) return;
     const bubble = event.target.closest(".message-bubble");
     const trigger = bubble?.querySelector("[data-message-menu]");
     if (!trigger) return;

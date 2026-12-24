@@ -41,8 +41,9 @@ window.crmTeam = (() => {
   const time = new Intl.DateTimeFormat("es-MX", { hour: "numeric", minute: "2-digit" });
   const types = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
   const drafts = new Map();
-  const images = new Map();
-  let imageObserver;
+  const resources = new Map();
+  const pdfThumbnails = new WeakMap();
+  let fileObserver;
   const pageSize = 50;
   let lastList = "";
   let started = false;
@@ -211,7 +212,8 @@ window.crmTeam = (() => {
 
   function fileLabel(file) {
     const size = file.size < 1048576 ? `${Math.ceil(file.size / 1024)} KB` : `${(file.size / 1048576).toFixed(1)} MB`;
-    return `<span class="team-file-info"><strong>${escapeHtml(file.name)}</strong><span>${file.type === "application/pdf" ? "PDF" : "Imagen"} · ${size}</span></span>`;
+    const type = file.type === "application/pdf" ? 'PDF<span data-team-pages></span>' : "Imagen";
+    return `<span class="team-file-info"><strong>${escapeHtml(file.name)}</strong><span>${type} · ${size}</span></span>`;
   }
 
   function fileField() {
@@ -222,13 +224,18 @@ window.crmTeam = (() => {
   function renderFile() {
     const holder = $(".team-file-picked");
     if (!holder || !composeKey) return;
+    const log = $(".team-history");
+    const follow = log && log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     if (localUrl) URL.revokeObjectURL(localUrl);
     const { file } = draftFor(composeKey);
     holder.hidden = !file;
-    localUrl = file ? URL.createObjectURL(file) : "";
+    const pdf = file?.type === "application/pdf";
+    localUrl = file && !pdf ? URL.createObjectURL(file) : "";
     holder.innerHTML = file ? `<button type="button" class="team-file" data-team-local>
-      ${file.type === "application/pdf" ? icon("file") : `<img src="${localUrl}" alt="">`}${fileLabel(file)}
+      ${pdf ? `<span class="team-pdf-frame">${icon("file")}</span>` : `<img src="${localUrl}" alt="">`}${fileLabel(file)}
     </button>${iconButton("data-team-remove", "x", "Quitar archivo")}` : "";
+    if (pdf) loadPdf(holder.querySelector("[data-team-local]"), file);
+    if (follow) log.scrollTop = log.scrollHeight;
   }
 
   const back = () => iconButton("data-team-back", "back", "Volver a las solicitudes");
@@ -282,31 +289,31 @@ window.crmTeam = (() => {
 
   // Team entries are immutable. Only keep their private blobs while the
   // corresponding notes are near the viewport of the selected request.
-  function releaseImage(id) {
-    const resource = images.get(id);
+  function releaseFile(id) {
+    const resource = resources.get(id);
     if (!resource) return;
-    images.delete(id);
+    resources.delete(id);
     resource.controller.abort();
     if (resource.url) URL.revokeObjectURL(resource.url);
   }
 
-  function clearImages() {
-    imageObserver?.disconnect();
-    imageObserver = null;
-    for (const id of images.keys()) releaseImage(id);
+  function clearFiles() {
+    fileObserver?.disconnect();
+    fileObserver = null;
+    for (const id of resources.keys()) releaseFile(id);
   }
 
-  function imageResource(id) {
-    if (images.has(id)) return images.get(id);
+  function fileResource(id, pdf = false) {
+    if (resources.has(id)) return resources.get(id);
     const controller = new AbortController();
     const resource = { controller, url: "" };
-    images.set(id, resource);
+    resources.set(id, resource);
     resource.promise = apiBlob(`/api/team/files/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(blob => {
-        if (!controller.signal.aborted) resource.url = URL.createObjectURL(blob);
+        if (!pdf && !controller.signal.aborted) resource.url = URL.createObjectURL(blob);
         return blob;
       }).catch(error => {
-        if (images.get(id) === resource) releaseImage(id);
+        if (resources.get(id) === resource) releaseFile(id);
         throw error;
       });
     return resource;
@@ -316,11 +323,11 @@ window.crmTeam = (() => {
     const id = button.dataset.teamFile;
     const img = button.querySelector("img");
     const status = button.querySelector(".team-image-status");
-    const resource = imageResource(id);
-    const current = () => dialog.open && button.isConnected && images.get(id) === resource;
+    const resource = fileResource(id);
+    const current = () => dialog.open && button.isConnected && resources.get(id) === resource;
     const failed = () => {
-      if (!dialog.open || !button.isConnected || (images.has(id) && images.get(id) !== resource)) return;
-      releaseImage(id);
+      if (!dialog.open || !button.isConnected || (resources.has(id) && resources.get(id) !== resource)) return;
+      releaseFile(id);
       img.hidden = true;
       img.removeAttribute("src");
       status.hidden = false;
@@ -345,24 +352,54 @@ window.crmTeam = (() => {
     }
   }
 
-  function syncImages(log) {
-    imageObserver?.disconnect();
-    const buttons = log.querySelectorAll(".team-image");
+  function loadPdf(button, localFile) {
+    if (typeof pdfPreviews === "undefined") return;
+    const id = button.dataset.teamFile;
+    const frame = button.querySelector(".team-pdf-frame");
+    delete button.dataset.retryPdf;
+    button.title = "Ver o descargar PDF";
+    if (!localFile) frame.textContent = "Cargando PDF…";
+    const source = localFile || (() => fileResource(id, true).promise);
+    pdfThumbnails.set(button, pdfPreviews.thumbnail(frame, source, {
+      onReady(pages) {
+        button.querySelector("[data-team-pages]").textContent = pages === 1 ? " · 1 página" : ` · ${pages} páginas`;
+      },
+      onError() {
+        if (localFile) return;
+        // A protected or unsupported PDF can still be opened and downloaded.
+        if (resources.has(id)) {
+          frame.textContent = "Abre el PDF para verlo.";
+          return;
+        }
+        frame.textContent = "No se pudo cargar. Toca para reintentar.";
+        button.dataset.retryPdf = "";
+        button.title = "Volver a cargar el PDF";
+      },
+    }));
+  }
+
+  function syncFiles(log) {
+    fileObserver?.disconnect();
+    const buttons = log.querySelectorAll(".team-image, .team-pdf");
     const forward = $("[data-team-forward-photos]");
-    if (!buttons.length) {
-      forward?.remove();
-      return;
-    }
-    if (!forward) $(".team-details .team-section-title").insertAdjacentHTML("beforeend",
+    if (!log.querySelector(".team-image")) forward?.remove();
+    else if (!forward) $(".team-details .team-section-title").insertAdjacentHTML("beforeend",
       `<button type="button" data-team-forward-photos aria-haspopup="dialog" title="Elegir fotos para un chat">${icon("forward")}Reenviar fotos</button>`);
-    if (!("IntersectionObserver" in window)) return buttons.forEach(loadImage);
-    imageObserver = new IntersectionObserver((entries, observer) => {
-      if (observer !== imageObserver) return;
+    if (!buttons.length) return;
+    const load = button => button.matches(".team-pdf") ? loadPdf(button) : loadImage(button);
+    if (!("IntersectionObserver" in window)) return buttons.forEach(load);
+    fileObserver = new IntersectionObserver((entries, observer) => {
+      if (observer !== fileObserver) return;
       for (const { target, isIntersecting } of entries) {
         if (isIntersecting) {
-          loadImage(target);
-        } else if (images.has(target.dataset.teamFile)) {
-          releaseImage(target.dataset.teamFile);
+          load(target);
+        } else if (target.matches(".team-pdf")) {
+          pdfThumbnails.get(target)?.();
+          pdfThumbnails.delete(target);
+          releaseFile(target.dataset.teamFile);
+          target.querySelector(".team-pdf-frame").textContent = "PDF";
+        } else if (resources.has(target.dataset.teamFile)) {
+          releaseFile(target.dataset.teamFile);
           const img = target.querySelector("img");
           img.hidden = true;
           img.removeAttribute("src");
@@ -370,7 +407,7 @@ window.crmTeam = (() => {
         }
       }
     }, { root: log, rootMargin: "480px 0px" });
-    buttons.forEach(button => imageObserver.observe(button));
+    buttons.forEach(button => fileObserver.observe(button));
   }
 
   const isPhoto = file => types.includes(file?.type) && file.type.startsWith("image/");
@@ -403,6 +440,12 @@ window.crmTeam = (() => {
           <img alt="${escapeHtml(file.name)}" decoding="async" hidden>
           <span class="team-image-status">Cargando imagen…</span>
         </span>
+        ${fileLabel(file)}${icon("expand")}
+      </button>`;
+    }
+    if (file.type === "application/pdf") {
+      return `<button type="button" class="team-file team-pdf" data-team-file="${id}" title="Ver o descargar PDF">
+        <span class="team-pdf-frame">PDF</span>
         ${fileLabel(file)}${icon("expand")}
       </button>`;
     }
@@ -451,7 +494,7 @@ window.crmTeam = (() => {
       ${renderComposer(item)}`;
       const log = $(".team-history");
       log.scrollTop = follow || atBottom ? log.scrollHeight : previousTop;
-      syncImages(log);
+      syncFiles(log);
     }
     renderFile();
     setBusy();
@@ -479,7 +522,7 @@ window.crmTeam = (() => {
       const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
       log.innerHTML = history(next.entries);
       if (atBottom) log.scrollTop = log.scrollHeight;
-      syncImages(log);
+      syncFiles(log);
     }
     if (next.conversation && $("[data-team-client] span")) {
       $("[data-team-client] span").textContent = getConversationDisplayName(next.conversation);
@@ -487,7 +530,7 @@ window.crmTeam = (() => {
   }
 
   function clearSelection() {
-    clearImages();
+    clearFiles();
     selectedId = transition = "";
     detail = client = null;
     creating = false;
@@ -689,14 +732,7 @@ window.crmTeam = (() => {
       content.innerHTML = "<p>Usa «Abrir PDF» o descarga el archivo para verlo.</p>";
     };
     try {
-      const [lib,bytes] = await Promise.all([
-        import("./vendor/pdfjs-6.5.438/pdf.min.mjs"), blob.arrayBuffer()
-      ]);
-      if (signal.aborted) return;
-      lib.GlobalWorkerOptions.workerSrc = new URL("vendor/pdfjs-6.5.438/pdf.worker.min.mjs",document.baseURI).href;
-      const task = lib.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useWasm:false,useSystemFonts:true});
-      signal.addEventListener("abort", () => task.destroy().catch(()=>{}), {once:true});
-      const doc = await task.promise;
+      const doc = await pdfPreviews.readPdf(blob, signal);
       if (signal.aborted) return;
       pager = document.createElement("header");
       pager.style.justifyContent = "center";
@@ -706,18 +742,9 @@ window.crmTeam = (() => {
       if (doc.numPages > 1) content.after(pager);
       async function draw(number) {
         prev.disabled = next.disabled = true;
-        const page = await doc.getPage(number);
+        const canvas = await pdfPreviews.draw(doc, number, 1950, signal);
         if (signal.aborted) return;
-        const base = page.getViewport({scale:1});
-        const viewport = page.getViewport({scale:1950 / Math.max(base.width,base.height)});
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
         canvas.style.cssText = "width:100%;height:100%;object-fit:contain";
-        canvas.setAttribute("aria-label","Página " + number + " de " + doc.numPages);
-        await page.render({canvas,viewport}).promise;
-        if (signal.aborted) return;
-        page.cleanup();
         content.replaceChildren(canvas);
         pager.querySelector("span").textContent = number + " / " + doc.numPages;
         prev.disabled = number <= 1;
@@ -742,9 +769,7 @@ window.crmTeam = (() => {
     viewer.showModal();
     const content = viewer.querySelector(".team-view-content");
     try {
-      const blob = !entryId ? file : file.type === "application/pdf"
-        ? await apiBlob(`/api/team/files/${encodeURIComponent(entryId)}`, { signal: request.signal })
-        : await imageResource(entryId).promise;
+      const blob = !entryId ? file : await fileResource(entryId, file.type === "application/pdf").promise;
       if (request !== viewLoad) return;
       // Never embed arbitrary server content as a same-origin HTML document.
       viewUrl = URL.createObjectURL(blob.slice(0, blob.size, file.type));
@@ -773,7 +798,7 @@ window.crmTeam = (() => {
 
   function close() {
     closeViewer();
-    clearImages();
+    clearFiles();
     if (!dialog.open) return;
     cancelRead();
     dialog.close();
@@ -852,6 +877,7 @@ window.crmTeam = (() => {
     if (d.teamNew !== undefined) return create();
     if (d.teamForwardPhotos !== undefined) return forwardPhotos();
     if (d.retryImage !== undefined) return loadImage(target);
+    if (d.retryPdf !== undefined) return loadPdf(target);
     if (d.teamFile || d.teamLocal !== undefined) return viewFile(d.teamFile);
     if (d.teamClient !== undefined) {
       const conversation = detail?.conversation;
