@@ -460,7 +460,7 @@ window.crmTeam = (() => {
       return `<article class="team-entry${entry.author === author.trim() ? " team-mine" : ""}">
         <header><strong>${escapeHtml(entry.author)}</strong>${timestamp(entry.createdAt)}</header>
         ${title ? `<div class="team-entry-state">${icon(index ? "check" : "add")}${escapeHtml(title)}</div>` : ""}
-        ${entry.body ? `<p>${escapeHtml(entry.body)}</p>` : ""}
+        ${entry.body ? `<p>${renderMessageText(entry.body)}</p>` : ""}
         ${attachment(entry)}
       </article>`;
     }).join("");

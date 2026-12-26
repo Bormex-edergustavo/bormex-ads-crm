@@ -13,6 +13,15 @@ Dashboard para registrar ventas de WhatsApp y atribuirlas a anuncios por numero 
 - La sincronizacion de Meta Ads corre cada 15 minutos con `pg_cron` en Supabase.
 - Las ventas, leads, mensajes, anuncios y gasto se guardan en tablas `bormex_*` dentro de Supabase.
 
+## Enlaces en conversaciones y notas
+
+En el chat y en las notas de Previas y Compras, pulsa una dirección subrayada
+para abrirla en otra pestaña. Se reconocen direcciones HTTP y HTTPS, con o sin
+`www.`. Se usa HTTPS cuando se omite el protocolo. La detección se hace en el
+navegador al mostrar el historial y conserva el texto original. El CRM no
+solicita vistas previas de esas páginas. En modo Reenviar, pulsar el texto
+selecciona el mensaje.
+
 ## Estatus y adjuntos en la bandeja
 
 La barra superior filtra clientes por estatus y canal. Arrastra un chat a una

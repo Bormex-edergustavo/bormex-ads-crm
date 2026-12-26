@@ -6,6 +6,9 @@ import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("../team.js", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const escapeHtml = runInNewContext(app.match(/^function escapeHtml\([^]*?^}/m)[0] + "\nescapeHtml");
+const links = ["vendor/linkify-4.4.0/linkify.min.js", "message-links.js"].map(file =>
+  readFileSync(new URL("../" + file, import.meta.url), "utf8")).join("\n");
+const renderMessageText = runInNewContext(links + "\nrenderMessageText", {URL, escapeHtml});
 const photo = new Blob(["foto"], { type: "image/png" });
 
 function mount(apiBlob, pdfPreviews) {
@@ -15,7 +18,7 @@ function mount(apiBlob, pdfPreviews) {
   const team = runInNewContext(source.replace("return { start,",
     "return { history, fileResource, loadImage, loadPdf, releaseFile, clearFiles, start,"), {
     document: { ...node(), createElement: node, body: { append() {} } },
-    window: {}, matchMedia: () => ({ matches: false }), apiBlob, escapeHtml, AbortController, pdfPreviews,
+    window: {}, matchMedia: () => ({ matches: false }), apiBlob, escapeHtml, renderMessageText, AbortController, pdfPreviews,
     URL: {
       createObjectURL() { const url = "blob:" + serial++; urls.add(url); return url; },
       revokeObjectURL(url) { urls.delete(url); },
@@ -174,4 +177,12 @@ test("El reintento de una imagen fallida la muestra dentro de la misma nota", as
   assert.equal(status.hidden, true);
   assert.ok(!("retryImage" in button.dataset));
   team.clearFiles();
+});
+
+test("Los links de Previas y Compras se abren sólo desde la nota y no desde los nombres o archivos", () => {
+  const {team} = mount();
+  const html = team.history([{id:"a",author:"autor.mx",body:"Diseño en ejemplo.mx/a",file:{name:"archivo.mx", type:"image/png",size:42}}]);
+  assert.equal(html.match(/<a /g).length,1);
+  assert.match(html, /href="https:\/\/ejemplo.mx\/a" target="_blank" rel="noopener noreferrer"/);
+  assert.match(html, /data-team-file="a"/);
 });

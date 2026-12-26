@@ -11,3 +11,7 @@ Mozilla PDF.js (pdfjs-dist 6.5.438, Apache-2.0). Unmodified legacy/build/pdf.min
 and pdf.worker.min.mjs from https://www.npmjs.com/package/pdfjs-dist/v/6.5.438.
 License in pdfjs-6.5.438/LICENSE. Source at https://github.com/mozilla/pdf.js.
 Loaded on demand to preview private PDFs locally in Confirmaciones.
+
+LinkifyJS 4.4.0 (MIT). Unmodified dist/linkify.min.js from the linkifyjs npm
+package. License in linkify-4.4.0/LICENSE. Source at https://github.com/nfrasser/linkifyjs.
+Used locally to find web addresses in plain text. No external service is called.

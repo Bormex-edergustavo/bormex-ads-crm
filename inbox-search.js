@@ -9,7 +9,7 @@ const inboxSearch = (() => {
   const date = new Intl.DateTimeFormat("es-MX", {day:"numeric",month:"short",year:"2-digit",hour:"2-digit",minute:"2-digit"});
   let page, opening, target, selected, gapId, timer, lastHtml;
   const fold = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  function highlight(text, query) {
+  function matchRange(text, query) {
     // Normalize one code point at a time so emojis before a match and
     // decomposed accents do not shift the highlighted range.
     let normalized = "", start = 0;
@@ -23,8 +23,14 @@ const inboxSearch = (() => {
     offsets.push(start);
     const needle = fold(query);
     const where = normalized.indexOf(needle);
-    if (!needle || where < 0) return escapeHtml(text);
-    const a = offsets[where], b = offsets[where + needle.length];
+    if (!needle || where < 0) return null;
+    return {start:offsets[where], end:offsets[where + needle.length]};
+  }
+
+  function highlight(text, query) {
+    const match = matchRange(text, query);
+    if (!match) return escapeHtml(text);
+    const {start:a, end:b} = match;
     return escapeHtml(text.slice(0,a)) + "<mark>" + escapeHtml(text.slice(a,b)) + "</mark>" + escapeHtml(text.slice(b));
   }
 
@@ -269,7 +275,7 @@ const inboxSearch = (() => {
       selected=node;
       node.classList.add("is-message-target");
       const text = node.querySelector(":scope > p:not([class])");
-      if (text) text.innerHTML = highlight(text.textContent,target.query);
+      if (text) text.innerHTML = renderMessageText(text.textContent, matchRange(text.textContent, target.query));
     }
     if (!target.pending) return;
     target.pending=false;

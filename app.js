@@ -2989,7 +2989,7 @@ function renderCrm({ listOnly = false } = {}) {
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}${showNotice ? " is-wa-notice" : ""}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
         ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<span>${escapeHtml(notice)}</span></div>` : ""}
-        ${!notice && message.text && !/^\[(image|video|audio|document|sticker)\]$/i.test(message.text.trim()) ? `<p>${escapeHtml(message.text)}</p>` : ""}
+        ${notice ? "" : renderMessageBody(message)}
         ${shippingFlow ? '<span class="shipping-flow-cta">Completar datos</span>' : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
         ${chatComposer.recoveryActions(message)}
@@ -3062,12 +3062,33 @@ function focusReplyComposer() {
   });
 }
 
+function renderMessageBody(message) {
+  let text = message.text || "";
+  const files = message.attachments || [];
+  if (!text || /^\[(image|video|audio|document|sticker)\]$/i.test(text.trim())) {
+    text = files[0]?.caption || "";
+  }
+  if (/^\[(?:link|share)\]$/i.test(text.trim()) && files.length === 1 && sharedWebLink(files[0])) return "";
+  return text ? `<p>${renderMessageText(text)}</p>` : "";
+}
+
 function renderMessageAttachments(attachments = [], message = {}) {
   if (!attachments?.length) return "";
+  // A provider may deliver the same link as both the body and the only share.
+  if (attachments.length === 1 && message.text && message.text.trim() === attachments[0].url &&
+      sharedWebLink(attachments[0])) return "";
   return `
     <div class="attachment-list">
       ${attachments
         .map((attachment, index) => {
+          if (["link", "share"].includes(attachment.type) && !attachment.storagePath) {
+            const link = sharedWebLink(attachment);
+            if (link) return `<p>${link}</p>`;
+            // Only the authenticated media handler may open a private share.
+            if (!message.id || !["messenger", "instagram"].includes(message.channel)) {
+              return "<small>Enlace no disponible</small>";
+            }
+          }
           const label = getAttachmentLabel(attachment);
           const type = getAttachmentType(attachment);
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
