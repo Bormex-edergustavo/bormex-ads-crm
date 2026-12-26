@@ -9,3 +9,7 @@ verify_jwt = true
 # La galería valida la sesión del panel con bormex-crm.
 [functions.bormex-galeria]
 verify_jwt = false
+
+# La sesión de Ventas o Administración se valida en el CRM.
+[functions.bormex-seguimientos]
+verify_jwt = false

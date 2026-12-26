@@ -209,6 +209,7 @@ function resetRemoteSessionState({ clearData = false } = {}) {
   shippingScope = null;
   window.crmStages?.reset();
   window.crmTeam?.reset();
+  window.crmSeguimiento?.reset();
   resetConversationAvatars();
   clearTimeout(crmSearchTimer);
   crmSearchRequestVersion++;
@@ -2091,6 +2092,7 @@ function fillRules() {
 function setView(view, reviewChat) {
   if (view !== "crm") inboxSearch.leave();
   if (view !== "crm") shippingPanel?.close();
+  if (view !== "crm" || accessRole === "guest") window.crmSeguimiento?.reset();
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -2710,7 +2712,39 @@ function redrawAfterDrag() {
   });
 }
 
+// Share the CRM session only with its sibling Edge function.
+async function seguimientoApi(suffix, update, signal) {
+  const session = remoteSession;
+  if (!panelCode || !["ads","sales"].includes(accessRole)) throw new Error("Sesión no disponible.");
+  const headers = { Authorization: `Basic ${btoa(`panel:${panelCode}`)}` };
+  if (update) headers["Content-Type"] = "application/json";
+  const response = await fetch(API_BASE.replace(/\/bormex-crm$/, "") + "/bormex-seguimientos" + suffix, {
+    method:update ? "POST" : "GET", headers, signal, cache:"no-store", redirect:"error",
+    credentials:"omit", body:update ? JSON.stringify(update) : undefined,
+  });
+  if (!response.ok) throw Object.assign(new Error("Seguimiento no disponible."), {status:response.status});
+  const data = await response.json();
+  if (session !== remoteSession) throw new Error("La sesión cambió.");
+  return data;
+}
+
+async function resolveSeguimientoChat({chatId,phone}) {
+  // Some notes contain two Mexican numbers. The alert is linked to the first.
+  const digits = String(phone ?? "").replace(/\D/g,"");
+  const tel = avatarPhone(digits.length === 20 ? digits.slice(0,10) : digits);
+  if (!chatId || !tel) return;
+  const valid = c => c.id === chatId && c.channel === "whatsapp" && avatarPhone(c.phone || c.contactId) === tel;
+  const chat = state.conversations.find(valid);
+  if (chat) return chat;
+  const page = await api(`/api/conversations/search?channel=whatsapp&query=${encodeURIComponent(tel)}&limit=100`,
+    {cache:"no-store",redirect:"error"});
+  return page.conversations?.find(valid);
+}
+
 function startTeam() {
+  if (panelCode && ["ads","sales"].includes(accessRole)) {
+    window.crmSeguimiento?.start(seguimientoApi,resolveSeguimientoChat,openTeamConversation,escapeHtml);
+  }
   const enabled = remoteConfig?.teamEnabled !== false && accessRole !== "guest";
   document.body.classList.toggle("team-disabled", !enabled);
   if (enabled) window.crmTeam?.start();

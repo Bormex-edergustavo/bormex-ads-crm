@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="reviews-design.css?v=20261224-pdf-1" />
     <link rel="stylesheet" href="product-gallery.css?v=20261223-galeria-1" />
     <link rel="stylesheet" href="pdf-previews.css?v=20261224-pdf-1" />
+    <link rel="stylesheet" href="seguimiento.css?v=20261226-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -227,6 +228,9 @@
                   </select>
                 </div>
                 <div class="inbox-heading-actions">
+                  <button id="seguimientoOpen" class="chat-icon-button" type="button" title="Seguimiento" aria-label="Seguimiento" aria-haspopup="dialog" aria-controls="seguimientoDialog" hidden>
+                    <i data-lucide="bell"></i><b id="seguimientoCount" hidden></b>
+                  </button>
                   <button class="chat-icon-button" type="button" data-open-sale title="Registrar venta o complemento" aria-label="Registrar venta o complemento"><i data-lucide="receipt-text"></i></button>
                   <details class="chat-popover inbox-options">
                     <summary class="chat-icon-button" title="Menú del CRM" aria-label="Menú del CRM"><i data-lucide="ellipsis-vertical"></i></summary>
@@ -917,7 +921,22 @@
     <script src="shipping-catalog.js?v=20261218-catalog-1"></script>
     <script src="shipping.js?v=20261221-seguro-pago-1"></script>
     <script src="panel-motion.js?v=20261219-fluid-1"></script>
-    <script src="app.js?v=20261226-enlaces-1"></script>
+    <dialog id="seguimientoDialog" aria-labelledby="sgTitle">
+      <header>
+        <div><h2 id="sgTitle">Seguimiento</h2><p id="sgWhen">Lunes a sábado · 9:00 a. m. CDMX</p></div>
+        <button type="button" data-sg-refresh title="Actualizar" aria-label="Actualizar seguimiento"><i data-lucide="refresh-cw"></i></button>
+        <button type="button" data-sg-close aria-label="Cerrar seguimiento" autofocus><i data-lucide="x"></i></button>
+      </header>
+      <div class="sg-tabs" role="group" aria-label="Estado de los avisos">
+        <button type="button" data-sg-tab="pending" aria-pressed="true">Pendientes <span></span></button>
+        <button type="button" data-sg-tab="done" aria-pressed="false">Atendidos <span></span></button>
+      </div>
+      <div id="sgStatus" role="status"></div>
+      <div id="sgList" aria-label="Avisos de seguimiento"></div>
+      <footer>Marcar un aviso solo actualiza el seguimiento del equipo.</footer>
+    </dialog>
+    <script src="seguimiento.js?v=20261226-1"></script>
+    <script src="app.js?v=20261226-seguimiento-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>
