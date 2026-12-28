@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="reviews-design.css?v=20261224-pdf-1" />
     <link rel="stylesheet" href="product-gallery.css?v=20261223-galeria-1" />
     <link rel="stylesheet" href="pdf-previews.css?v=20261224-pdf-1" />
-    <link rel="stylesheet" href="seguimiento.css?v=20261226-1" />
+    <link rel="stylesheet" href="seguimiento.css?v=20261228-nota59-1" />
   </head>
   <body data-view="crm">
     <div class="app-shell" id="appShell">
@@ -935,8 +935,16 @@
       <div id="sgList" aria-label="Avisos de seguimiento"></div>
       <footer>Marcar un aviso solo actualiza el seguimiento del equipo.</footer>
     </dialog>
-    <script src="seguimiento.js?v=20261226-1"></script>
-    <script src="app.js?v=20261226-seguimiento-1"></script>
+    <dialog id="datosNota59" aria-labelledby="tituloNota59">
+      <header>
+        <div><p>Posibles Ventas · Solo equipo</p><h2 id="tituloNota59">Datos para la nota</h2></div>
+        <button type="button" data-ficha-refresh title="Actualizar" aria-label="Actualizar datos"><i data-lucide="refresh-cw"></i></button>
+        <button type="button" data-ficha-close aria-label="Cerrar datos de la nota" autofocus><i data-lucide="x"></i></button>
+      </header>
+      <div role="status" data-ficha-contenido></div>
+    </dialog>
+    <script src="seguimiento.js?v=20261228-nota59-1"></script>
+    <script src="app.js?v=20261228-nota59-1"></script>
     <script>
       window.lucide?.createIcons();
     </script>

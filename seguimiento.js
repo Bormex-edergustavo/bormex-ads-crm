@@ -212,3 +212,134 @@ window.crmSeguimiento = (() => {
     },
   };
 })();
+
+// La ficha sólo vive en este diálogo privado del equipo. No participa en el
+// buscador, el editor de mensajes, el historial ni los borradores del chat.
+window.crmFicha59 = (() => {
+  "use strict";
+  const dialog = document.getElementById("datosNota59");
+  if (!dialog) return;
+  const body = dialog.querySelector("[data-ficha-contenido]");
+  const refresh = dialog.querySelector("[data-ficha-refresh]");
+  const date = new Intl.DateTimeFormat("es-MX",{
+    day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Mexico_City"
+  });
+  const money = new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN"});
+  const canales = {whatsapp:"WhatsApp",instagram:"Instagram",messenger:"Messenger"};
+  const producto = {llavero:"Llaveros 3D",iman:"Imanes bordados",pin:"Pines de resina"};
+  let api, selected, ticket, pending, next, expiry, version = 0;
+
+  function element(tag,value) {
+    const node = document.createElement(tag);
+    if (value != null) node.textContent = value;
+    return node;
+  }
+  function entry(target,name,value) {
+    const row=element("div");
+    row.className="ficha-par";
+    row.append(element("dt",name),element("dd",value));
+    target.append(row);
+  }
+  function show(x) {
+    const fragment=document.createDocumentFragment();
+    const main=element("section"), contact=element("dl");
+    main.append(element("small",canales[x.canal]+" · "+date.format(new Date(x.fecha))+" CDMX"));
+    entry(contact,"A nombre de",x.titular);
+    entry(contact,"Teléfono",x.contacto);
+    main.append(contact);fragment.append(main);
+    x.lineas.forEach((l,i)=>{
+      const section=element("section"),details=element("dl");
+      section.append(element("h3",(x.lineas.length>1?(i+1)+". ":"")+producto[l.p]));
+      entry(details,"Piezas",l.n+" × "+money.format(l.unitario)+" = "+money.format(l.importe));
+      l.disenos.forEach((d,j)=>{
+        const referencia=[d.referencia,d.foto?"Foto en el chat":""].filter(Boolean).join(" · ");
+        entry(details,l.disenos.length===1?"Diseño":"Diseño "+(j+1),d.cantidad+" pzas. · "+referencia);
+      });
+      if(l.placa){
+        const p=l.placa;
+        if(p.aplica){
+          entry(details,"Texto de plaquita",p.texto);
+          if(p.texto2)entry(details,"Segundo texto",p.texto2);
+          entry(details,"Color de plaquita",p.color);
+          entry(details,"Color de texto",p.colorTexto);
+        }else entry(details,"Plaquita","Sin plaquita");
+      }
+      entry(details,"Empaque",l.empaque);
+      if(l.exhibidor){
+        const {plano,mesa}=l.exhibidor;
+        entry(details,"Exhibidores",plano||mesa?["Plano · "+plano,"De mesa · "+mesa].join(" / "):"Sin exhibidor");
+      }
+      if(l.observaciones.length)entry(details,"Indicaciones",l.observaciones.join("\n"));
+      section.append(details);fragment.append(section);
+    });
+    const totals=element("section"), summary=element("dl");
+    if(x.iva!=null){
+      entry(summary,"Subtotal",money.format(x.subtotal));
+      entry(summary,"IVA",money.format(x.iva));
+    }
+    entry(summary,x.iva==null?"Antes de IVA":"Total con IVA",money.format(x.total)+" MXN");
+    totals.className="ficha-total";
+    totals.append(summary,element("small","Envío aparte. Verifica los datos antes de emitir la nota."));
+    fragment.append(totals);
+    body.replaceChildren(fragment);
+  }
+  function clear() {
+    version++;
+    clearTimeout(next);clearTimeout(expiry);
+    pending?.abort();pending=null;ticket=null;
+    body.replaceChildren();refresh.disabled=false;
+  }
+  function reset() { clear(); if(dialog.open)dialog.close(); }
+  function same(now) {
+    return now&&ticket&&now.chatId===ticket.chatId&&now.canal===ticket.canal&&
+      now.lastAt===ticket.lastAt&&now.session===ticket.session;
+  }
+  function sync(){
+    const now=selected?.();
+    if(ticket&&!same(now))reset();
+    document.querySelectorAll("[data-ver-nota59]").forEach(button=>{button.hidden=!now;});
+  }
+  async function load(quiet=false){
+    if(!dialog.open||!same(selected()))return reset();
+    const stamp=++version, control=new AbortController();
+    pending?.abort();pending=control;
+    clearTimeout(next);refresh.disabled=true;
+    if(!quiet)body.textContent="Consultando el pedido…";
+    const limit=setTimeout(()=>control.abort(),12000);
+    try{
+      const {chatId,canal}=ticket;
+      const result=await api("?ficha=59",{chatId,canal},control.signal);
+      if(stamp!==version||!dialog.open)return;
+      if(!same(selected()))return reset();
+      const ficha=result?.ficha;
+      if(ficha?.version!==59||ficha.canal!==canal||!ficha.lineas?.length)throw Error("ficha");
+      if(!quiet||ticket.fecha!==ficha.fecha)show(ficha);
+      ticket.fecha=ficha.fecha;
+      next=setTimeout(()=>load(true),30000);
+    }catch(err){
+      if(stamp!==version||!dialog.open)return;
+      if(!same(selected())||[401,403].includes(err.status))return reset();
+      body.textContent=err.status===404?
+        "No hay una ficha vigente. Revisa la conversación por si llegó un cambio o el equipo tomó el pedido directamente.":
+        "No pudimos comprobar el pedido. Actualiza para volver a intentarlo.";
+    }finally{
+      clearTimeout(limit);
+      if(stamp===version){refresh.disabled=false;pending=null;}
+    }
+  }
+  document.addEventListener("click",event=>{
+    const button=event.target.closest?.("[data-ver-nota59]");
+    if(!button||button.hidden||dialog.open)return;
+    const now=selected?.();if(!now)return;
+    const menu=button.closest("details");if(menu)menu.open=false;
+    clear();ticket=now;
+    dialog.showModal();
+    expiry=setTimeout(reset,5*60*1000);
+    load();
+  });
+  refresh.addEventListener("click",()=>load());
+  dialog.querySelector("[data-ficha-close]").addEventListener("click",reset);
+  dialog.addEventListener("close",()=>{if(!dialog.open)clear()});
+  window.addEventListener("pagehide",reset);
+  return {start(fn,fnChat){api=fn;selected=fnChat;},sync,reset};
+})();

@@ -107,3 +107,49 @@
   #seguimientoDialog button { transition:background-color .15s, filter .15s; }
   @keyframes sg-enter { from { opacity:0; transform:translateY(8px) scale(.99); } }
 }
+
+/* El resumen comercial queda fuera de los mensajes y del compositor. */
+#crmView [data-ver-nota59][hidden] {display:none!important}
+#crmView .thread-header-actions>.ficha-atajo{
+  display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border:none;
+  border-radius:20px;background:#d9f2ea;color:#075d51;font:620 13px var(--bx-ui);
+  cursor:pointer;white-space:nowrap
+}
+#crmView .ficha-atajo:hover{background:#c8ebe0}
+#crmView .ficha-atajo svg{width:17px;height:17px}
+@media(max-width:1270px){
+  #crmView .thread-header-actions>.ficha-atajo{display:none}
+}
+#crmView .contact-info-open .thread-header-actions>.ficha-atajo{display:none}
+#datosNota59{
+  position:fixed;inset:0;padding:0;margin:auto;width:min(540px,calc(100vw - 24px));
+  max-width:none;max-height:min(88dvh,830px);background:#f1f5f5;color:var(--bx-ink,#172c2a);
+  border:none;border-radius:20px;font:15px/1.44 var(--bx-ui);box-shadow:0 14px 60px #00181436
+}
+#datosNota59::backdrop{background:#0b211f66}
+#datosNota59[open]{display:flex;flex-direction:column}
+#datosNota59 header{display:flex;gap:4px;align-items:center;padding:17px;background:white}
+#datosNota59 header>div{flex:1}
+#datosNota59 header p{margin:0;font-size:12px;color:#126658;font-weight:630}
+#datosNota59 h2{font-size:20px;margin:2px 0 0;line-height:1.16;letter-spacing:-.02em}
+#datosNota59 header button{display:grid;place-items:center;background:#eff5f4;color:#225f57;border:none;border-radius:50%;width:36px;height:36px;padding:0;cursor:pointer}
+#datosNota59 header button:disabled{opacity:.45}
+#datosNota59 header button svg{width:17px;height:17px}
+#datosNota59 [data-ficha-contenido]{overflow-y:auto;overflow-wrap:anywhere;overscroll-behavior:contain;padding:14px}
+#datosNota59 section{background:white;padding:15px;border-radius:14px;user-select:text}
+#datosNota59 section+section{margin-top:10px}
+#datosNota59 h3{font-size:17px;margin:0 0 7px}
+#datosNota59 small{display:block;color:#51645f;font-size:13px}
+#datosNota59 dl,#datosNota59 dd{margin:0}
+#datosNota59 .ficha-par{display:grid;grid-template-columns:32% 1fr;gap:10px;padding:7px 0}
+#datosNota59 .ficha-par+.ficha-par{border-top:1px solid #edf1f0}
+#datosNota59 dt{color:#4c615c}
+#datosNota59 dd{white-space:pre-line;user-select:text;font-weight:550;text-align:right;font-variant-numeric:tabular-nums}
+#datosNota59 .ficha-total .ficha-par:last-child>*{color:#075648;font-weight:700;font-size:17px}
+#datosNota59 button:focus-visible{outline:3px solid #238d77;outline-offset:2px}
+@media(max-width:440px){
+ #datosNota59 h2{font-size:17px}
+ #datosNota59 .ficha-par{display:block}
+ #datosNota59 dd{text-align:left;margin-top:2px}
+ #datosNota59 dt{font-size:13px}
+}

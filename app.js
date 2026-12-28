@@ -195,6 +195,7 @@ function wait(ms) {
 }
 
 function resetRemoteSessionState({ clearData = false } = {}) {
+  window.crmFicha59?.reset();
   remoteSession++;
   remoteRequestVersion++;
   // A login must never wait on the previous user's state request.
@@ -378,6 +379,7 @@ function getAdsControlApiBase() {
 }
 
 function showAuthGate() {
+  window.crmFicha59?.reset();
   sidebar.close();
   if (document.getElementById("authGate")) return;
   const gate = document.createElement("div");
@@ -2092,7 +2094,10 @@ function fillRules() {
 function setView(view, reviewChat) {
   if (view !== "crm") inboxSearch.leave();
   if (view !== "crm") shippingPanel?.close();
-  if (view !== "crm" || accessRole === "guest") window.crmSeguimiento?.reset();
+  if (view !== "crm" || accessRole === "guest") {
+    window.crmSeguimiento?.reset();
+    window.crmFicha59?.reset();
+  }
   sidebar.close();
   const guest = accessRole === "guest";
   if (!isViewAllowed(view)) view = guest ? "reviews" : "crm";
@@ -2157,6 +2162,7 @@ function getChannelLabel(channel) {
 function crmIcon(name) {
   const paths = {
     shipping: '<path d="M2 17V5a1 1 0 0 1 1-1h11v13H8M2 17h2m10-9h4l4 5v4h-2m-4 0h-2M18 8v5h4"/><circle cx="6" cy="17" r="2.3"/><circle cx="18" cy="17" r="2.3"/>',
+    ficha: '<path d="M7 4H4v17h16V4h-3M9 2h6v5H9zM8 11h8m-8 4h6"/>',
     team: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8m2 2a5 5 0 0 1 4 5v2"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
     preview: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L7 21"/>',
@@ -2728,6 +2734,17 @@ async function seguimientoApi(suffix, update, signal) {
   return data;
 }
 
+// Misma sesión y roles de Seguimiento. Nunca se envía el identificador en la URL.
+window.crmFicha59?.start(seguimientoApi, () => {
+  if (!panelCode || !["ads","sales"].includes(accessRole) || getActiveView() !== "crm" ||
+      document.getElementById("authGate") || !activeConversationId ||
+      window.crmStages?.stageIdFor?.(activeConversationId) !== "interested") return;
+  const chat=getActiveConversation();
+  if (chat && ["whatsapp","instagram","messenger"].includes(chat.channel)) {
+    return {chatId:chat.id,canal:chat.channel,lastAt:chat.lastAt,session:remoteSession};
+  }
+});
+
 async function resolveSeguimientoChat({chatId,phone}) {
   // Some notes contain two Mexican numbers. The alert is linked to the first.
   const digits = String(phone ?? "").replace(/\D/g,"");
@@ -2907,6 +2924,7 @@ function renderCrm({ listOnly = false } = {}) {
     try { shippingGuard(activeConversationId); }
     catch { shippingPanel.close(); }
   }
+  window.crmFicha59?.sync();
   if (listOnly && activeConversationId && previousThreadConversationId === activeConversationId) return;
   const active = getActiveConversation();
   if (!active) {
@@ -2943,6 +2961,7 @@ function renderCrm({ listOnly = false } = {}) {
       </button>
       <div class="stage-current"></div>
       <div class="thread-header-actions">
+        <button type="button" class="ficha-atajo" hidden data-ver-nota59 aria-haspopup="dialog" title="Datos para la nota">${crmIcon("ficha")}Datos para nota</button>
         <details class="chat-popover team-menu">
           <summary class="chat-icon-button" title="Solicitar previa o compra" aria-label="Solicitar previa o compra">${crmIcon("team")}</summary>
           <div class="chat-popover-content">${teamRequestButtons()}</div>
@@ -2953,6 +2972,7 @@ function renderCrm({ listOnly = false } = {}) {
         <details class="chat-popover thread-menu">
           <summary class="chat-icon-button" title="Opciones del chat" aria-label="Opciones del chat">${crmIcon("more")}</summary>
           <div class="chat-popover-content">
+            <button type="button" hidden data-ver-nota59 aria-haspopup="dialog">${crmIcon("ficha")}Datos para nota</button>
             <button type="button" data-mark-read="${escapeHtml(active.id)}">${crmIcon("checks")}<span>Marcar como leído<small>Quita el pendiente para el equipo sin enviar un mensaje.</small></span></button>
             <button type="button" data-toggle-contact-info>${crmIcon("user")}Información del contacto</button>
             <button type="button" data-toggle-thread-search>${crmIcon("search")}Buscar en la conversación</button>
@@ -2978,6 +2998,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>
       <div class="contact-commercial-section"><h3>Herramientas del CRM</h3>
         ${teamRequestButtons()}
+        <button type="button" class="contact-sale-button" hidden data-ver-nota59 aria-haspopup="dialog">${crmIcon("ficha")} Datos para nota</button>
         <button id="contactShipping" class="contact-sale-button" data-open-shipping type="button" aria-haspopup="dialog">${crmIcon("shipping")} Guías de envío con Skydropx</button>
         <button class="contact-sale-button" data-open-sale-from-conversation type="button">${crmIcon("sale")} Registrar venta o complemento</button>
       ${activeAttribution ? `<div class="contact-attribution"><small>Anuncio de origen</small><p>${escapeHtml(activeAttribution.ad || activeAttribution.campaign)}</p></div>` : ""}
@@ -2985,6 +3006,7 @@ function renderCrm({ listOnly = false } = {}) {
       </div>`;
     contactContent.dataset.conversationId = activeConversationId;
   }
+  window.crmFicha59?.sync();
   updateCrmPanels();
 
   if (!messageLoad.loaded) {
