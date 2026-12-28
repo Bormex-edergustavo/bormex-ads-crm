@@ -3335,12 +3335,24 @@ function mediaProxyFilename(filename = "", mimeType = "", type = "") {
     ?.replace(/[?#]/g, "-")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 120);
+    .slice(0, 120)
+    .replace(/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/gu, "_");
   const fallbackBase = type === "video" ? "video" : type === "audio" ? "audio" : type === "image" ? "foto" : "documento";
   const base = basename || fallbackBase;
   if (/\.[a-z0-9]{2,8}$/i.test(base)) return base;
   const extension = extensionForMedia(mimeType, type);
   return `${base}.${extension}`;
+}
+
+// Old links can contain the entire caption. Keep header bytes ASCII and
+// preserve Unicode download names separately in the UTF-8 parameter.
+function mediaDisposition(filename: string, mimeType: string) {
+  const name = mediaProxyFilename(filename, mimeType);
+  const ascii = name.replace(/[^a-zA-Z0-9._ -]/gu, "_");
+  const fallback = 'inline; filename="' + ascii + '"';
+  if (ascii === name) return fallback;
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return fallback + "; filename*=UTF-8''" + encoded;
 }
 
 function extensionForMedia(mimeType = "", type = "") {
@@ -3577,7 +3589,7 @@ async function readReceivedPhoto(id: string, req: Request, filename = "") {
   if (archived?.ok && archived.body && (type === "image/jpeg" || type === "image/png")) {
     const out = new Headers({ "cache-control":"private, max-age=300", "content-type":type,
       "x-content-type-options":"nosniff", "x-crm-photo":"private",
-      "content-disposition":'inline; filename="' + mediaProxyFilename(filename, type, "").replace(/"/g,"") + '"' });
+      "content-disposition":mediaDisposition(filename, type) });
     for (const key of ["content-length","content-range","accept-ranges"]) {
       const value = archived.headers.get(key);
       if (value) out.set(key,value);
@@ -3675,8 +3687,7 @@ async function readWhatsAppFile(mediaId: string, req: Request, filename: string,
       "cache-control": "private, max-age=300",
       "content-type": response.headers.get("content-type") || String(metadata.mime_type || "application/octet-stream"),
     });
-    const downloadName = mediaProxyFilename(filename, String(metadata.mime_type || ""), "");
-    responseHeaders.set("content-disposition", `inline; filename="${downloadName.replace(/"/g, "")}"`);
+    responseHeaders.set("content-disposition", mediaDisposition(filename, String(metadata.mime_type || "")));
     for (const header of ["content-length", "content-range", "accept-ranges"]) {
       const value = response.headers.get(header);
       if (value) responseHeaders.set(header, value);
@@ -6215,8 +6226,7 @@ async function downloadDualhookMedia(mediaId: string, req: Request, filename: st
     if (!response.ok || !response.body) throw new HttpError(status, "El proveedor no permitió descargar el archivo");
     const contentType = response.headers.get("content-type") || "application/octet-stream";
     const responseHeaders = new Headers({ "cache-control": "private, max-age=300", "content-type": contentType });
-    const name = mediaProxyFilename(filename, contentType, "");
-    responseHeaders.set("content-disposition", `inline; filename="${name.replace(/"/g, "")}"`);
+    responseHeaders.set("content-disposition", mediaDisposition(filename, contentType));
     for (const header of ["content-length", "content-range", "accept-ranges"]) {
       const value = response.headers.get(header); if (value) responseHeaders.set(header, value);
     }

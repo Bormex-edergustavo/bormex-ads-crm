@@ -3176,7 +3176,8 @@ function renderMessageAttachments(attachments = [], message = {}) {
 }
 
 function getAttachmentLabel(attachment = {}) {
-  const explicitLabel = attachment.filename || attachment.title || attachment.caption;
+  // The caption is message text. Never put it in a request URL or a download name.
+  const explicitLabel = attachment.filename || attachment.title;
   if (explicitLabel) return explicitLabel;
   const type = String(attachment.type || "").toLowerCase();
   const mimeType = String(attachment.mimeType || "").toLowerCase();
@@ -3256,7 +3257,9 @@ function mediaUrlFilename(label = "", type = "") {
       ?.replace(/[?#]/g, "-")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 120) || "archivo";
+      .slice(0, 120)
+      // With /u, only unmatched surrogates (including a cut emoji) are replaced.
+      .replace(/[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/gu, "_") || "archivo";
   if (/\.[a-z0-9]{2,8}$/i.test(base)) return base;
   const extension = {
     image: "jpg",

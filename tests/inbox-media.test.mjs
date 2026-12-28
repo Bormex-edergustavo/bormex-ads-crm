@@ -2971,6 +2971,66 @@ await test("Saving a contact name changes only the selected chat via an atomic, 
   assert.equal((await h.request(path,'POST',{...body,previousName:'missing'})).status,404);
 });
 
+await test("El pie sigue en el chat y queda fuera de la ruta y el nombre de la foto",()=>{
+  const app=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const names=["renderMessageBody","getAttachmentLabel","getAttachmentType","mediaUrlFilename","mediaTicketQuery","authenticatedMediaUrl","renderMessageAttachments"];
+  const browser=vm.createContext({API_BASE:"",renderMessageText:t=>t,escapeHtml:String});
+  vm.runInContext(names.map(name=>fn(app,name)).join("\n"),browser);
+  const caption="Muestra “río” 🌴 con texto, área #1";
+  const file={id:"123",type:"image",mimeType:"image/jpeg",caption};
+  const msg={channel:"whatsapp",direction:"inbound",text:"[image]",attachments:[file]};
+  const html=browser.renderMessageAttachments(msg.attachments,msg);
+  assert.equal(browser.renderMessageBody(msg),"<p>"+caption+"</p>");
+  assert(!html.includes(caption));
+  assert(html.includes('data-media-label="Foto"'));
+  assert.equal(browser.authenticatedMediaUrl("123",browser.getAttachmentLabel(file),"image"),"/api/media/whatsapp/123/Foto.jpg");
+  for(const name of ["Modelo Ñ 🌴.jpg","x".repeat(119)+"🌴.jpg","a\ud800b.jpg"]){
+    const label=browser.getAttachmentLabel({...file,filename:name});
+    assert.equal(label,name);
+    const url=browser.authenticatedMediaUrl("123",label,"image");
+    assert(decodeURIComponent(url).endsWith(".jpg"));
+  }
+});
+
+await test("Las rutas anteriores con comillas, acentos y emoji funcionan con Meta, Range y la copia privada",async()=>{
+  const h=harness({WHATSAPP_SEND_APP_SECRET:"active"});
+  const bytes=Uint8Array.of(255,216,255,0,255,217);
+  const normal=h.c.fetch;
+  h.c.fetch=async(input,options)=>{
+    if(new URL(input).hostname==="storage.test")return normal(input,options);
+    if(new URL(input).hostname==="graph.facebook.com")return Response.json({url:"https://lookaside.fbsbx.com/file",mime_type:"image/jpeg"});
+    const partial=options.headers.has("range");
+    return new Response(partial?bytes.slice(0,2):bytes,{status:partial?206:200,headers:{"content-type":"image/jpeg"}});
+  };
+  const ticket=await h.c.mediaTicket(JSON.stringify(["whatsapp","123"]));
+  const name="Café “muestra” 🌴 O'Connor (1)*.jpg";
+  const url="/api/media/whatsapp/123/"+encodeURIComponent(name)+"?photo=1&ticket="+ticket;
+  const verify=async(partial,privatePhoto)=>{
+    const r=await h.request(url,"GET",null,false,partial?{range:"bytes=0-1"}:{});
+    assert.equal(r.status,partial?206:200);
+    assert.equal(r.headers.get("x-crm-photo"),privatePhoto?"private":null);
+    const d=r.headers.get("content-disposition");
+    assert.match(d,/^inline; filename="[a-zA-Z0-9._ -]+\.jpg"; filename\*=UTF-8''[a-zA-Z0-9._%-]+$/);
+    assert.equal(decodeURIComponent(d.split("UTF-8''")[1]),name);
+    assert.deepEqual(new Uint8Array(await r.arrayBuffer()),partial?bytes.slice(0,2):bytes);
+  };
+  await verify(true,false);
+  assert.equal(h.storedObjects.size,0);
+  await verify(false,false);
+  h.c.fetch=normal;
+  await verify(false,true);
+  assert.equal(h.storedObjects.size,1);
+  assert.equal(h.c.mediaDisposition("Foto.jpg","image/jpeg"),'inline; filename="Foto.jpg"');
+  for(const path of ["x".repeat(119)+"🌴.jpg",'a"\r\nb\u0000.jpg',"c\ud800d.jpg"]){
+    assert.match(h.c.mediaDisposition(path,"image/jpeg"),/^[\x20-\x7e]+$/);
+  }
+  const alt=harness({WHATSAPP_SEND_TRANSPORT:"dualhook",DUALHOOK_RUNTIME_API_KEY:"dh_live_runtime_test_123456789"});
+  const video=await alt.c.downloadWhatsAppMedia("123456789",new Request("https://crm.test/file",{headers:{range:"bytes=0-3"}}),"Video “río” 🌴.mp4");
+  assert.equal(video.status,206);
+  assert.match(video.headers.get("content-disposition"),/filename\*=UTF-8''/);
+  assert.equal(video.headers.get("content-range"),"bytes 0-3/8");
+});
+
 await test("Only signed incoming images for this business queue a private copy, with integrity and duplicate checks",async()=>{
   const h=harness({WHATSAPP_BUSINESS_ACCOUNT_ID:'business',WHATSAPP_SEND_APP_SECRET:'active'});
   const bytes=Uint8Array.of(255,216,255,0,255,217);
