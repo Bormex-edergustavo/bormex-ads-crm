@@ -72,11 +72,19 @@ async function sendReplyBatch(draft, { upload, send, progress, accepted, paid })
       throw error;
     }
     if (draft.disposed) return;
+    // A definitive WhatsApp rejection may also arrive in a successful HTTP
+    // response. Render that receipt but leave the unsent text and quote intact.
+    if (!paid && !flow && !total && channel === "whatsapp" && receipt.status === "failed" &&
+        Number(receipt.deliveryError?.code) === 131047) {
+      accepted(delta, null, receipt);
+      throw Object.assign(new Error("El plazo de WhatsApp venció."), {code:131047, uncertain:false});
+    }
     // Retire it before rendering. Even if the UI fails, it must not be sent twice.
     consume();
-    if (reply && draft.reply === reply) draft.reply = null;
+    const retainedReply = reply && draft.reply === reply ? reply : null;
+    if (retainedReply) draft.reply = null;
     draft.accepted++;
-    accepted(delta, item);
+    accepted(delta, item, receipt, retainedReply);
     if (receipt.status === "failed") throw new Error("El canal reportó un fallo. Revisa el mensaje en el chat.");
   };
   draft.sending = true;
@@ -197,6 +205,9 @@ function createChatComposer({
     </button>`;
   recording.before(quote);
   const drafts = new Map();
+  // Last free-text send per recipient in this session only. Never infer a
+  // draft from a historical failure, a paid template or another operator.
+  const pendingTexts = new Map();
   let active = null, whatsappReady = false, preparation = Promise.resolve(), capture = null;
   let previewed = null, thumbnailKey = "", viewVersion = 0;
   const selected = draft => draft?.items[draft.index];
@@ -251,6 +262,7 @@ function createChatComposer({
     if (!["whatsapp", "messenger", "instagram"].includes(channel) || (message.channel && message.channel !== channel)) return false;
     // Keep only a display summary in memory. The server resolves the original
     // message from its ID, never from the client-supplied text or attachments.
+    pendingTexts.delete(active.conversation.id);
     active.reply = {
       id: message.id, conversationId: message.conversationId, channel,
       own: message.direction === "outbound", preview: previewMessage(message) || "Mensaje",
@@ -272,6 +284,10 @@ function createChatComposer({
 
   function clearRemovedReply(id) {
     if (!id) return;
+    for (const [key, sent] of pendingTexts) {
+      if (sent.id === id) pendingTexts.delete(key);
+      else if (sent.reply?.id === id) sent.reply = null;
+    }
     for (const draft of drafts.values()) {
       if (draft.reply?.id !== id) continue;
       draft.reply = null;
@@ -1066,6 +1082,7 @@ function createChatComposer({
       draft.items.forEach(dispose);
     }
     drafts.clear();
+    pendingTexts.clear();
     active = null;
     form.reset();
     refresh();
@@ -1097,6 +1114,7 @@ function createChatComposer({
     if (!canEdit()) return;
     if (active.shippingFlow) return refresh();
     const item = selected(active) || active;
+    pendingTexts.delete(active.conversation.id);
     const wasEmpty = !item.text.trim();
     item.text = input.value;
     if (item.type === "text") {
@@ -1593,6 +1611,9 @@ function createChatComposer({
           templateSend.hidden || templateSend.disabled || flowWindow.hidden) return;
     } else if (!paid && (submit.disabled || submit.hidden)) return;
     const draft = active, view = viewVersion;
+    // One snapshot per click, including slow uploads and multi-part replies.
+    const crmSeen = typeof chatReadSnapshot === "function"
+      ? chatReadSnapshot(draft.conversation.id, "", true)?.messageIds || [] : [];
     const recipient = replyRecipientKey(draft.conversation);
     // If the user sends immediately after opening the chat, finish the first
     // check before uploading. Never submit a different draft after the await.
@@ -1630,6 +1651,8 @@ function createChatComposer({
     const restoreFocus = [input, submit, document.body].includes(document.activeElement);
     clearTimeout(draft.feedbackTimer);
     for (const menu of form.querySelectorAll("details")) menu.open = false;
+    const freeText = !paid && !draft.shippingFlow && !draft.items.length && draft.conversation.channel === "whatsapp"
+      ? {recipient, text:draft.text} : null;
     let historyError = "", progressItem = null;
     try {
       await sendReplyBatch(draft, {
@@ -1648,13 +1671,17 @@ function createChatComposer({
             if (agent) payload.messengerAgent = true;
             if (withTemplate) Object.assign(payload.shippingFlow, shippingDevice,
               marketing ? {confirmMarketing:true,recipientOptIn:true} : {confirmUtility:true});
-            return await api("/api/messages", { method: "POST", body: JSON.stringify(payload) });
+            return await api("/api/messages", { method: "POST", body: JSON.stringify({ ...payload, crmSeen }) });
           } finally {
             clearTimeout(timer);
           }
         },
-        accepted(delta, item) {
+        accepted(delta, item, receipt, retainedReply) {
           if (item) dispose(item);
+          pendingTexts.delete(draft.conversation.id);
+          if (freeText && !["failed","delivered","read"].includes(receipt.status)) {
+            pendingTexts.set(draft.conversation.id, {...freeText, id:receipt.id, reply:retainedReply});
+          }
           if (delta.historyError) historyError = "Un mensaje fue aceptado, pero no se guardó en el historial. No lo reenvíes.";
           onAccepted(delta);
         },
@@ -1704,6 +1731,8 @@ function createChatComposer({
     } finally {
       if (!draft.disposed) {
         refresh(draft);
+        const earlyReceipt = pendingTexts.get(draft.conversation.id)?.earlyReceipt;
+        if (draft === active && earlyReceipt) recoverExpiredText([earlyReceipt]);
         if (restoreFocus && view === viewVersion && active === draft && canEdit() &&
             (document.activeElement === submit || document.activeElement === document.body) &&
             document.hasFocus() && input.getClientRects().length) {
@@ -1714,8 +1743,30 @@ function createChatComposer({
     }
   }
 
-  return { select, leave, reset, replyTo, clearRemovedReply, canForwardTo, prepareForward, prepareShippingFlow, syncShippingFlow, hasFiles: () => !!active?.items.some(it => it.file),
+  function recoverExpiredText(messages) {
+    const chat = active?.conversation;
+    const sent = chat && pendingTexts.get(chat.id);
+    if (!sent) return;
+    const row = messages.find(m => m.id === sent.id && m.conversationId === chat.id &&
+      m.direction === "outbound" && m.channel === "whatsapp");
+    if (!row || !["failed","delivered","read"].includes(row.status)) return;
+    // A delivery webhook can beat the send response. During its synchronous
+    // render the outgoing text is still in the input until the batch unlocks.
+    if (active.sending) { sent.earlyReceipt = row; return; }
+    pendingTexts.delete(chat.id);
+    if (row.status !== "failed" || Number(row.deliveryError?.code) !== 131047 ||
+        sent.recipient !== replyRecipientKey(chat) || !canEdit() || active.checking || review ||
+        active.text || input.value || active.items.length || active.reply || active.shippingFlow) return;
+    active.text = sent.text;
+    active.reply = sent.reply;
+    setFeedback(active, "El plazo de WhatsApp venció. Recuperamos tu borrador.", true);
+    refresh();
+  }
+
+  return { select, leave, reset, replyTo, clearRemovedReply, replyId:id => drafts.get(id)?.reply?.id || pendingTexts.get(id)?.reply?.id,
+    canForwardTo, prepareForward, prepareShippingFlow, syncShippingFlow, hasFiles: () => !!active?.items.some(it => it.file),
     observeWindow(messages) {
+      recoverExpiredText(messages);
       // Update a quoted placeholder in place without touching the draft.
       const reply = active?.reply;
       if (reply?.channel === "whatsapp") {

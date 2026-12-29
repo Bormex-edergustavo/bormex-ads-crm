@@ -150,13 +150,14 @@ window.crmStages = (() => {
     const q = query();
     // The main search spans the entire inbox. A fully cached stage says
     // nothing about older matches elsewhere. Keep selected for clearing.
-    const key = JSON.stringify([q ? null : selected, scope, q]);
+    const read = document.getElementById("crmUnreadFilter")?.value || "all";
+    const key = JSON.stringify([q ? null : selected, scope, q, read]);
     const loaded = q ? 0 : state.conversations.filter(chat => matches(chat) && (scope === "all" || chat.channel === scope)).length;
-    const complete = !q && loaded >= count(selected, scope);
+    const complete = !q && read === "all" && loaded >= count(selected, scope);
     if (page?.key !== key) {
       clearPage();
-      page = { key, scope, q, offset: 0, hasMore: !complete, loading: false };
-      if (!complete && (q || selected !== data.defaultStageId || scope !== "all" || loaded < 100)) {
+      page = { key, scope, q, read, offset: 0, hasMore: !complete, loading: false };
+      if (!complete && (read !== "all" || q || selected !== data.defaultStageId || scope !== "all" || loaded < 100)) {
         page.loading = true;
         const target = page;
         page.timer = setTimeout(() => loadPage(target), q ? 300 : 0);
@@ -173,6 +174,7 @@ window.crmStages = (() => {
     target.error = false;
     target.controller = new AbortController();
     const params = new URLSearchParams({ channel: target.scope, limit: "200" });
+    if (target.read !== "all") params.set("read", target.read);
     if (target.q) params.set("q", target.q);
     else params.set("stageId", selected);
     const before = state.conversations.length;
@@ -184,7 +186,7 @@ window.crmStages = (() => {
         mergeRemoteState({ partial: true, conversations: result.conversations });
         target.offset += result.conversations.length;
         target.hasMore = Boolean(result.hasMore && result.conversations.length && target.offset < result.total);
-      } while (target.hasMore && target.manual && state.conversations.length === before);
+      } while (target.hasMore && ((target.read === "unread" && target.offset < 1000) || (target.manual && state.conversations.length === before)));
     } catch {
       target.error = true;
     } finally {

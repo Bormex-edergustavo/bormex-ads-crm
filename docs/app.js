@@ -2611,6 +2611,67 @@ function getConversationMessageState(conversationId) {
   return conversationMessageState.get(conversationId);
 }
 
+// While another chat is active, its sync cursor advances independently of
+// the messages cached here. Recheck only those already loaded, without
+// moving pagination, importing search results or crossing an unloaded gap.
+async function refreshCachedHistory(id, meta, visit, latest) {
+  const current = () => activeConversationId === id && conversationMessageState.get(id) === meta && meta.visit === visit;
+  if (!current()) return;
+  const seen = new Set(latest.messages.map(m => m.id));
+  const older = messageTools.history(id).filter(m => !seen.has(m.id) && !messageTools.isDeleted(m) &&
+    Date.parse(m.at) <= Date.parse(latest.nextBefore)).sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
+  const remaining = new Set(older.map(m => m.id));
+  // A long thread usually needs one read-only delta, not a full download.
+  // Use the last known server clock from before leaving, never the clock
+  // advanced in another chat. Overflow or offline recovery uses history.
+  if (remaining.size > 200 && meta.leftAt) {
+    const delta = await api("/api/inbox/changes", {method:"POST", body:JSON.stringify({conversationId:id, since:meta.leftAt})})
+      .catch(() => null);
+    if (!current()) return;
+    if (delta?.overflow === false && delta.conversationId === id && Array.isArray(delta.messages) &&
+        delta.messages.every(m => m.conversationId === id)) {
+      state.messages = mergeRemoteRows(state.messages, delta.messages.filter(m => remaining.has(m.id)), ["at"]);
+      remaining.clear();
+    }
+  }
+  let page = latest;
+  for (const anchor of older) {
+    if (!remaining.size || !page.hasMore) break;
+    if (!remaining.has(anchor.id)) continue;
+    // Use the normal compound cursor for ties. Seek straight to the next
+    // cached segment if the latest page no longer overlaps this one.
+    const before = Date.parse(page.nextBefore) > Date.parse(anchor.at) + 1
+      ? new Date(Date.parse(anchor.at) + 1).toISOString() : page.nextBefore;
+    const params = new URLSearchParams({ limit:meta.gapAnchor ? "200" : String(Math.min(200,remaining.size)), before });
+    if (before === page.nextBefore && page.nextBeforeId) params.set("beforeId", page.nextBeforeId);
+    page = await api(`/api/conversations/${encodeURIComponent(id)}/messages?${params}`);
+    if (!current()) return;
+    if (page.conversationId !== id || !Array.isArray(page.messages) || page.messages.some(m => m.conversationId !== id)) {
+      throw new Error("No se pudo actualizar el historial.");
+    }
+    const refreshed = page.messages.filter(m => remaining.delete(m.id));
+    state.messages = mergeRemoteRows(state.messages, refreshed, ["at"]);
+  }
+  // A draft can quote a search result outside the paginated history, or
+  // survive eviction of that chat's history from the five-chat cache.
+  const messageId = chatComposer.replyId(id);
+  if (messageId && (remaining.has(messageId) || !messageTools.history(id).some(m => m.id === messageId))) {
+    try {
+      const result = await api("/api/inbox/context", {method:"POST", body:JSON.stringify({conversationId:id,messageId})});
+      if (!current()) return;
+      const row = result.messages?.find(m => m.conversationId === id && m.id === messageId);
+      if (row && messageTools.isHidden(row)) chatComposer.clearRemovedReply(messageId);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      if (current()) chatComposer.clearRemovedReply(messageId);
+    }
+  }
+  if (current()) {
+    meta.visit = null;
+    meta.leftAt = "";
+  }
+}
+
 async function loadConversationMessages(conversationId, options = {}) {
   if (!conversationId) return;
   const meta = getConversationMessageState(conversationId);
@@ -2624,6 +2685,7 @@ async function loadConversationMessages(conversationId, options = {}) {
 
   meta.loading = true;
   meta.refreshPending = false;
+  const visit = !older && meta.visit;
   meta.error = "";
   meta.lastAccess = Date.now();
   try {
@@ -2660,6 +2722,7 @@ async function loadConversationMessages(conversationId, options = {}) {
     meta.loaded = true;
     meta.failedOlder = false;
     pruneConversationMessageCache(conversationId);
+    if (visit) await refreshCachedHistory(conversationId, meta, visit, remoteState);
   } catch (error) {
     meta.failedOlder = older;
     meta.error = String(error?.message || "No se pudo cargar el historial");
@@ -2793,11 +2856,11 @@ document.addEventListener("click", event => {
   if (chat) window.crmTeam.create(chat, button.dataset.teamCreate);
 });
 
-function chatReadSnapshot(id, reactedId = "") {
+function chatReadSnapshot(id, reactedId = "", quiet = false) {
   const chat = getActiveConversation();
   if (!id || id !== chat?.id || accessRole === "guest") return;
   if (!getConversationMessageState(id).loaded) {
-    if (!reactedId) toast("Espera a que cargue el historial.");
+    if (!reactedId && !quiet) toast("Espera a que cargue el historial.");
     return;
   }
   const history = messageTools.history(id);
@@ -2854,11 +2917,39 @@ async function markChatRead(id, reactionSnapshot) {
   }
 }
 
+function rememberThreadPosition() {
+  const thread = document.getElementById("messageThread");
+  const meta = conversationMessageState.get(activeConversationId);
+  if (!meta || !thread.clientHeight || thread.dataset.conversationId !== activeConversationId) return;
+  meta.leftAt ||= lastCompactSyncAt;
+  meta.restore = meta.anchor = null;
+  if (thread.scrollTop + thread.clientHeight >= thread.scrollHeight - 80 ||
+      inboxSearch.contextRows(activeConversationId).length) return;
+  const top = thread.getBoundingClientRect().top;
+  const node = [...thread.children].find(n => n.dataset.threadKey?.startsWith("msg:") && n.getBoundingClientRect().bottom > top);
+  if (node) meta.anchor = { key:node.dataset.threadKey, offset:node.getBoundingClientRect().top - top };
+}
+
+function restoreThreadPosition(thread, meta) {
+  const anchor = meta?.restore;
+  if (!anchor || anchor.until < Date.now() || !thread.clientHeight) return false;
+  const node = [...thread.children].find(n => n.dataset.threadKey === anchor.key);
+  if (!node) return false;
+  thread.scrollTop += node.getBoundingClientRect().top - thread.getBoundingClientRect().top - anchor.offset;
+  return true;
+}
+
 function openInboxConversation(id, { searchHit = false } = {}) {
-  if (!searchHit) inboxSearch.leave();
   const changed = activeConversationId !== id;
+  if (changed) rememberThreadPosition();
+  if (!searchHit) inboxSearch.leave();
   if (changed) { messageTools.close(); shippingPanel?.close(); }
-  const refresh = changed && conversationMessageState.get(id)?.loaded;
+  const meta = getConversationMessageState(id);
+  const refresh = changed && (meta.loaded || meta.loading);
+  if (changed && (refresh || chatComposer.replyId(id))) meta.visit = {};
+  if (changed || searchHit || !crmMobileThreadOpen) {
+    meta.restore = !searchHit && meta.anchor ? {...meta.anchor, until:Date.now()+3000} : null;
+  }
   activeConversationId = id;
   crmMobileThreadOpen = true;
   renderCrm();
@@ -3059,10 +3150,10 @@ function renderCrm({ listOnly = false } = {}) {
   messageTools.syncForward();
   if (document.querySelector("#shippingDialog[open]")) shippingPanel?.sync?.(shippingMessages(active.id,active.channel));
   window.crmMotion?.thread(thread, active.id, messages, previousThreadConversationId === active.id && threadWasNearBottom);
-  if (previousThreadConversationId !== activeConversationId || threadWasNearBottom) {
-    thread.scrollTop = thread.scrollHeight;
-  }
-  thread.dataset.followBottom = String(previousThreadConversationId !== activeConversationId || threadWasNearBottom);
+  const follow = !restoreThreadPosition(thread, messageLoad) &&
+    (previousThreadConversationId !== activeConversationId || threadWasNearBottom);
+  if (follow) thread.scrollTop = thread.scrollHeight;
+  thread.dataset.followBottom = String(follow);
   hydrateMediaAttachments(thread);
   threadMedia.observe();
   if (thread.dataset.followBottom === "true") requestAnimationFrame(() => {
@@ -3555,7 +3646,7 @@ async function saveConversationPatch(patch, message) {
   if (!conversation) return;
   const updated = { ...conversation, ...patch };
   try {
-    const { crmAvatarUrl: _avatar, ...details } = updated;
+    const { crmAvatarUrl: _avatar, unread: _count, unansweredCount: _pending, crmRawUnread: _raw, ...details } = updated;
     const remoteState = await api(`/api/conversations/${encodeURIComponent(conversation.id)}`, {
       method: "POST",
       body: JSON.stringify(details),
@@ -4586,6 +4677,7 @@ document.addEventListener("click", event => {
     crmContactInfoOpen = false; updateCrmPanels();
   }
   if (event.target.closest("[data-back-to-chats]")) {
+    rememberThreadPosition();
     inboxSearch.leave();
     messageTools.close();
     chatComposer.leave();
@@ -4617,15 +4709,22 @@ document.getElementById("threadSearch").addEventListener("input", () => highligh
 
 const crmMessageThread = document.getElementById("messageThread");
 function keepLoadedMediaAtBottom() {
-  if (crmMessageThread.dataset.followBottom !== "true") return;
+  if (crmMessageThread.dataset.followBottom !== "true") {
+    restoreThreadPosition(crmMessageThread, conversationMessageState.get(crmMessageThread.dataset.conversationId));
+    return;
+  }
   requestAnimationFrame(() => {
     if (crmMessageThread.dataset.followBottom === "true") crmMessageThread.scrollTop = crmMessageThread.scrollHeight;
   });
 }
 crmMessageThread.addEventListener("load", keepLoadedMediaAtBottom, true);
 crmMessageThread.addEventListener("loadedmetadata", keepLoadedMediaAtBottom, true);
-for (const eventName of ["wheel", "touchstart", "pointerdown"]) {
-  crmMessageThread.addEventListener(eventName, () => { crmMessageThread.dataset.followBottom = "false"; }, { passive: true });
+for (const eventName of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+  crmMessageThread.addEventListener(eventName, () => {
+    crmMessageThread.dataset.followBottom = "false";
+    const meta = conversationMessageState.get(crmMessageThread.dataset.conversationId);
+    if (meta) meta.restore = null;
+  }, { passive: true });
 }
 crmMessageThread.addEventListener("scroll", () => {
   if (crmMessageThread.scrollTop + crmMessageThread.clientHeight >= crmMessageThread.scrollHeight - 80) crmMessageThread.dataset.followBottom = "true";

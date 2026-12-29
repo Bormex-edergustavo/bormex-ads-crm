@@ -304,6 +304,9 @@ window.BormexShipping = (() => {
     street:"calle y número",interior:"interior",postalCode:"código postal",colony:"colonia",
     city:"municipio",state:"estado",reference:"referencia"};
   function formInfo(s) {
+    if (s.overview.formUnavailable) return `<div class="ship-note ship-attention" role="alert">
+      No se pudo consultar el formulario del cliente. Pulsa Actualizar antes de usar una dirección anterior.
+      <button type="button" data-ship="form-info">Actualizar</button></div>`;
     const {pending,latest}=s.overview.form || {};
     const whatsapp=s.channel==="whatsapp";
     const native=whatsapp && s.overview.form?.nativeAvailable===true;
@@ -333,7 +336,9 @@ window.BormexShipping = (() => {
   function newGuide(s) {
     const {from,to,parcel,folio} = s.draft;
     const {configured,canBuy} = s.overview;
-    const note = s.applied ? "Datos recibidos por formulario. Revisa el domicilio antes de cotizar." :
+    const note = s.manualAddress ? "Domicilio editado en esta guía. Revísalo antes de cotizar." :
+      s.fromQuote ? "Datos de la cotización guardada. Revisa el domicilio antes de cotizar." :
+      s.applied ? "Datos recibidos por formulario. Revisa el domicilio antes de cotizar." :
       s.autoFilled ? "Datos tomados del mensaje. Revisa la dirección antes de cotizar." :
       s.restored ? "Conservamos los datos que capturaste. Puedes usar otro mensaje." :
       superseded(s,previousShipment(s)?.createdAt) ? "El cliente indicó una corrección. Confirma el domicilio antes de cotizar." :
@@ -656,6 +661,7 @@ window.BormexShipping = (() => {
     const $ = selector => pane.querySelector(selector);
     const drafts = new Map();
     const draftsText = new WeakMap();
+    const draftSources = new WeakMap();
     const pendingDrafts = new WeakSet();
     const buying = new Set();
     let session;
@@ -678,6 +684,7 @@ window.BormexShipping = (() => {
       if (s.dirty) {
         if (s.overview?.activation) pendingDrafts.add(s.draft);
         draftsText.set(s.draft,pending);
+        draftSources.set(s.draft,{addressAt:s.addressAt,verified:s.verified});
         drafts.delete(s.key);
         drafts.set(s.key,s.draft);
         if (drafts.size > 30) drafts.delete(drafts.keys().next().value);
@@ -748,6 +755,7 @@ window.BormexShipping = (() => {
         <p role="status" aria-live="polite" aria-atomic="true"></p>
         ${footer ? `<footer>${footer}</footer>` : ""}</div>`;
       chat.show(dialog.classList.contains("ship-chat-open"));
+      showCorrection(s);
       feedback(notice,error);
       if (dialog.open && !inChat) $("#shippingTitle").focus({preventScroll:true});
       if (view === "review") {
@@ -872,6 +880,10 @@ window.BormexShipping = (() => {
     }
     function fillForm(s,latest,explicit=false) {
       s.draft.to=address(latest.address);
+      s.addressAt=latest.submittedAt;
+      s.verified=null;
+      s.fromQuote=false;
+      s.manualAddress=false;
       s.applied=latest.id;
       s.autoFilled=false;
       s.usedMessage="";
@@ -880,10 +892,13 @@ window.BormexShipping = (() => {
         $("[data-destination-note]").textContent="Datos recibidos por formulario. Revisa el domicilio antes de cotizar.";
         $("[data-reference-note]").innerHTML=referenceNote(s.draft.to.reference);
         chat.locate(s);
+        showCorrection(s);
       }
     }
     function showForm(s,info) {
-      const changed=info?.latest && info.latest.id!==s.overview.form?.latest?.id;
+      if (!info || typeof info!=="object" || Array.isArray(info)) throw new Error("No se pudo comprobar el formulario. Pulsa Actualizar.");
+      s.overview.formUnavailable=false;
+      const changed=info.latest && info.latest.id!==s.overview.form?.latest?.id;
       s.overview.form=info;
       syncRequest?.(s.conversationId,info?.pending?.id);
       const latest=changed && freshest(s);
@@ -960,11 +975,12 @@ window.BormexShipping = (() => {
           }
         }
         if (!s.draft) {
-          const m = s.candidate;
+          const m = !data.formUnavailable && s.candidate;
           const last = previousShipment(s);
-          const recipient = superseded(s,last?.createdAt) ? null : data.recipient;
+          const recipient = data.formUnavailable || superseded(s,last?.createdAt) ? null : data.recipient;
           s.autoFilled = m?.auto && (!recipient || Date.parse(m.at) > Date.parse(last?.createdAt));
           if (s.autoFilled) s.usedMessage = String(m.id);
+          s.addressAt=s.autoFilled ? m.at : recipient ? last?.createdAt : null;
           s.draft = {to:address(s.autoFilled ? {...s.contact,...m.fields} : recipient || s.contact),
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
           const latest=freshest(s);
@@ -1014,8 +1030,9 @@ window.BormexShipping = (() => {
         pendingDrafts.delete(s.draft);
         if (data.origin && !Object.values(s.draft.from).some(Boolean)) s.draft.from = address(data.origin);
         s.overview = data;
-        if (data.recipient && !s.dirty && !s.restored && !s.autoFilled && !superseded(s,previousShipment(s)?.createdAt)) {
+        if (!data.formUnavailable && data.recipient && !s.dirty && !s.restored && !s.autoFilled && !superseded(s,previousShipment(s)?.createdAt)) {
           s.draft.to = address(data.recipient);
+          s.addressAt=previousShipment(s)?.createdAt;
         }
         const latest=freshest(s);
         if (latest) fillForm(s,latest);
@@ -1069,6 +1086,7 @@ window.BormexShipping = (() => {
       const s = session = {
         key, conversationId, role, contact:{name,phone:phone(context.phone)},
         draft:drafts.get(key), restored:drafts.has(key), channel:context.channel,
+        ...draftSources.get(drafts.get(key)),
         api:(action,fields) => api(action,{...fields,conversationId})
       };
       s.search = catalog.source(s.api);
@@ -1077,7 +1095,7 @@ window.BormexShipping = (() => {
       chat.mount();
       sync(context.messages);
       return load(s,"new").then(() => {
-        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.applied || s.dirty || s.restored || s.overview.recipient || s.overview.activation) return;
+        if (s !== session || s.messages.length || !context.history || s.view !== "new" || s.applied || s.dirty || s.restored || s.overview.recipient || s.overview.formUnavailable || s.overview.activation) return;
         // When opening before the first page arrives, retain the existing
         // read-only fallback. Normal pagination belongs to the live thread.
         return run(s,"Buscando mensajes del cliente…",() => context.history(() => s === session), rows => {
@@ -1087,10 +1105,45 @@ window.BormexShipping = (() => {
             s.draft.to = address({...s.contact,...candidate.fields});
             s.autoFilled = true;
             s.usedMessage = String(candidate.id);
+            s.addressAt=candidate.at;
             render(s,"new");
           }
         });
       });
+    }
+
+    function needsReview(s) {
+      return !!s.correction && !!s.draft && s.verified!==s.correction.id && superseded(s,s.addressAt);
+    }
+
+    // A late correction can arrive on the form, rates or payment screen.
+    // Keep entered fields intact, but don't reuse an automatic suggestion or
+    // a payable quote until the operator has checked the new information.
+    function showCorrection(s) {
+      const scroll=$(".ship-scroll");
+      if (!scroll) return;
+      const prior=$("[data-address-alert]");
+      if (!needsReview(s) || !["new","rates","parts","review"].includes(s.view)) {
+        prior?.remove();
+        return;
+      }
+      if (prior) return;
+      const warning=document.createElement("div");
+      warning.className="ship-note ship-attention";
+      warning.dataset.addressAlert="";
+      warning.setAttribute("role","alert");
+      warning.innerHTML='El cliente indicó una corrección. Verifica el domicilio con el último mensaje. '+
+        (s.view==="new" ? '<button type="button" data-ship="verify-address">Confirmé el domicilio</button>' :
+          '<button type="button" data-ship="back">Revisar domicilio</button>');
+      scroll.prepend(warning);
+    }
+
+    function stopForCorrection(s) {
+      if (!needsReview(s)) return false;
+      showCorrection(s);
+      feedback("El cliente indicó una corrección. Revisa y confirma el domicilio antes de continuar.",true);
+      $("[data-address-alert]")?.scrollIntoView({block:"nearest"});
+      return true;
     }
 
     function sync(messages = []) {
@@ -1101,8 +1154,29 @@ window.BormexShipping = (() => {
         return m.id !== old.id || m.at !== old.at || m.type !== old.type || m.text !== old.text ||
           m.manualOnly !== old.manualOnly;
       })) {
+        const previous = s.correction?.id;
         s.messages = messages;
         selectMessages(s,messages);
+        if (s.draft && previous!==s.correction?.id) {
+          if (needsReview(s)) {
+            clearTimeout(s.balanceTimer);
+            s.balance=null;
+            if (s.view==="new" && !s.manualAddress && !s.restored && !s.fromQuote && s.addressAt && $("#shippingDraft")) {
+              s.draft.to=address(s.contact);
+              s.applied=null;
+              s.usedMessage="";
+              s.autoFilled=false;
+              s.addressAt=null;
+              setAddress("to",s.contact,false);
+              $("[data-destination-note]").textContent="El cliente indicó una corrección. Confirma el domicilio antes de cotizar.";
+              $("[data-reference-note]").replaceChildren();
+              if ($("[data-request]")) $("[data-request]").innerHTML=formInfo(s);
+            }
+            if (s.view==="review" && s.overview.canBuy) blockPurchase(s,"El cliente indicó una corrección. Verifica el domicilio.");
+            feedback("El cliente indicó una corrección. Confirma el domicilio antes de continuar.",true);
+          }
+          showCorrection(s);
+        }
       }
       chat.annotate(s);
     }
@@ -1142,6 +1216,7 @@ window.BormexShipping = (() => {
     }
 
     function checkInsurance(s) {
+      if (stopForCorrection(s)) return;
       const form=$("#shippingDraft");
       if (!form || !form.elements["parcel.insured"].checked || !s.overview.configured) return;
       const box=form.querySelector("[data-ship-premium]");
@@ -1178,6 +1253,7 @@ window.BormexShipping = (() => {
     }
 
     function quote(s,form) {
+      if (stopForCorrection(s)) return;
       if (s.overview.activation) return feedback("Autoriza este equipo desde Guías → Equipos para cotizar.");
       if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
       for (const field of form.querySelectorAll("input")) {
@@ -1245,6 +1321,7 @@ window.BormexShipping = (() => {
     }
 
     function pick(s,i) {
+      if (stopForCorrection(s)) return;
       const q = s.quote, r = q.rates[i];
       if (!r || expired(q)) return render(s,"rates","Actualiza las tarifas para elegir una opción.",true);
       const previous = q.options.find(x => matchingRate(x,q.rates) === Number(i)) || q.choice;
@@ -1278,6 +1355,7 @@ window.BormexShipping = (() => {
     }
 
     function applyCoverage(s) {
+      if (stopForCorrection(s)) return;
       if (!s.editingCoverage || s.view!=="review" || !s.quote || !s.rate || buying.has(s.key)) return;
       const insured=$("[data-ship-insured]").checked;
       const field=$("[data-ship-value]");
@@ -1321,6 +1399,7 @@ window.BormexShipping = (() => {
 
     function loadBalance(s) {
       if (session!==s || s.busy || s.editingCoverage || s.view!=="review" || !s.overview.canBuy || !s.rate || buying.has(s.key)) return;
+      if (stopForCorrection(s)) return;
       clearTimeout(s.balanceTimer);
       s.balance=null;
       const box=$("[data-ship-balance]"), pay=$("[data-ship=buy]");
@@ -1343,6 +1422,7 @@ window.BormexShipping = (() => {
             "Esta guía ya está comprada. Pulsa «Enviar guía» para preparar el PDF en el chat." :
             "Esta cotización ya está en el Historial. Revisa el estado de la guía.");
         }
+        if (needsReview(s)) return blockPurchase(s,"El cliente indicó una corrección. Verifica el domicilio.");
         const {balance,currency,checkedAt}=data || {};
         const available=Math.round(balance*100), cost=Math.round(amount*100);
         if (currency!=="MXN" || !Number.isSafeInteger(available) || available/100!==balance ||
@@ -1369,6 +1449,8 @@ window.BormexShipping = (() => {
 
     function showShipment(s,quoteId,shipment,notice="") {
       s.quote = s.rate = null;
+      s.beforeResume=null;
+      s.fromQuote=false;
       s.overview.quotes = s.overview.quotes.filter(q => q.quoteId !== quoteId);
       s.autoFilled = false;
       s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
@@ -1385,6 +1467,7 @@ window.BormexShipping = (() => {
 
     function purchase(s) {
       if (s!==session || s.busy || s.editingCoverage || s.view !== "review" || !s.overview.canBuy || buying.has(s.key)) return;
+      if (stopForCorrection(s)) return;
       const check=s.balance;
       if (!check || s.quote!==check.quote || s.rate!==check.rate || check.amount!==s.rate.amount) return;
       if (Date.now()>=check.until) return blockPurchase(s,"Actualiza el saldo para confirmar la compra.");
@@ -1448,7 +1531,12 @@ window.BormexShipping = (() => {
       $("[data-reference-note]").innerHTML = referenceNote(form.elements["to.reference"].value);
       s.autoFilled = true;
       s.applied=null;
+      s.fromQuote=false;
+      s.addressAt=s.addresses.get(button.dataset.shipAddress).at;
+      s.verified=null;
+      s.manualAddress=false;
       s.usedMessage = button.dataset.shipAddress;
+      showCorrection(s);
       if ($("[data-request]")) $("[data-request]").innerHTML=formInfo(s);
       chat.locate(s);
       $("[data-destination-note]").textContent = "Usamos los datos de este mensaje. Revisa la dirección antes de cotizar.";
@@ -1470,6 +1558,10 @@ window.BormexShipping = (() => {
       }
       if (field.name.endsWith(".street")) $("#shippingDraft").elements[field.name.replace(".street",".interior")].setCustomValidity("");
       session.dirty = true;
+      if (field.name.startsWith("to.")) {
+        session.manualAddress=true;
+        $("[data-destination-note]").textContent="Domicilio editado en esta guía. Revísalo antes de cotizar.";
+      }
       field.setCustomValidity("");
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
     });
@@ -1509,9 +1601,17 @@ window.BormexShipping = (() => {
         case "form-cancel":
           if (!s.overview.form?.pending || !window.confirm("¿Cancelar esta solicitud? El cliente ya no podrá enviar sus datos con este formulario.")) return;
           return run(s,"Cancelando solicitud…",()=>s.api("form-cancel",{id:s.overview.form.pending.id}),data=>showForm(s,data));
+        case "verify-address":
+          if (s.view!=="new" || !needsReview(s)) return;
+          if (!$("#shippingDraft").elements["to.street"].value.trim()) return feedback("Escribe el domicilio actualizado antes de confirmarlo.",true);
+          s.verified=s.correction.id;
+          s.dirty=true;
+          showCorrection(s);
+          $("[data-destination-note]").textContent="Domicilio revisado tras la corrección del cliente.";
+          return feedback("Domicilio revisado. Puedes cotizar.");
         case "form-use": {
           const latest=s.overview.form?.latest;
-          if (!latest || (s.dirty && !window.confirm("¿Sustituir el domicilio del destinatario por el del formulario?"))) return;
+          if (!latest || ((s.dirty || s.restored || s.fromQuote) && !window.confirm("¿Sustituir el domicilio del destinatario por el del formulario?"))) return;
           readDraft(s);
           fillForm(s,latest,true);
           $("[data-request]").innerHTML=formInfo(s);
@@ -1546,7 +1646,15 @@ window.BormexShipping = (() => {
         case "resume":
           if (!s.overview.quotes[i] || buying.has(s.key)) return;
           readDraft(s);
+          s.beforeResume ||= {draft:s.draft, applied:s.applied, autoFilled:s.autoFilled,
+            usedMessage:s.usedMessage, restored:s.restored, dirty:s.dirty, fromQuote:s.fromQuote,
+            manualAddress:s.manualAddress, addressAt:s.addressAt, verified:s.verified};
           s.applied=null;
+          s.usedMessage="";
+          s.fromQuote=true;
+          s.restored=s.manualAddress=false;
+          s.verified=null;
+          s.addressAt=s.overview.quotes[i].createdAt;
           setQuote(s,s.overview.quotes[i]);
           s.dirty = false;
           s.autoFilled = false;
@@ -1555,6 +1663,10 @@ window.BormexShipping = (() => {
           if (!item?.retryDraft) return;
           s.applied=null;
           s.draft = structuredClone(item.retryDraft);
+          s.addressAt=item.createdAt;
+          s.verified=null;
+          s.fromQuote=false;
+          s.beforeResume=null;
           s.autoFilled = false;
           s.restored = s.dirty = true;
           return render(s,"new","Revisa los datos antes de volver a cotizar.");
@@ -1562,6 +1674,11 @@ window.BormexShipping = (() => {
         case "new":
           if (s.view === "new") return;
           if (buying.has(s.key)) return feedback("Compra en curso. Vuelve a consultar el historial en unos segundos.");
+          if (s.beforeResume) {
+            Object.assign(s,s.beforeResume);
+            s.beforeResume=null;
+          }
+          s.quote=s.rate=null;
           return render(s,"new");
         case "shorten": {
           const field = $("#shippingDraft").elements["to.reference"];
@@ -1599,11 +1716,14 @@ window.BormexShipping = (() => {
           if (!rateIds || expired(s.quote)) return render(s,"rates","Verifica las tarifas antes de actualizar la propuesta.",true);
           return change(s,"proposal",{rateIds},() => render(s,"rates","Guardamos las mismas opciones en su orden original con las tarifas actuales."));
         }
-        case "requote": return change(s,"requote",{},() => {
-          render(s,"rates","Tarifas actualizadas. Verifica el precio y el plazo antes de confirmar.");
-        });
+        case "requote":
+          if (stopForCorrection(s)) return;
+          return change(s,"requote",{},() => {
+            render(s,"rates","Tarifas actualizadas. Verifica el precio y el plazo antes de confirmar.");
+          });
         case "share":
         case "share-part": {
+          if (stopForCorrection(s)) return;
           if (s.view !== (action === "share" ? "rates" : "parts")) return;
           if (!s.quote.options.length || oldProposal(s.quote) || expired(s.quote)) return render(s,"rates","Actualiza la propuesta antes de compartirla.",true);
           const parts = offerParts(s.quote.options,s.channel);
@@ -1616,7 +1736,10 @@ window.BormexShipping = (() => {
         case "rate":
         case "use-option":
           return pick(s,i);
-        case "back": return render(s,"new");
+        case "back":
+          s.quote=s.rate=null;
+          s.beforeResume=null;
+          return render(s,"new");
         case "rates": return render(s,"rates");
         case "balance": return loadBalance(s);
         case "buy": if (event.detail < 2) purchase(s); return;

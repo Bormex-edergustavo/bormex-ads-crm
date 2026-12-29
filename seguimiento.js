@@ -133,7 +133,7 @@ window.crmSeguimiento = (() => {
     const id=++serial, request=current=new AbortController();
     const timeout=setTimeout(()=>request.abort(),25000);
     writing=true; busy(true); notice();
-    let refresh=false;
+    let refresh=false, obsolete=false;
     const field=button.dataset.sgField;
     try {
       if (button.hasAttribute("data-sg-chat")) {
@@ -148,6 +148,10 @@ window.crmSeguimiento = (() => {
       if (!["sent","done"].includes(field)) return;
       const result=await api("",{id:row.id,version:row.version,field,value:!row[field]},request.signal);
       if (id!==serial) return;
+      if (field==="done" && row.done && result.id===row.id && result.obsolete===true) {
+        refresh=obsolete=true;
+        return;
+      }
       if (result.id!==row.id || result[field]!==!row[field] || !Number.isInteger(result.version)) throw new Error();
       Object.assign(row,{version:result.version,sent:result.sent,done:result.done});
       page.pending=result.pending; badge(result.pending); render();
@@ -164,7 +168,7 @@ window.crmSeguimiento = (() => {
         writing=false; busy(false); schedule();
         if (refresh) {
           await read(true);
-          if (serial===id+1 && !status.classList.contains("sg-error")) notice("El aviso cambió en otro dispositivo. Revisa su estado actualizado.");
+          if (serial===id+1 && !status.classList.contains("sg-error")) notice(obsolete ? "Este aviso ya no aplica. Se conserva en Atendidos." : "El aviso cambió en otro dispositivo. Revisa su estado actualizado.");
         }
       }
     }

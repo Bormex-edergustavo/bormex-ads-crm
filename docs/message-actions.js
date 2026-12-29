@@ -189,14 +189,20 @@ const messageActions = (() => {
     nodes.get(messageId)?.classList.add("is-reacting");
     try {
       const delta = await api("/api/messages/reaction", {
-        method:"POST", body:JSON.stringify({ conversationId, messageId, emoji, previousEmoji:message.reactions?.outbound || "" }),
+        method:"POST", body:JSON.stringify({ conversationId, messageId, emoji, previousEmoji:message.reactions?.outbound || "", ...(read ? {crmSeen:read.messageIds} : {}) }),
       });
       if (session !== generation) return;
       const saved = delta.messages?.find(row => row.conversationId === conversationId && row.id === messageId);
       if (saved) {
         applyRemoteState(delta);
         if (getActiveView() === "crm" && getActiveConversation()?.id === conversationId) renderCrm();
-        if (read && !delta.historyError) {
+        if (delta.crmReactionHandled) {
+          window.crmStages?.requestTotals();
+          if (delta.readConflict) {
+            toast("Reacción guardada. Revisa los mensajes pendientes.", { aboveComposer:true });
+            inboxSync.wake();
+          }
+        } else if (read && !delta.historyError) {
           // An inbox update can already have superseded this response.
           const current = messageTools.history(conversationId).find(row => row.id === messageId);
           const confirmed = row => row && !row.reactionError && !messageTools.isDeleted(row) &&

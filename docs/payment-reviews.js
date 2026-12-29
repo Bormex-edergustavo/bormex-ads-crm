@@ -82,7 +82,7 @@ const paymentReviews = (() => {
   let kind = location.hash === "#confirmaciones-complementos" ? "supplement" : "sale", scope = "active", next = null, version = 0, previewUrl = "";
   let previewVersion = 0, pdfController, previewSource;
   document.body.dataset.reviewKind = kind;
-  let requestId = "", uploadBatch = "", uploading = false, epoch = 0;
+  let uploading = false, epoch = 0;
   const receiptKey = (category = kind) => "bormex-review-receipt-"+category;
   function lastReceipt(category = kind) {
     try { return JSON.parse(sessionStorage.getItem(receiptKey(category))); } catch { return null; }
@@ -125,7 +125,7 @@ const paymentReviews = (() => {
     previewUrl = "";
   }
   function lock() {
-    epoch++; version++; role = ""; key = ""; requestId = ""; next = null;
+    epoch++; version++; role = ""; key = ""; next = null;
     leave();
     clearOrigin();
     sessionStorage.removeItem("bormex-review-key");
@@ -955,16 +955,14 @@ const paymentReviews = (() => {
   }
   const addDialog = $("reviewAddDialog"), addForm = $("reviewAddForm");
   const addMessage = text => { $("reviewAddStatus").textContent = text; };
-  let appendRow = null, appendBatch = "", appending = false;
+  let appendRow = null, appending = false;
 
-  function resetDraft() { requestId = ""; uploadBatch = ""; }
   function setNote(file, native = false) {
     if (file && (!file.size || file.size > fileLimit)) {
       uploadStatus("La nota está vacía o supera los 16 MB.");
       if (native) setNote(selectedNote);
       return false;
     }
-    resetDraft();
     selectedNote = file || null;
     noteInput.required = !file;
     if (!native) {
@@ -992,7 +990,7 @@ const paymentReviews = (() => {
     return true;
   }
   $("reviewClearNote").onclick = () => { setNote(null); uploadStatus(""); };
-  function proofPicker(input,onChange,feedback) {
+  function proofPicker(input,feedback) {
     const list = input.closest(".review-attachment").querySelector("ol");
     let selected = [];
     function render(firstNew = selected.length) {
@@ -1018,7 +1016,7 @@ const paymentReviews = (() => {
         inspect.append(document.createElement("span"));
         inspectButton(inspect,file,"Comprobante "+(index+1),(index+1)+". "+file.name);
         const remove = button("Quitar",()=>{
-          selected.splice(index,1); render(); onChange(); feedback("");
+          selected.splice(index,1); render(); feedback("");
         });
         remove.setAttribute("aria-label","Quitar comprobante "+(index+1));
         li.append(inspect,remove); list.append(li);
@@ -1041,7 +1039,6 @@ const paymentReviews = (() => {
         const firstNew = selected.length;
         selected.push(...additions);
         render(firstNew);
-        onChange();
       }
       feedback((selected.length === 1 ? "1 comprobante seleccionado." : selected.length+" comprobantes seleccionados.") +
         (files.length !== additions.length ? " Se omitieron los comprobantes repetidos del chat." : ""));
@@ -1049,8 +1046,8 @@ const paymentReviews = (() => {
     input.addEventListener("change",()=>add(Array.from(input.files)));
     return {add, files:()=>selected.slice(), reset:()=>{selected=[];render();}};
   }
-  const proofs = proofPicker($("proofFile"),resetDraft,uploadStatus);
-  const laterProofs = proofPicker($("reviewAddFiles"),()=>{appendBatch="";},addMessage);
+  const proofs = proofPicker($("proofFile"),uploadStatus);
+  const laterProofs = proofPicker($("reviewAddFiles"),addMessage);
   form.addEventListener("reset",()=>{ setNote(null); proofs.reset(); uploadStatus(""); });
   noteInput.addEventListener("change",()=>{ uploadStatus(""); setNote(noteInput.files[0],true); });
   document.addEventListener("paste", event => {
@@ -1078,6 +1075,59 @@ const paymentReviews = (() => {
     }
     if (session !== epoch) throw new Error("El acceso ha cambiado.");
   }
+  // An upload may have committed even if the browser never saw its receipt.
+  // Retain only opaque fingerprints and request IDs, never files, names,
+  // credentials or contact details. A confirmed upload releases its key.
+  const pendingTransfers = new Map();
+  const transferPrefix = "bormex-confirmaciones-pendiente-v1-";
+  async function identifyTransfer(scope, files, session) {
+    const hash = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+      b=>b.toString(16).padStart(2,"0")).join("");
+    const textHash = value => hash(new TextEncoder().encode(JSON.stringify(value)));
+    const content = [];
+    // Process one file at a time, even when a folio has many attachments.
+    for (const file of files) {
+      if (session !== epoch) throw new Error("El acceso ha cambiado.");
+      content.push(await hash(await file.arrayBuffer()));
+    }
+    const adding = scope[0] === "append";
+    // A reselected note can have a different filename. Staged proof batches
+    // also check names and order, separately from the folio identifier.
+    const batchKey = await textHash(files.map((file,i)=>[content[i],file.name]));
+    const key = transferPrefix + await textHash([scope, adding ? batchKey : [content[0],content.slice(1).sort()]]);
+    function claim() {
+      if (session !== epoch) throw new Error("El acceso ha cambiado.");
+      const now = Date.now(), cutoff = now - 48 * 3600000;
+      const valid = item => item?.at >= cutoff && item.at <= now + 60000 &&
+        [item.id,item.batch].every(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id));
+      let store, old;
+      try {
+        store = localStorage;
+        for (const k of Object.keys(store)) {
+          if (!k.startsWith(transferPrefix)) continue;
+          let value;
+          try { value = JSON.parse(store.getItem(k)); } catch { /* Ignore incomplete writes. */ }
+          if (!valid(value)) store.removeItem(k);
+          else if (k === key) old = value;
+        }
+      } catch { store = null; }
+      for (const [k,item] of pendingTransfers) if (!valid(item)) pendingTransfers.delete(k);
+      old ||= pendingTransfers.get(key);
+      const item = {at:now, id:old?.id || crypto.randomUUID(), batchKey,
+        batch:old?.batchKey === batchKey ? old.batch : crypto.randomUUID()};
+      try {
+        if (store) store.setItem(key,JSON.stringify(item));
+        else pendingTransfers.set(key,item);
+      } catch { pendingTransfers.set(key,item); }
+      return {...item, complete() {
+        pendingTransfers.delete(key);
+        try {
+          if (store && JSON.parse(store.getItem(key))?.id===item.id) store.removeItem(key);
+        } catch { /* Keep the known ID if storage becomes unavailable. */ }
+      }};
+    }
+    return typeof navigator !== "undefined" && navigator.locks?.request ? navigator.locks.request(key,claim) : claim();
+  }
   function disableForm(target,disabled) { Array.from(target.elements).forEach(el=>{el.disabled=disabled;}); }
   form.onsubmit = async e => {
     e.preventDefault();
@@ -1088,8 +1138,15 @@ const paymentReviews = (() => {
     };
     if (!note?.size || note.size > fileLimit || !files.length) return uploadStatus("Adjunta la nota y al menos un comprobante, de hasta 16 MB cada uno.");
     if (choice.open || $("reviewChatPicker")?.open || workspace.hidden || !role) return;
-    uploading=true; requestId ||= crypto.randomUUID(); disableForm(form,true);
+    uploading=true; disableForm(form,true);
+    let transfer;
     try {
+      checkOrigin();
+      uploadStatus("Verificando archivos…");
+      transfer=await identifyTransfer(["new",kind,chat?.chatId || ""],[note,...files],session);
+      if (session!==epoch) return;
+      checkOrigin();
+      const {id:requestId,batch:uploadBatch}=transfer;
       const data = new FormData();
       data.set("id",requestId); data.set("kind",kind); data.set("note",note); data.set("proof",files[0]);
       if (chat) {
@@ -1101,7 +1158,6 @@ const paymentReviews = (() => {
         if (kind === "sale" && adId) data.set("adId",adId);
       }
       if (files.length > 1) {
-        uploadBatch ||= crypto.randomUUID();
         await stageFiles(requestId,uploadBatch,files.slice(1),uploadStatus,session);
         checkOrigin();
         data.set("batch",uploadBatch); data.set("count",String(files.length-1));
@@ -1109,23 +1165,30 @@ const paymentReviews = (() => {
       uploadStatus("Guardando el folio…");
       const row = await (await request("/records",{method:"POST",body:data})).json();
       if (session !== epoch) return;
-      sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no}));
+      if (row?.id !== requestId || row.sequence_no == null) throw new Error("Falta confirmar el folio. Reintenta con los mismos archivos.");
+      try { sessionStorage.setItem(receiptKey(),JSON.stringify({id:row.id,number:row.sequence_no})); }
+      catch { /* A failed UI preference must not repeat a successful upload. */ }
+      transfer.complete();
       form.reset(); scope="active"; resetFilters();
       await list();
       if (session === epoch) {
         const summary = "Registro #"+row.sequence_no+" guardado con "+files.length+(files.length===1?" comprobante.":" comprobantes.");
         uploadStatus(summary); message(summary); focusSteps();
       }
-    } catch(error) { if (session===epoch) uploadStatus(error.message); }
+    } catch(error) {
+      if (error.status===410) transfer?.complete();
+      if (session===epoch) uploadStatus(error.message + (transfer && !error.status ?
+        " Revisa si ya existe el folio antes de repetir la carga desde otro equipo. Si falta, reintenta aquí con los mismos archivos." : ""));
+    }
     finally { uploading=false; disableForm(form,false); }
   };
   function closeAddProofs() {
-    addDialog.close(); laterProofs.reset(); appendRow=null; appendBatch=""; addMessage("");
+    addDialog.close(); laterProofs.reset(); appendRow=null; addMessage("");
   }
   function openAddProofs(row) {
     if (appending) return;
     previewVersion++;
-    laterProofs.reset(); appendRow=row; appendBatch=""; addMessage("");
+    laterProofs.reset(); appendRow=row; addMessage("");
     $("reviewAddTitle").textContent="Agregar comprobantes al folio #"+row.sequence_no;
     addDialog.showModal();
   }
@@ -1135,11 +1198,16 @@ const paymentReviews = (() => {
     event.preventDefault();
     const files=laterProofs.files(), row=appendRow, session=epoch;
     if (appending || !row || !files.length) return;
-    appending=true; appendBatch ||= crypto.randomUUID(); disableForm(addForm,true);
+    appending=true; disableForm(addForm,true);
     try {
+      addMessage("Verificando archivos…");
+      const transfer=await identifyTransfer(["append",row.id],files,session);
+      if (session!==epoch) return;
+      const appendBatch=transfer.batch;
       await stageFiles(row.id,appendBatch,files,addMessage,session);
       await request("/records/"+row.id+"/proofs",{method:"POST",body:JSON.stringify({batch:appendBatch,count:files.length})});
       if (session!==epoch) return;
+      transfer.complete();
       closeAddProofs(); await list(false,true); message("Comprobantes guardados en el folio #"+row.sequence_no+".");
     } catch(error) { if (session===epoch) addMessage(error.message); }
     finally { appending=false; disableForm(addForm,false); }

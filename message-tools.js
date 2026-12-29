@@ -91,13 +91,18 @@ const messageTools = (() => {
   // A bubble opened from search can be outside the latest history page.
   // Only tools operating on the current thread should see those extra rows.
   const visibleRows = id => history(id, { includeSearch:true });
+  // Match the history endpoint's (at, id) cursor even when older pages
+  // arrive last or several album items share the same provider timestamp.
+  function messageOrder(a, b) {
+    return new Date(a.at || 0) - new Date(b.at || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
   function threadRows(rows) {
     if (session && !current(session)) close();
     return rows.filter(m => {
       const event = isProtocolEvent(m);
       if (event || isDeleted(m)) chatComposer.clearRemovedReply(m.id);
       return !event;
-    }).sort((a,b) => new Date(a.at || 0) - new Date(b.at || 0));
+    }).sort(messageOrder);
   }
   // The list and the stage preview can outlive their cached history page.
   // Keep only a confirmed ID per chat, scoped to the current session state.
@@ -417,7 +422,7 @@ const messageTools = (() => {
   // Each tile points at one attachment, including when several photos belong
   // to a single message. Indices stay stable while older history is appended.
   function chatPhotos(chat) {
-    const rows = visibleRows(chat).filter(hasPhotos).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const rows = visibleRows(chat).filter(hasPhotos).sort((a,b) => messageOrder(b,a));
     return rows.flatMap(m => attachments(m).flatMap((a, index) => isPhoto(a)
       ? [{ id:m.id, at:m.at, index, key:signature(m), channel:m.channel }] : []));
   }
@@ -824,7 +829,11 @@ const messageTools = (() => {
       const item = s.photos[i];
       if (s.picked || item.photo) {
         try {
-          entries.push({file:await selectedPhoto(s, i, entries.length)});
+          const file = await selectedPhoto(s, i, entries.length);
+          // Only an explicit single-message forward includes its own caption.
+          // Gallery selections, batches and internal team photos stay file-only.
+          const row = !s.team && s.inline?.size === 1 && item.body && sourceRow(s, item);
+          entries.push(row && attachments(row).length === 1 ? {file, text:item.body} : {file});
         } catch (error) {
           releasePhoto(s, i);
           throw error;
