@@ -398,3 +398,27 @@
   border-radius:50%; background:#009476; box-shadow:0 0 0 2px white;
 }
 #crmView .shipping-arrival { color:#00694f; font-size:12px; font-weight:650; }
+
+/* Customer form review in the private operator panel. */
+#shippingPane [data-applied-review]:empty { display:none; }
+#shippingPane .ship-field-review {
+  padding: 11px 12px; color: #793311; border: 1px solid #efcba1; background: #fff8ed;
+  border-radius: 11px; font-size: 13px; line-height: 1.45;
+}
+#shippingPane [data-request] .ship-field-review { margin-block: 8px; }
+#shippingPane .ship-field-review ul { margin: 5px 0 8px; padding: 0; list-style: none; }
+#shippingPane .ship-field-review li { margin-block: 3px; }
+#shippingPane .ship-field-review li button,
+#shippingPane .ship-field-review li b {
+  display: inline; border: none; min-height: 0; padding: 0; background: transparent;
+  color: #8e3314; font-size: inherit; font-weight: 700;
+}
+#shippingPane .ship-field-review li button { text-decoration: underline; text-underline-offset: 2px; }
+#shippingPane .ship-field-review textarea {
+  display: block; margin-top: 7px; width: 100%; min-height: 100px; padding: 8px;
+  font: inherit; color: #15282d; border: 1px solid #efcba1; border-radius: 7px;
+}
+#shippingPane .ship-grid label:has(.ship-field-error) { align-content: start; }
+#shippingPane .ship-grid input[aria-invalid=true] { border: 1.5px solid #bd4527; background: #fff9f7; }
+#shippingPane .ship-grid input[aria-invalid=true]:focus { box-shadow: 0 0 0 3px #bd452724; }
+#shippingPane .ship-grid .ship-field-error { font-size: 12px; color: #9c351d; font-weight: 550; line-height: 1.35; }

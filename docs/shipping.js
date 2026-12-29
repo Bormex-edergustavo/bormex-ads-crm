@@ -190,6 +190,7 @@ window.BormexShipping = (() => {
       <datalist id="colonies-${key}"></datalist>
       ${field("city","Municipio o alcaldía",'maxlength="80"')}
       ${field("state","Estado",'maxlength="80"')}
+      ${key==="to" ? '<p class="ship-span-4 ship-warn" data-review-state aria-live="polite" hidden></p>' : ""}
       <div class="ship-span-4 ship-postal"><select hidden data-colonies="${key}" aria-label="Elegir colonia por código postal"></select>
         <span aria-live="polite" data-postal="${key}">Escribe el código postal para buscar colonias.</span>
         <a href="postal/FUENTE.txt" target="_blank" rel="noopener noreferrer">Datos de GeoNames</a></div>
@@ -199,7 +200,30 @@ window.BormexShipping = (() => {
 
   // Keep sender and recipient lookups independent. Never let a late response
   // overwrite a different chat, imported address or user edit.
-  function postalFields(form,key,valid) {
+  const states = new Map([
+    "Aguascalientes", "Baja California", "Baja California Sur", "Campeche", "Chiapas",
+    "Chihuahua", "Ciudad de México|CDMX|Distrito Federal|DF", "Coahuila|Coahuila de Zaragoza",
+    "Colima", "Durango", "Guanajuato", "Guerrero", "Hidalgo", "Jalisco", "México|Estado de México|Edomex",
+    "Michoacán|Michoacán de Ocampo", "Morelos", "Nayarit", "Nuevo León", "Oaxaca", "Puebla",
+    "Querétaro|Querétaro de Arteaga", "Quintana Roo", "San Luis Potosí", "Sinaloa", "Sonora",
+    "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz|Veracruz de Ignacio de la Llave", "Yucatán", "Zacatecas"
+  ].flatMap((group, i) => group.split("|").map(name => [stateKey(name), i])));
+  function stateKey(value) {
+    return value.normalize("NFD").replace(/[\u0300-\u036f.\s]/g, "").toLowerCase();
+  }
+  function stateWarning(state, places) {
+    const expected = places[0]?.state;
+    if (!expected || !places.every(p => p.state === expected)) return "";
+    const a = states.get(stateKey(expected)), b = states.get(stateKey(state));
+    return a !== undefined && b !== undefined && a !== b ?
+      "El código postal aparece en " + expected + ". Confirma el estado y el código con el cliente." : "";
+  }
+
+  function appliedForm(s) {
+    return s.applied && (s.applied===s.overview.form?.latest?.id ? s.overview.form.latest : s.customerForm);
+  }
+
+  function postalFields(form,key,valid,changed,applied) {
     const field = k => form.elements[key+"."+k];
     const cp=field("postalCode"), colony=field("colony"), city=field("city"), state=field("state");
     const hint=form.querySelector(`[data-postal="${key}"]`);
@@ -207,6 +231,18 @@ window.BormexShipping = (() => {
     const list=form.querySelector("#colonies-"+key);
     let previous="", revision=0, options=[];
     const normalize = x => x.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    const advisory=form.querySelector("[data-review-state]");
+    function advise() {
+      if (key!=="to" || !advisory) return;
+      const source=applied?.();
+      const fromServer=source?.fieldWarnings?.state;
+      const same=source && cp.value.trim()===source.address.postalCode && state.value.trim()===source.address.state;
+      const message=(same && typeof fromServer==="string" && fromServer) ||
+        (source ? stateWarning(state.value,options) : "");
+      advisory.textContent=message;
+      advisory.hidden=!message;
+    }
+    state.addEventListener("input",advise);
     function select(index) {
       const row=options[index];
       if (!row) return;
@@ -214,6 +250,8 @@ window.BormexShipping = (() => {
       if (!state.value.trim()) state.value=row.state;
       colony.value=row.colony;
       choose.value=String(index);
+      changed?.();
+      advise();
       hint.textContent="Revisa los datos sugeridos. Puedes editarlos.";
     }
     choose.onchange=()=>{
@@ -237,6 +275,7 @@ window.BormexShipping = (() => {
       list.replaceChildren();
       choose.hidden=true;
       options=[];
+      advise();
       if (!previous) { hint.textContent="Escribe el código postal para buscar colonias."; return; }
       hint.textContent="Buscando colonias…";
       const current=()=>valid() && revision===id && cp.value.trim()===code;
@@ -251,8 +290,11 @@ window.BormexShipping = (() => {
       options=rows;
       const first=rows[0];
       for (const [node,k] of [[city,"city"],[state,"state"],[colony,"colony"]]) {
-        if (!node.value.trim() && rows.every(row=>row[k]===first[k])) node.value=first[k];
+        // Never silently clear a missing answer on a newly applied form.
+        if (!(imported && applied?.()) && !node.value.trim() && rows.every(row=>row[k]===first[k])) node.value=first[k];
       }
+      changed?.();
+      advise();
       const index=rows.findIndex(row=>normalize(row.colony)===normalize(colony.value));
       if (rows.length>1) {
         choose.replaceChildren(new Option(`Elegir entre ${rows.length} colonias`,""));
@@ -324,6 +366,77 @@ window.BormexShipping = (() => {
   const reviewLabels = {name:"nombre",company:"empresa",phone:"teléfono",email:"correo",
     street:"calle y número",interior:"interior",postalCode:"código postal",colony:"colonia",
     city:"municipio",state:"estado",reference:"referencia"};
+  // Customer forms have stricter requirements than operator-entered addresses.
+  // Recheck edited values locally, including replies from older WhatsApp forms.
+  function validEmail(value) {
+    const [local, domain, ...extra] = value.split("@");
+    if (!local || !domain || extra.length || /[\s<>,;:"()[\]\\]/.test(value) ||
+        local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+    const labels = domain.split(".");
+    return labels.length > 1 && labels.every(label =>
+      /^[\p{L}\d](?:[\p{L}\d-]{0,61}[\p{L}\d])?$/u.test(label)) && /^\p{L}{2,63}$/u.test(labels.at(-1));
+  }
+
+  function formErrors(source,values=source?.address) {
+    if (!source?.address || !values) return {};
+    const read=a=>Object.fromEntries(addressKeys.map(k=>[k,String(a[k] ?? "").trim()]));
+    const a=read(values), original=read(source.address), issues={};
+    const limits={name:30,company:60,email:120,street:45,interior:20,colony:80,city:80,state:80,reference:40};
+    const hasText=v=>/[\p{L}\d]/u.test(v);
+    for (const k of addressKeys) {
+      if (!a[k] && k!=="company" && k!=="interior") issues[k]="Falta este dato del cliente.";
+      else if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(a[k])) issues[k]="Escribe el dato en una sola línea.";
+      else if (a[k].length>limits[k]) issues[k]="Usa hasta "+limits[k]+" caracteres.";
+    }
+    if (!/\p{L}/u.test(a.name) || !/^[\p{L}\p{M} '’\-]+$/u.test(a.name)) issues.name||="Pide el nombre completo sin puntos, números ni ubicación.";
+    if (!/^\d{10}$/.test(phone(a.phone))) issues.phone||="El teléfono debe tener 10 dígitos.";
+    if (!validEmail(a.email)) issues.email||="Revisa el correo, por ejemplo nombre@ejemplo.com.";
+    if (!/^(?!00)\d{5}$/.test(a.postalCode)) issues.postalCode||="Usa un código postal mexicano de 5 dígitos.";
+    if (!/\p{L}/u.test(a.street) && !/^\d+\s*#\s*\d+$/.test(a.street)) issues.street||="Indica la calle o un cruce numerado como 5 # 31.";
+    const combined=a.interior && a.street.length+6+a.interior.length>45;
+    if (combined) {
+      issues.street||="La calle y el interior con « Int. » deben sumar hasta 45 caracteres.";
+      issues.interior||="Abrevia la calle o el interior hasta que quepan en 45 caracteres.";
+    }
+    for (const k of ["city","state"]) if (!/\p{L}/u.test(a[k])) issues[k]||="Escribe el nombre con letras.";
+    for (const k of ["colony","reference"]) if (!hasText(a[k])) issues[k]||="Incluye letras o números.";
+    const pairChanged=original.interior && original.street.length+6+original.interior.length>45 &&
+      (a.street!==original.street || a.interior!==original.interior);
+    for (const k of addressKeys) {
+      // An unchanged server finding stays in force. A combined street limit
+      // can be resolved by shortening either half of the printed address.
+      if (a[k]!==original[k] || (pairChanged && (k==="street" || k==="interior"))) continue;
+      const detail=source.fieldErrors?.[k];
+      if (typeof detail==="string" && detail.trim()) issues[k]=detail.trim();
+      else if (Array.isArray(source.address.reviewFields) && source.address.reviewFields.includes(k)) {
+        issues[k]||="Confirma este dato con el cliente y corrígelo.";
+      }
+    }
+    return issues;
+  }
+
+  const fieldTitle=k=>reviewLabels[k][0].toUpperCase()+reviewLabels[k].slice(1);
+
+  function questionText(keys) {
+    const questions={name:"Nombre completo sin puntos ni ubicación",phone:"Teléfono de 10 dígitos",
+      email:"Correo electrónico completo",postalCode:"Código postal de 5 dígitos",
+      street:"Calle y número",city:"Municipio o alcaldía",reference:"Referencia de entrega de hasta 40 caracteres"};
+    return "Hola, para preparar tu envío, ¿me ayudas a confirmar estos datos?\n"+
+      keys.map(k=>"• "+(questions[k] || fieldTitle(k))).join("\n")+"\n¡Gracias!";
+  }
+
+  function reviewBox(errors,applied) {
+    const keys=addressKeys.filter(k=>errors[k]);
+    if (!keys.length) return "";
+    return `<div class="ship-field-review" data-form-review>
+      <strong>${applied ? "Corrige estos datos antes de cotizar" : "Revisa el formulario recibido · Sin aplicar"}</strong>
+      <ul>${keys.map(k=>`<li data-review-key="${k}">${applied ?
+        `<button type="button" data-ship="review-field" data-field="${k}">${esc(fieldTitle(k))}</button>` :
+        `<b>${esc(fieldTitle(k))}</b>`} · <span>${esc(errors[k])}</span></li>`).join("")}</ul>
+      <button type="button" data-ship="copy-question">Copiar pregunta para el cliente</button>
+    </div>`;
+  }
+
   function formInfo(s) {
     if (s.overview.formUnavailable) return `<div class="ship-note ship-attention" role="alert">
       No se pudo consultar el formulario del cliente. Pulsa Actualizar antes de usar una dirección anterior.
@@ -334,15 +447,15 @@ window.BormexShipping = (() => {
     const unavailable=whatsapp && !native;
     const limited=native && s.overview.form.nativeLimited===true;
     const filled=latest && s.applied===latest.id;
-    const fields=latest?.address?.reviewFields;
-    const review=Array.isArray(fields) ? addressKeys.filter(k=>fields.includes(k)).map(k=>reviewLabels[k]) : [];
+    const review=latest && !filled && (latest.fieldErrors || latest.address?.reviewFields) ? reviewBox(formErrors(latest),false) : "";
     const label=pending ? (whatsapp ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat") :
       latest ? "Pedir nuevos datos" : "Pedir datos por chat";
     return `${latest ? `<div class="ship-row"><div>
-        <strong>${review.length ? "Formulario para revisar" : filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
+        <strong>${review ? "Formulario para revisar" : filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
         <p>${esc(join([latest.address.name,latest.address.postalCode,latest.address.city]))}</p></div>
         <button type="button" data-ship="form-use">${filled ? "Restaurar datos" : "Usar datos"}</button></div>` : ""}
-      ${review.length ? `<div class="ship-note ship-attention" data-form-review>Revisa estos campos del formulario antes de cotizar. <strong>${esc(join(review))}</strong></div>` : ""}
+      ${review}
+      ${!filled && latest?.fieldWarnings?.state ? `<p class="ship-warn">${esc(latest.fieldWarnings.state)}</p>` : ""}
       <div class="ship-row">
         <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : unavailable ? "disabled" : ""}>${label}</button>
         <button type="button" class="ship-text" data-ship="form-info">Actualizar</button>
@@ -355,7 +468,7 @@ window.BormexShipping = (() => {
   }
 
   function newGuide(s) {
-    const corrected = recipientFromLabel(s.draft.to);
+    const corrected = !s.applied && recipientFromLabel(s.draft.to);
     if (corrected) {
       s.draft.to = corrected;
       s.reviewName = corrected.name;
@@ -381,9 +494,10 @@ window.BormexShipping = (() => {
             <button hidden type="button" class="ship-text" data-ship="locate">Ver mensaje</button>
           </div>
           <p class="ship-warn" data-ship-name-review ${s.reviewName && s.reviewName===to.name ? "" : "hidden"}>${reviewName}</p>
-          <p class="ship-warn" data-ship-name-signs ${/[.·]/.test(to.name) ? "" : "hidden"}>Skydropx puede rechazar nombres con puntos. Comprueba el nombre completo de quien recibe y evita abreviaturas.</p>
+          <p class="ship-warn" data-ship-name-signs ${!s.applied && /[.·]/.test(to.name) ? "" : "hidden"}>Skydropx puede rechazar nombres con puntos. Comprueba el nombre completo de quien recibe y evita abreviaturas.</p>
           <p data-destination-note>${note}</p>
           ${!s.overview.activation && configured ? `<div class="ship-request" data-request aria-live="polite">${formInfo(s)}</div>` : ""}
+          <div data-applied-review aria-live="polite"></div>
           ${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div>
         </section>
         <details class="ship-card ship-origin" ${originReady ? "" : "open"}>
@@ -715,7 +829,7 @@ window.BormexShipping = (() => {
       if (s.dirty) {
         if (s.overview?.activation) pendingDrafts.add(s.draft);
         draftsText.set(s.draft,pending);
-        draftSources.set(s.draft,{addressAt:s.addressAt,verified:s.verified,reviewName:s.reviewName});
+        draftSources.set(s.draft,{addressAt:s.addressAt,verified:s.verified,reviewName:s.reviewName,applied:s.applied,customerForm:s.applied ? s.customerForm : null});
         drafts.delete(s.key);
         drafts.set(s.key,s.draft);
         if (drafts.size > 30) drafts.delete(drafts.keys().next().value);
@@ -736,6 +850,7 @@ window.BormexShipping = (() => {
 
     function feedback(text="", error=false) {
       const note = $("[role=status]");
+      note.removeAttribute("data-form-error");
       note.textContent = text;
       note.classList.toggle("ship-error",error);
     }
@@ -796,7 +911,9 @@ window.BormexShipping = (() => {
       if (view === "new") {
         chat.locate(s);
         const form=$("#shippingDraft");
-        s.postal=Object.fromEntries(["from","to"].map(key=>[key,postalFields(form,key,()=>session===s && form.isConnected)]));
+        s.postal=Object.fromEntries(["from","to"].map(key=>[key,postalFields(form,key,()=>session===s && form.isConnected,
+          key==="to" ? ()=>refreshFormReview(s) : null,()=>key==="to" && appliedForm(s))]));
+        refreshFormReview(s);
         watchForm(s);
         const pending = draftsText.get(s.draft) || {};
         s.fields = {};
@@ -900,6 +1017,83 @@ window.BormexShipping = (() => {
       }
     }
 
+    function refreshFormReview(s) {
+      const form=$("#shippingDraft");
+      if (s!==session || !form || s.view!=="new" || s.overview.activation) return;
+      const source=appliedForm(s);
+      const values=Object.fromEntries(addressKeys.map(k=>[k,form.elements["to."+k].value]));
+      const errors=formErrors(source,values);
+      if (source && values.email && form.elements["to.email"].validity.typeMismatch) {
+        errors.email||="Comprueba que tu correo tenga el formato nombre@ejemplo.com.";
+      }
+      const area=$("[data-applied-review]");
+      if (s.formError && !errors[s.formError]) {
+        s.formError=null;
+        if ($("[role=status]")?.hasAttribute("data-form-error")) feedback();
+      }
+      if (area) {
+        const html=reviewBox(errors,true);
+        if (area.innerHTML!==html) area.innerHTML=html;
+      }
+      let first;
+      for (const k of addressKeys) {
+        const field=form.elements["to."+k];
+        const id="ship-check-"+k;
+        let hint=$("#"+id);
+        if (errors[k]) {
+          first ||= field;
+          if (!hint) {
+            hint=document.createElement("small");
+            hint.className="ship-field-error";
+            hint.id=id;
+            field.after(hint);
+          }
+          hint.textContent=errors[k];
+          field.setAttribute("aria-invalid","true");
+          field.setAttribute("aria-describedby",id);
+          field.setCustomValidity(errors[k]);
+        } else if (hint) {
+          hint.remove();
+          field.removeAttribute("aria-invalid");
+          field.removeAttribute("aria-describedby");
+          field.setCustomValidity("");
+        }
+      }
+      const emailNote=$(".ship-email-note");
+      if (emailNote) emailNote.hidden=!!source;
+      for (const k of ["email","reference"]) {
+        const field=form.elements["to."+k];
+        field.required=!!source;
+        field.closest("label").querySelector("span small").hidden=!!source;
+      }
+      return first;
+    }
+
+    async function copyQuestion(s,button) {
+      const box=button.closest("[data-form-review]");
+      const keys=Array.from(box.querySelectorAll("[data-review-key]"),item=>item.dataset.reviewKey)
+        .filter(k=>addressKeys.includes(k));
+      if (!keys.length) return;
+      const text=questionText(keys);
+      try {
+        await navigator.clipboard.writeText(text);
+        if (s===session && button.isConnected) feedback("Pregunta copiada. Pégala en el chat para revisarla y enviarla.");
+      } catch {
+        if (s!==session || !button.isConnected) return;
+        let preview=box.querySelector("textarea");
+        if (!preview) {
+          preview=document.createElement("textarea");
+          preview.readOnly=true;
+          preview.setAttribute("aria-label","Pregunta para copiar");
+          box.append(preview);
+        }
+        preview.value=text;
+        preview.focus();
+        preview.select();
+        feedback("Copia la pregunta seleccionada y pégala en el chat.");
+      }
+    }
+
     function freshest(s) {
       const latest=s.overview.form?.latest;
       const last=previousShipment(s);
@@ -916,6 +1110,7 @@ window.BormexShipping = (() => {
       s.fromQuote=false;
       s.manualAddress=false;
       s.applied=latest.id;
+      s.customerForm=latest;
       s.autoFilled=false;
       s.usedMessage="";
       if (s.view==="new" && $("#shippingDraft")) {
@@ -937,6 +1132,7 @@ window.BormexShipping = (() => {
       if (changed) feedback(latest ? "Llegaron los datos de envío. Revisa la dirección." :
         "Llegó un formulario. Pulsa Usar datos si quieres reemplazar el domicilio actual.");
       if ($("[data-request]")) $("[data-request]").innerHTML=formInfo(s);
+      refreshFormReview(s);
       watchForm(s);
     }
     function watchForm(s) {
@@ -1002,6 +1198,7 @@ window.BormexShipping = (() => {
           for (const [key,draft] of drafts) if (!pendingDrafts.has(draft)) drafts.delete(key);
           if (!pendingDrafts.has(s.draft)) {
             s.draft = null;
+            s.applied=s.customerForm=null;
             s.restored = s.dirty = s.autoFilled = false;
           }
         }
@@ -1194,7 +1391,7 @@ window.BormexShipping = (() => {
             s.balance=null;
             if (s.view==="new" && !s.manualAddress && !s.restored && !s.fromQuote && s.addressAt && $("#shippingDraft")) {
               s.draft.to=address(s.contact);
-              s.applied=null;
+              s.applied=s.customerForm=null;
               s.usedMessage="";
               s.autoFilled=false;
               s.addressAt=null;
@@ -1217,11 +1414,11 @@ window.BormexShipping = (() => {
       form.querySelector("[data-ship-premium]").replaceChildren();
       let a = address(fields);
       if (group==="to") {
-        const corrected=recipientFromLabel(a);
+        const corrected=!session.applied && recipientFromLabel(a);
         if (corrected) a=corrected;
         session.reviewName=corrected?.name;
         $("[data-ship-name-review]").hidden=!corrected;
-        $("[data-ship-name-signs]").hidden=!/[.·]/.test(a.name);
+        $("[data-ship-name-signs]").hidden=!!session.applied || !/[.·]/.test(a.name);
       }
       for (const k of addressKeys) {
         const input = form.elements[group+"."+k];
@@ -1230,8 +1427,9 @@ window.BormexShipping = (() => {
       }
       session.dirty = true;
       session.postal[group]();
+      const invalid=group==="to" && refreshFormReview(session);
       if (!focus) return;
-      const target = form.elements[group+".name"];
+      const target = invalid || form.elements[group+".name"];
       target.focus({preventScroll:true});
       target.scrollIntoView({block:"center"});
       feedback("Revisa la dirección y los datos de contacto antes de cotizar.");
@@ -1294,6 +1492,15 @@ window.BormexShipping = (() => {
       if (stopForCorrection(s)) return;
       if (s.overview.activation) return feedback("Autoriza este equipo desde Guías → Equipos para cotizar.");
       if (!s.overview.configured || buying.has(s.key)) return feedback("Consulta el historial antes de cotizar.",true);
+      const invalid=refreshFormReview(s);
+      if (invalid) {
+        invalid.focus({preventScroll:true});
+        invalid.scrollIntoView({block:"center"});
+        s.formError=invalid.name.slice(3);
+        feedback("Revisa el campo «"+reviewLabels[s.formError]+"» del destinatario.",true);
+        $("[role=status]").setAttribute("data-form-error","");
+        return;
+      }
       const recipient = Object.fromEntries(["name","company","city","state"].map(k=>[k,form.elements["to."+k].value]));
       const corrected = recipientFromLabel(recipient);
       if (corrected) {
@@ -1579,11 +1786,11 @@ window.BormexShipping = (() => {
       // the entire destination when the message contains an address.
       const base = fields.street && fields.postalCode ? s.contact : s.draft.to;
       const changedPostal=fields.postalCode && fields.postalCode!==s.draft.to.postalCode;
+      if (fields.street && fields.postalCode) s.applied=s.customerForm=null;
       setAddress("to",{...base,...(changedPostal ? {colony:"",city:"",state:""} : {}),...fields});
       const form = $("#shippingDraft");
       $("[data-reference-note]").innerHTML = referenceNote(form.elements["to.reference"].value);
       s.autoFilled = true;
-      s.applied=null;
       s.fromQuote=false;
       s.addressAt=s.addresses.get(button.dataset.shipAddress).at;
       s.verified=null;
@@ -1607,7 +1814,7 @@ window.BormexShipping = (() => {
       if (field.name === "to.name") {
         session.reviewName=null;
         $("[data-ship-name-review]").hidden=true;
-        $("[data-ship-name-signs]").hidden=!/[.·]/.test(field.value);
+        $("[data-ship-name-signs]").hidden=!!session.applied || !/[.·]/.test(field.value);
       }
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
       if (field.name === "parcel.insured") {
@@ -1621,6 +1828,7 @@ window.BormexShipping = (() => {
         $("[data-destination-note]").textContent="Domicilio editado en esta guía. Revísalo antes de cotizar.";
       }
       field.setCustomValidity("");
+      if (field.name.startsWith("to.") && session.applied) refreshFormReview(session);
       if (field.name.startsWith("from.")) $(".ship-origin summary small")?.remove();
     });
     pane.addEventListener("submit",event => {
@@ -1654,6 +1862,13 @@ window.BormexShipping = (() => {
         case "apply-insurance": return applyCoverage(s);
         case "cancel-insurance": if (s.editingCoverage) render(s,"review"); return;
         case "insurance": return checkInsurance(s);
+        case "copy-question": return copyQuestion(s,button);
+        case "review-field": {
+          const target=$("#shippingDraft").elements["to."+button.dataset.field];
+          target.focus({preventScroll:true});
+          target.scrollIntoView({block:"center"});
+          return;
+        }
         case "form-link": return stageForm(s);
         case "form-info": return run(s,"Consultando el formulario…",()=>s.api("form-info"),data=>showForm(s,data));
         case "form-cancel":
@@ -1704,10 +1919,10 @@ window.BormexShipping = (() => {
         case "resume":
           if (!s.overview.quotes[i] || buying.has(s.key)) return;
           readDraft(s);
-          s.beforeResume ||= {draft:s.draft, applied:s.applied, autoFilled:s.autoFilled,
+          s.beforeResume ||= {draft:s.draft, applied:s.applied, customerForm:s.customerForm, autoFilled:s.autoFilled,
             usedMessage:s.usedMessage, restored:s.restored, dirty:s.dirty, fromQuote:s.fromQuote,
             manualAddress:s.manualAddress, addressAt:s.addressAt, verified:s.verified};
-          s.applied=null;
+          s.applied=s.customerForm=null;
           s.usedMessage="";
           s.fromQuote=true;
           s.restored=s.manualAddress=false;
@@ -1726,7 +1941,7 @@ window.BormexShipping = (() => {
           return render(s,"rates");
         case "retry-quote":
           if (!item?.retryDraft) return;
-          s.applied=null;
+          s.applied=s.customerForm=null;
           s.draft = structuredClone(item.retryDraft);
           s.reviewName=null;
           s.addressAt=item.createdAt;

@@ -9,9 +9,9 @@
     <meta name="theme-color" content="#f2f7f5" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.functions.supabase.co; form-action 'none'; base-uri 'none'; object-src 'none'" />
     <title>Datos de envío · Bormex</title>
-    <link rel="stylesheet" href="envio.css?v=20261219-design-1" />
+    <link rel="stylesheet" href="envio.css?v=20261229-campos-1" />
     <script defer src="shipping-postal.js?v=20261219-envio-1"></script>
-    <script type="module" src="envio.js?v=20261219-envio-1"></script>
+    <script type="module" src="envio.js?v=20261229-campos-1"></script>
   </head>
   <body>
     <main>
@@ -45,7 +45,8 @@
           <div class="fields">
             <div>
               <label for="name">Nombre completo <b>*</b></label>
-              <input id="name" name="name" required autocapitalize="words" />
+              <input id="name" name="name" required autocapitalize="words" aria-describedby="nameHint" />
+              <small id="nameHint">Hasta 30 caracteres, sin puntos ni abreviaturas.</small>
             </div>
             <div>
               <label for="phone">Teléfono <b>*</b></label>
@@ -91,7 +92,8 @@
             </div>
             <div>
               <label for="state">Estado <b>*</b></label>
-              <input id="state" name="state" required />
+              <input id="state" name="state" required aria-describedby="stateWarning" />
+              <small class="warning" id="stateWarning" role="status"></small>
             </div>
             <div>
               <label for="street">Calle y número <b>*</b></label>
@@ -120,6 +122,7 @@
       <section class="card" id="review" hidden>
         <h1 tabindex="-1">Revisa tus datos</h1>
         <p>Confirma que el teléfono y la dirección sean correctos. Este enlace solo se puede usar una vez.</p>
+        <p class="warning" id="reviewWarning"></p>
         <dl></dl>
         <div class="actions">
           <button type="button" id="edit" class="secondary">Editar datos</button>

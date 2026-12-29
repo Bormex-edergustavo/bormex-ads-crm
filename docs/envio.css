@@ -89,7 +89,11 @@ label span, small, #postalHint, .actions p, footer { color: var(--muted); font-s
 small, .error { display: block; margin-top: 6px; }
 #postalHint { margin-top: -7px; }
 .error { color: var(--error); font-size: 14px; font-weight: 550; }
-.error:empty { display: none; }
+.error, .warning { overflow-wrap: anywhere; }
+.error:empty, .warning:empty { display: none; }
+.warning { color: #814300; font-weight: 550; }
+#reviewWarning:not(:empty) { margin-top: 16px; padding: 12px; background: #fff3df; border-radius: 12px; }
+input[aria-invalid=true]:focus, select[aria-invalid=true]:focus { outline: 2px solid var(--error); outline-offset: 2px; }
 #problems { margin-top: 18px; scroll-margin-top: 24px; }
 .actions { margin-top: 22px; }
 .actions p { max-width: 320px; }
