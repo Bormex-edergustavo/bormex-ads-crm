@@ -14,7 +14,14 @@ window.BormexShipping = (() => {
   const addressKeys = ["name","company","phone","email","street","interior","postalCode","state","city","colony","reference"];
   const parcelKeys = ["weight","length","width","height"];
   const catalog = window.BormexShippingCatalog;
-  const phone = value => String(value || "").replace(/\D/g, "").replace(/^521?(?=\d{10}$)/, "");
+  // Do not turn an ambiguous number (e.g. one containing an extension)
+  // into a different, apparently valid recipient phone at quote time.
+  const phone = value => {
+    const raw=String(value ?? "").trim();
+    const compact=raw.replace(/[\s().-]/g,"");
+    if (/^\d{10}$/.test(compact)) return compact;
+    return /^\+?521?\d{10}$/.test(compact) ? compact.slice(-10) : raw;
+  };
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
 
@@ -293,6 +300,9 @@ window.BormexShipping = (() => {
     </form>`;
   }
 
+  const reviewLabels = {name:"nombre",company:"empresa",phone:"teléfono",email:"correo",
+    street:"calle y número",interior:"interior",postalCode:"código postal",colony:"colonia",
+    city:"municipio",state:"estado",reference:"referencia"};
   function formInfo(s) {
     const {pending,latest}=s.overview.form || {};
     const whatsapp=s.channel==="whatsapp";
@@ -300,12 +310,15 @@ window.BormexShipping = (() => {
     const unavailable=whatsapp && !native;
     const limited=native && s.overview.form.nativeLimited===true;
     const filled=latest && s.applied===latest.id;
+    const fields=latest?.address?.reviewFields;
+    const review=Array.isArray(fields) ? addressKeys.filter(k=>fields.includes(k)).map(k=>reviewLabels[k]) : [];
     const label=pending ? (whatsapp ? "Volver a preparar formulario" : "Volver a pasar el enlace al chat") :
       latest ? "Pedir nuevos datos" : "Pedir datos por chat";
     return `${latest ? `<div class="ship-row"><div>
-        <strong>${filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
+        <strong>${review.length ? "Formulario para revisar" : filled ? "Datos del formulario en la guía" : "Formulario recibido"} · ${esc(date(latest.submittedAt))}</strong>
         <p>${esc(join([latest.address.name,latest.address.postalCode,latest.address.city]))}</p></div>
         <button type="button" data-ship="form-use">${filled ? "Restaurar datos" : "Usar datos"}</button></div>` : ""}
+      ${review.length ? `<div class="ship-note ship-attention" data-form-review>Revisa estos campos del formulario antes de cotizar. <strong>${esc(join(review))}</strong></div>` : ""}
       <div class="ship-row">
         <button type="button" data-ship="form-link" ${native ? 'data-native="true"' : unavailable ? "disabled" : ""}>${label}</button>
         <button type="button" class="ship-text" data-ship="form-info">Actualizar</button>
@@ -865,7 +878,7 @@ window.BormexShipping = (() => {
       if (s.view==="new" && $("#shippingDraft")) {
         setAddress("to",latest.address,explicit);
         $("[data-destination-note]").textContent="Datos recibidos por formulario. Revisa el domicilio antes de cotizar.";
-        $("[data-reference-note]").replaceChildren();
+        $("[data-reference-note]").innerHTML=referenceNote(s.draft.to.reference);
         chat.locate(s);
       }
     }
@@ -1185,6 +1198,12 @@ window.BormexShipping = (() => {
         // Native maxlength doesn't validate text that was filled by a script.
         field.setCustomValidity(field.maxLength > 0 && field.value.length > field.maxLength ?
           `Usa un máximo de ${field.maxLength} caracteres.` : "");
+        if (field.name==="to.name" && field.value && !/\p{L}/u.test(field.value)) {
+          field.setCustomValidity("Escribe el nombre de quien recibe.");
+        }
+        if (field.name==="to.street" && field.value && !/[\p{L}\d]/u.test(field.value)) {
+          field.setCustomValidity("Revisa la calle y el número.");
+        }
         if (field.name.endsWith(".interior") && field.value &&
             field.value.length + 6 + form.elements[field.name.replace(".interior",".street")].value.trim().length > 45) {
           field.setCustomValidity("Abrevia la calle. Con « Int. » y el número interior se permiten 45 caracteres en total.");
