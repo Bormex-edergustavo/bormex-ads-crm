@@ -23,21 +23,27 @@ window.BormexShipping = (() => {
     return /^\+?521?\d{10}$/.test(compact) ? compact.slice(-10) : raw;
   };
   const address = a => Object.fromEntries(addressKeys.map(k => [k, k === "phone" ? phone(a?.phone) : String(a?.[k] || "")]));
-  // Only strip a chat label if the entire suffix matches this destination.
-  // Keep initials, punctuation and numbers in the name, and real companies.
+  // A shortened chat title may keep only the city. Never strip a
+  // different location or a company with a different name.
   function recipientFromLabel(to) {
-    const label = String(to?.name || "").trim();
-    const pos = label.lastIndexOf(" · ");
     const key = text => String(text || "").trim().normalize("NFC").replace(/\s+/g," ").toLocaleLowerCase("es-MX");
+    const route = text => key(text).replace(/\s*-\s*/g,"-").replace(/\.$/,"");
     const city = key(to?.city), state = key(to?.state);
-    if (pos < 1 || !city || !state) return null;
-    const normalize = value => value.replace(/\s*-\s*/g,"-").replace(/\.$/,"");
-    if (normalize(key(label.slice(pos + 3))) !== normalize(city+"-"+state)) return null;
-    const name = label.slice(0,pos).trim();
-    if (!name) return null;
-    return {...to,name,company:key(to.company)===key(label) ? "" : to.company};
+    if (!city) return null;
+    function prefix(text) {
+      const label=String(text || "").trim().replace(/\s+·\s+/g," · ");
+      const pos=label.lastIndexOf(" · ");
+      if (pos<1) return "";
+      const suffix=route(label.slice(pos+3));
+      if (suffix!==route(city) && !(state && suffix===route(city+"-"+state))) return "";
+      return label.slice(0,pos).trim();
+    }
+    const clean=prefix(to.name), name=clean || to.name;
+    const business=prefix(to.company);
+    const duplicate=business && key(business)===key(name);
+    return clean || duplicate ? {...to,name,company:duplicate ? "" : to.company} : null;
   }
-  const reviewName = "Quitamos la ciudad y el estado del nombre. Revisa el nombre completo de quien recibe antes de cotizar.";
+  const reviewName = "Quitamos la ubicación del chat de los datos del destinatario. Revisa el nombre completo y la empresa antes de cotizar.";
   const packageIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v3.3"/></svg>';
 
   // Reuse the live CRM thread, composer and event listeners. Only the shipping
@@ -375,6 +381,7 @@ window.BormexShipping = (() => {
             <button hidden type="button" class="ship-text" data-ship="locate">Ver mensaje</button>
           </div>
           <p class="ship-warn" data-ship-name-review ${s.reviewName && s.reviewName===to.name ? "" : "hidden"}>${reviewName}</p>
+          <p class="ship-warn" data-ship-name-signs ${/[.·]/.test(to.name) ? "" : "hidden"}>Skydropx puede rechazar nombres con puntos. Comprueba el nombre completo de quien recibe y evita abreviaturas.</p>
           <p data-destination-note>${note}</p>
           ${!s.overview.activation && configured ? `<div class="ship-request" data-request aria-live="polite">${formInfo(s)}</div>` : ""}
           ${addressInputs("to",to)}<div data-reference-note>${referenceNote(to.reference)}</div>
@@ -657,7 +664,7 @@ window.BormexShipping = (() => {
         ${trackingReady(item) ? `<p>Rastreo <strong class="ship-tracking">${esc(item.tracking)}</strong></p>` : ""}
         ${item.message ? `<p>${esc(item.message)}</p>` : ""}
         ${item.status==="failed" && recipientFromLabel(item.retryDraft?.to) ?
-          '<p class="ship-warn" data-ship-name-diagnosis>El nombre incluye la ciudad y el estado del chat. Pulsa «Recuperar datos» y revisa el nombre completo de quien recibe y la empresa antes de volver a cotizar.</p>' : ""}
+          '<p class="ship-warn" data-ship-name-diagnosis>Los datos del destinatario incluyen la ubicación del chat. Pulsa «Recuperar datos» y revisa el nombre completo de quien recibe y la empresa antes de volver a cotizar.</p>' : ""}
         ${["uncertain","buying"].includes(item.status) ? '<p class="ship-warn">Verifica el envío en Skydropx antes de comprar otra guía.</p>' : ""}
         <div class="ship-buttons">
           ${labelReady(item) ? `<button type="button" data-ship="pdf" data-i="${index}" class="ship-primary">Descargar PDF</button>` : ""}
@@ -1214,6 +1221,7 @@ window.BormexShipping = (() => {
         if (corrected) a=corrected;
         session.reviewName=corrected?.name;
         $("[data-ship-name-review]").hidden=!corrected;
+        $("[data-ship-name-signs]").hidden=!/[.·]/.test(a.name);
       }
       for (const k of addressKeys) {
         const input = form.elements[group+"."+k];
@@ -1296,6 +1304,7 @@ window.BormexShipping = (() => {
         s.dirty=true;
         s.reviewName=corrected.name;
         $("[data-ship-name-review]").hidden=false;
+        $("[data-ship-name-signs]").hidden=!/[.·]/.test(name.value);
         name.focus();
         name.scrollIntoView({block:"center"});
         return feedback("Revisa el nombre completo y pulsa «Cotizar envío» de nuevo.");
@@ -1598,6 +1607,7 @@ window.BormexShipping = (() => {
       if (field.name === "to.name") {
         session.reviewName=null;
         $("[data-ship-name-review]").hidden=true;
+        $("[data-ship-name-signs]").hidden=!/[.·]/.test(field.value);
       }
       if (field.name === "to.reference") $("[data-reference-note]").innerHTML = referenceNote(field.value);
       if (field.name === "parcel.insured") {
