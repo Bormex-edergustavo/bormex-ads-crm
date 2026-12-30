@@ -23,6 +23,9 @@
     <link rel="stylesheet" href="reviews-design.css?v=20261224-pdf-1" />
     <link rel="stylesheet" href="product-gallery.css?v=20261223-galeria-1" />
     <link rel="stylesheet" href="pdf-previews.css?v=20261224-pdf-1" />
+    <link rel="stylesheet" href="revisar65.css?v=65" />
+    <link rel="stylesheet" href="cierre65.css?v=65" />
+    <link rel="stylesheet" href="barra65.css?v=65" />
     <link rel="stylesheet" href="seguimiento.css?v=20261228-nota59-1" />
   </head>
   <body data-view="crm">
@@ -228,6 +231,9 @@
                   </select>
                 </div>
                 <div class="inbox-heading-actions">
+                  <button id="cierreOpen" class="chat-icon-button" type="button" title="Notas y anticipos" aria-label="Notas y anticipos" aria-haspopup="dialog" hidden>
+                    <i data-lucide="clipboard-check"></i><b id="cierreCount" hidden></b>
+                  </button>
                   <button id="seguimientoOpen" class="chat-icon-button" type="button" title="Seguimiento" aria-label="Seguimiento" aria-haspopup="dialog" aria-controls="seguimientoDialog" hidden>
                     <i data-lucide="bell"></i><b id="seguimientoCount" hidden></b>
                   </button>
@@ -944,7 +950,9 @@
       <div role="status" data-ficha-contenido></div>
     </dialog>
     <script src="seguimiento.js?v=20261229-crm-1"></script>
-    <script src="app.js?v=20261229-crm-1"></script>
+    <script src="revisar65.js?v=65"></script>
+    <script src="cierre65.js?v=65"></script>
+    <script src="app.js?v=20261230-cierre-65"></script>
     <script>
       window.lucide?.createIcons();
     </script>

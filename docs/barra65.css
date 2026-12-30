@@ -1,0 +1,22 @@
+/* Keep the alert counter beside Chats. The status strip retains its full width. */
+#crmView #cierreOpen {
+  position:relative; overflow:visible; color:var(--bx-tint); flex:none;
+  margin-inline-end:4px; background:var(--bx-pale); border-radius:50%;
+}
+#crmView #cierreOpen[hidden], #cierreCount[hidden] { display:none; }
+#crmView #cierreOpen:hover { background:#ccece3; }
+#cierreCount {
+  position:absolute; top:-5px; right:-6px; min-width:19px; height:19px;
+  padding-inline:4px; border-radius:20px; background:#ce313d; color:white;
+  display:grid; place-items:center; font:650 11px/1 var(--bx-ui);
+  box-shadow:0 0 0 2px white; font-variant-numeric:tabular-nums;
+}
+#crmView .inbox-heading:has(#cierreOpen:not([hidden])){gap:5px;flex-wrap:wrap}
+#crmView .inbox-heading:has(#cierreOpen:not([hidden])) .crm-filter-row{min-width:0;flex:1}
+#crmView .inbox-heading:has(#cierreOpen:not([hidden])) .crm-filter-row select{min-width:0;width:100%;max-width:100%}
+#crmView .inbox-heading:has(#cierreOpen:not([hidden])) .inbox-heading-actions{margin-left:auto;flex:none}
+
+/* Conserva el dibujo de ambos botones bajo los contadores de tres caracteres. */
+#crmView .inbox-heading:has(#cierreOpen:not([hidden])) :is(#cierreCount,#seguimientoCount) {
+  min-width:16px; height:16px; top:-7px; right:-5px; font-size:10px;
+}

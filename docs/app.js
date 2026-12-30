@@ -50,6 +50,7 @@ let serverAvailable = false;
 let activeConversationId = "";
 let remoteConfig = {};
 let remoteRequestVersion = 0;
+let pendientes65=new Set(),temporizador65=0,cargando65=false;
 let remoteSession = 0;
 let syncInFlight = null;
 let syncQueued = false;
@@ -195,6 +196,7 @@ function wait(ms) {
 }
 
 function resetRemoteSessionState({ clearData = false } = {}) {
+  if (typeof cerrar65 === "function") cerrar65();
   window.crmFicha59?.reset();
   remoteSession++;
   remoteRequestVersion++;
@@ -2801,7 +2803,7 @@ async function seguimientoApi(suffix, update, signal) {
 window.crmFicha59?.start(seguimientoApi, () => {
   if (!panelCode || !["ads","sales"].includes(accessRole) || getActiveView() !== "crm" ||
       document.getElementById("authGate") || !activeConversationId ||
-      window.crmStages?.stageIdFor?.(activeConversationId) !== "interested") return;
+      pendientes65.has(activeConversationId) || window.crmStages?.stageIdFor?.(activeConversationId) !== "interested") return;
   const chat=getActiveConversation();
   if (chat && ["whatsapp","instagram","messenger"].includes(chat.channel)) {
     return {chatId:chat.id,canal:chat.channel,lastAt:chat.lastAt,session:remoteSession};
@@ -2821,7 +2823,94 @@ async function resolveSeguimientoChat({chatId,phone}) {
   return page.conversations?.find(valid);
 }
 
+// La sesión permanece dentro del CRM. Las claves nunca se adjuntan a URLs ni a la caché.
+
+function cerrar65(){
+  clearInterval(temporizador65);temporizador65=0;
+  pendientes65.clear();
+  const btn=document.getElementById("cierreOpen");if(btn)btn.hidden=true;
+  window.BormexRevisar65?.cerrar();
+  window.BormexCierre65?.cerrar();
+}
+const mensajesCierre65={
+  sesion:"Vuelve a entrar al CRM.",acceso:"Tu sesión no permite gestionar estos pedidos.",
+  deshabilitado:"La automatización está detenida.",fuera_etapa:"Cambió la etapa o el equipo tomó el chat. Revisa la conversación.",
+  version:"El pedido cambió. Actualiza la lista y revisa la nueva versión.",hay_entrada:"Hay mensajes nuevos. Revisa el chat y actualiza el pedido.",
+  ventana_cerrada:"Terminó la ventana de respuesta. Espera a que el cliente retome el chat.",
+  revisor:"Ingresa la clave de quien confirma pagos.",importe_pago:"Revisa el monto real del depósito.",
+  comprobante:"El adjunto requiere revisión manual.",comprobante_cambio:"Cambió el archivo. Vuelve a revisar el comprobante.",
+  comprobante_repetido:"Este comprobante ya está ligado a otra orden. Verifica en Confirmaciones.",
+  entrega_pendiente:"Falta comprobar la entrega de un mensaje.",pago_cambio:"El pedido o la selección cambiaron. Actualiza antes de continuar.",
+  pago_en_curso:"Ya hay una confirmación en curso. Revisa el estado en un momento.",
+  pago_incierto:"Actualiza el estado. Si sigue pendiente, usa la misma selección y monto. Evita crear otro registro.",
+  cotejo_manual:"Revisa la nota y Confirmaciones antes de seguir.",pago_privado:"No se pudo consultar el archivo privado.",
+  nota_cambio:"La nota cambió en el sistema administrativo. Revisa el folio antes de seguir.",
+  otra_nota:"Ya hay otra nota para este cliente. Revisa el chat y los folios.",otro_pago:"Ya hay un pago en Confirmaciones. Revísalo antes de continuar.",
+  revisar_datos:"Revisa los datos pendientes y la cotización.",motivo:"Describe el ajuste en 3 a 300 caracteres, sin datos de pago.",
+  pdf_version:"La versión del PDF no corresponde a esta aprobación. Recupera el pedido.",
+  tamano:"Los archivos exceden el tamaño admitido.",paginas:"Faltan páginas o hay páginas repetidas. Regenera la nota."
+};
+async function consulta65(accion,cuerpo={},opciones={}){
+  const session=remoteSession;
+  if(!panelCode||!["ads","sales"].includes(accessRole)||!/^https:\/\/tnajelbyzkrifukfgnxv\.functions\.supabase\.co\/bormex-crm$/.test(API_BASE))
+    throw new Error("Se requiere una sesión del equipo en el CRM.");
+  const headers={Authorization:`Basic ${btoa(`panel:${panelCode}`)}`};
+  if(opciones.reviewKey&&["pago","comprobante"].includes(accion))headers["x-review-key"]=opciones.reviewKey;
+  const archivo=cuerpo instanceof FormData;
+  if(!archivo)headers["Content-Type"]="application/json";
+  const sensible=["aprobar","archivo","detener","pago"].includes(accion);
+  let dato,res;
+  try{
+    res=await fetch(API_BASE.replace(/\/bormex-crm$/,"")+"/bormex-prospectos?cierre65="+encodeURIComponent(accion),{
+      method:"POST",headers,body:archivo?cuerpo:JSON.stringify(cuerpo),cache:"no-store",redirect:"error",
+      credentials:"omit",signal:opciones.signal||AbortSignal.timeout(sensible?90000:25000)});
+    dato=res.ok&&accion==="comprobante"?await res.blob():await res.json();
+  }catch{
+    throw Object.assign(new Error(sensible?"Se interrumpió la conexión. Recupera el estado antes de repetir la acción.":"No hubo conexión con el servicio de pedidos."),{incierto:sensible});
+  }
+  if(session!==remoteSession)throw Object.assign(new Error("La sesión cambió."),{incierto:sensible});
+  if(!res.ok)throw Object.assign(new Error(mensajesCierre65[dato?.error]||"Revisa el estado del pedido y el chat antes de continuar."),{status:res.status,incierto:sensible&&res.status>=500});
+  return dato;
+}
+async function contar65(){
+  if(cargando65||document.hidden||!panelCode||!["sales","ads"].includes(accessRole)||getActiveView()!=="crm")return;
+  cargando65=true;
+  try{
+    const r=await consulta65("contador");
+    pendientes65=new Set(r.activos);
+    const n=document.getElementById("cierreCount"),btn=document.getElementById("cierreOpen");
+    n.textContent=r.urgentes>99?"99+":String(r.urgentes);n.hidden=!r.urgentes;
+    btn.title=btn.ariaLabel=`Notas y anticipos · ${r.urgentes} por revisar`;
+  }catch{
+    const n=document.getElementById("cierreCount");
+    if(n){n.textContent="!";n.hidden=false}
+  }finally{cargando65=false}
+}
+function iniciar65(){
+  if(!window.BormexCierre65||!panelCode||!["sales","ads"].includes(accessRole))return cerrar65();
+  const boton=document.getElementById("cierreOpen");if(!boton)return;
+  boton.hidden=false;
+  if(!temporizador65){temporizador65=setInterval(contar65,45000);contar65()}
+  boton.onclick=async()=>{
+    try{
+      await window.BormexCierre65.abrir({
+        api:consulta65,actualizar:contar65,
+        imagen:(mid,{signal}={})=>apiBlob("/api/media/message/"+encodeURIComponent(mid)+"/0/referencia.jpg",{signal}),
+        abrirChat:async cid=>{
+          const chat=state.conversations.find(x=>x.id===cid)||
+            (await api("/api/conversations/search?channel="+encodeURIComponent(cid.split("_")[0])+"&query="+encodeURIComponent(cid.split("_")[1])+"&limit=100",{cache:"no-store",redirect:"error"})).conversations?.find(x=>x.id===cid);
+          if(!chat)throw Error("No se pudo ubicar el chat. Vuelve a sincronizar.");
+          openTeamConversation(chat);
+        }
+      });
+    }catch(e){toast(e.message)}
+    finally{contar65()}
+  };
+}
+
+
 function startTeam() {
+  iniciar65();
   if (panelCode && ["ads","sales"].includes(accessRole)) {
     window.crmSeguimiento?.start(seguimientoApi,resolveSeguimientoChat,openTeamConversation,escapeHtml);
   }
