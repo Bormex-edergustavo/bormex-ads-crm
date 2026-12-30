@@ -55,6 +55,17 @@ window.crmSeguimiento = (() => {
       </div>
     </article>`;
   }
+  function pendientes66(){
+    if(done)return "";
+    if(!Array.isArray(page.consultas))return '<p role="status">No se pudieron consultar los pendientes del bot. Actualiza Seguimiento.</p>';
+    return [["prometida","El equipo debe confirmar"],["sin_respuesta","Sin respuesta"],["pase","En Posibles Ventas"],["respondida","Ya respondió el bot"]].map(([clase,label])=>{
+      const filas=page.consultas.filter(x=>x.clase===clase);
+      if(!filas.length)return "";
+      const html=filas.map(row=>`<article data-sg-id="${esc(row.id)}"><div class="sg-identity"><strong dir="auto">${esc(row.nombre||"Sin nombre")}</strong><span>${esc(row.chatId.split("_")[0])}</span></div>
+          <div class="sg-actions"><button type="button" data-sg-chat>Abrir chat</button></div></article>`).join("");
+      return `<details class="sg-group" data-clase="${clase}"><summary style="cursor:pointer;font-weight:650">${label} · ${filas.length}</summary>${html}</details>`;
+    }).join("");
+  }
   function render() {
     if (!page || !dialog.open) return;
     for (const button of tabs) {
@@ -78,7 +89,9 @@ window.crmSeguimiento = (() => {
     const oldScroll = list.scrollTop;
     const focused = document.activeElement;
     const key = focused?.closest("[data-sg-id]")?.dataset.sgId, field = focused?.dataset.sgField;
-    list.innerHTML = html;
+    const expandidos=[...list.querySelectorAll("details[open][data-clase]")].map(x=>x.dataset.clase);
+    list.innerHTML = pendientes66()+html;
+    for(const d of list.querySelectorAll("details[data-clase]"))if(expandidos.includes(d.dataset.clase))d.open=true;
     list.scrollTop = oldScroll;
     if (key && field) {
       const item = [...list.children].flatMap(group=>[...group.querySelectorAll("[data-sg-id]")]).find(el=>el.dataset.sgId===key);
@@ -96,7 +109,11 @@ window.crmSeguimiento = (() => {
     const timeout=setTimeout(()=>request.abort(),25000);
     if (full && !quiet) notice("Actualizando…");
     try {
-      const next = await api(full?"":"?count=1",null,request.signal);
+      const [next,extra]=await Promise.all([api(full?"":"?count=1",null,request.signal),
+        full?api("?atencion=66",null,request.signal).catch(()=>null):null]);
+      if(full&&Array.isArray(extra?.consultas))next.consultas=extra.consultas
+        .filter(x=>/^(whatsapp|messenger|instagram)_\d{5,30}$/.test(x?.chatId))
+        .map(x=>({...x,id:"consulta-"+x.chatId,consulta66:true}));
       if (id!==serial) return;
       if (full && (!Array.isArray(next.items) || next.items.some(row=>!groups.some(([kind])=>kind===row.kind)))) throw new Error();
       badge(next.pending);
@@ -127,7 +144,8 @@ window.crmSeguimiento = (() => {
   }
   async function act(button) {
     const key=button.closest("[data-sg-id]")?.dataset.sgId;
-    const row=page?.items.find(r=>r.id===key);
+    const row=page?.items.find(r=>r.id===key)||page?.consultas?.find(r=>r.id===key);
+    if(row?.consulta66&&!button.hasAttribute("data-sg-chat"))return;
     if (!row || writing || !active) return;
     current?.abort();
     const id=++serial, request=current=new AbortController();
@@ -248,6 +266,10 @@ window.crmFicha59 = (() => {
     const fragment=document.createDocumentFragment();
     const main=element("section"), contact=element("dl");
     main.append(element("small",canales[x.canal]+" · "+date.format(new Date(x.fecha))+" CDMX"));
+    if(x.posteriores===true){
+      const aviso=element("p","Hay mensajes posteriores al pedido. Confirma los últimos cambios en el chat antes de hacer la nota.");
+      aviso.setAttribute("role","status");aviso.style.fontWeight="600";main.append(aviso);
+    }
     entry(contact,"A nombre de",x.titular);
     entry(contact,"Teléfono",x.contacto);
     main.append(contact);fragment.append(main);
@@ -300,7 +322,11 @@ window.crmFicha59 = (() => {
   }
   function sync(){
     const now=selected?.();
-    if(ticket&&!same(now))reset();
+    if(ticket&&!same(now)){
+      if(dialog.open&&now&&now.chatId===ticket.chatId&&now.canal===ticket.canal&&now.session===ticket.session){
+        ticket.lastAt=now.lastAt;ticket.fecha=null;load();
+      }else reset();
+    }
     document.querySelectorAll("[data-ver-nota59]").forEach(button=>{button.hidden=!now;});
   }
   async function load(quiet=false){
@@ -317,7 +343,8 @@ window.crmFicha59 = (() => {
       if(!same(selected()))return reset();
       const ficha=result?.ficha;
       if(ficha?.version!==59||ficha.canal!==canal||!ficha.lineas?.length)throw Error("ficha");
-      if(!quiet||ticket.fecha!==ficha.fecha)show(ficha);
+      if(!quiet||ticket.fecha!==ficha.fecha||ticket.posteriores!==ficha.posteriores)show(ficha);
+      ticket.posteriores=ficha.posteriores;
       ticket.fecha=ficha.fecha;
       next=setTimeout(()=>load(true),30000);
     }catch(err){

@@ -12,8 +12,14 @@
     ['enviando_nota','Enviando nota'],['pagado','Pago confirmado'],['manual','Atención del equipo'],
     ['sustituido','Nota sustituida'],['cancelado','Cancelado']
   ]);
-  const accion=new Map([['revision','Revisar nota'],['impresion','Preparar PDF'],['verificar','Confirmar pago']]);
+  const accion=new Map([['manual','Ver pedido'],['revision','Revisar nota'],['impresion','Preparar PDF'],['verificar','Confirmar pago']]);
   const incidencias=new Map([
+    ['intervencion','El equipo escribió desde el teléfono o el CRM. El seguimiento automático se detuvo.'],
+    ['fuera_etapa','El chat cambió de etapa o pasó al equipo. Revisa el último acuerdo.'],
+    ['tomado_equipo','Un integrante del equipo tomó el pedido.'],
+    ['volumen65','Pedido de 1,000 piezas o más. Cotización a cargo del equipo.'],
+    ['asistencia','El cliente pidió atención del equipo.'],
+    ['confirmacion_pendiente','El cliente aún debe confirmar los datos y el importe.'],
     ['cambio_con_comprobante','El cliente envió cambios junto con un comprobante. Revisa ambos.'],
     ['mensaje_durante_revision','Se recibió un mensaje mientras se revisaba la nota.'],
     ['revisar_adjunto','Revisa el último archivo de la conversación.'],
@@ -28,7 +34,7 @@
     ['falta_comprobante','El cliente indicó que pagó. Aún falta el comprobante.'],
     ['ventana_cerrada','Venció el plazo para enviar mensajes automáticos.']
   ]);
-  const urgentes=new Set(['revision','impresion','incidencia','verificar']);
+  const urgentes=new Set(['manual','revision','impresion','incidencia','verificar']);
   const manuales=new Set(['impresion','incidencia','pausa','espera_nota','espera_pago','verificar','enviando_pago','enviando_nota']);
   const selector=p=>({id:p.id,version:p.version});
   // Los campos llegan de JSONB, cuyo orden de llaves puede diferir del navegador.
@@ -183,6 +189,7 @@
       if(p.estado==='incidencia'||p.estado==='pausa')tag.classList.add('ce-warn');
       if(p.estado==='verificar')tag.classList.add('ce-pay');
       identidad(p,tarjeta);
+      if(p.estado==='manual')elemento(tarjeta,'p','caption',incidencias.get(p.motivo)||'Seguimiento manual. Consulta el chat y la nota.');
       if(p.estado==='incidencia'||p.estado==='pausa')elemento(tarjeta,'p','caption',incidencias.get(p.motivo)||'Revisa el chat antes de continuar.');
       const a=elemento(tarjeta,'div','buttons');
       boton(a,'Ver chat','link',()=>chat(p,s));
@@ -214,6 +221,39 @@
       }catch(e){if(sigue(s)){alerta(mensaje(e),true);if(aviso)notificar()}}
       finally{if(sigue(s))refrescar.disabled=false}
     }
+    function manual(p,s){
+      const n=elemento(contenido,'article','card');
+      identidad(p,n);
+      elemento(n,'p','caption',incidencias.get(p.motivo)||'Seguimiento a cargo del equipo.');
+      elemento(n,'p','','Datos al detener el bot. Comprueba en el chat si hubo cambios.');
+      const nota=p.nota||{};
+      for(const t of [nota.clienteTelefono,nota.destino,p.observacion,...(p.revision||[])])if(texto(t))elemento(n,'p','caption',t);
+      for(const r of nota.productos||[]){
+        elemento(n,'strong','',r.cantidad+' × '+r.nombre+' · '+precio(Math.round(r.total*100)));
+        const d=r.detallePedido||{};
+        for(const t of d.disenosTracking||[])elemento(n,'p','caption',t.cantidadEsperada+' piezas · '+t.nombre);
+        const placa=[d.placaTexto,d.placaTexto2,d.placaColor,d.placaColorTexto,d.placaObservacion].filter(Boolean);
+        if(placa.length)elemento(n,'p','caption','Plaquita · '+placa.join(' · '));
+        if(d.observaciones)elemento(n,'p','caption',d.observaciones);
+      }
+      boton(n,'Ver chat','link',()=>chat(p,s));
+      elemento(n,'p','','Para retirar el seguimiento, registra el folio del administrativo o cancela el seguimiento manual. La nota y el pago se conservan sin cambios.');
+      const campo=elemento(n,'input','input');campo.type='text';campo.placeholder='Folio BM';campo.setAttribute('aria-label','Folio registrado');campo.maxLength=15;campo.value=p.folio||'';
+      const fila=elemento(n,'div','buttons');
+      const terminar=async registrada=>{
+        if(escritura||!sigue(s))return;
+        const folio=campo.value.trim().toUpperCase();
+        if(registrada&&!/^BM[1-9]\d{0,12}$/.test(folio))return alerta('Escribe el folio BM de la nota registrada.',true);
+        if(!window.confirm((registrada?'¿Cerrar el seguimiento con el folio '+folio:'¿Cancelar el seguimiento manual')+' de '+cliente(p)+'? La nota y el pago no cambian.'))return;
+        bloquear(true);
+        try{
+          await guardar(registrada?'registrada':'cerrar_manual',{...selector(p),folio:registrada?folio:'',confirmar:true},s);
+          if(sigue(s))await lista('Seguimiento manual cerrado.');
+        }catch(e){recuperar(e,s)}
+      };
+      boton(fila,'Registrar folio','primary',()=>terminar(true));
+      boton(fila,'Cancelar seguimiento','secondary',()=>terminar(false));
+    }
     async function detalle(p,s){
       if(escritura||!sigue(s)||enRevision)return;
       const signal=pagina(accion.get(p.estado),cliente(p));
@@ -224,7 +264,8 @@
         if(d?.id!==p.id||d.version!==p.version||d.estado!==p.estado||d.cid!==p.cid||d.canal!==p.canal)
           throw Error('El pedido cambió. Actualiza la lista.');
         alerta();
-        if(d.estado==='revision')await revisar(d,signal);
+        if(d.estado==='manual')manual(d,signal);
+        else if(d.estado==='revision')await revisar(d,signal);
         else if(d.estado==='impresion')await recuperarNota(d,signal);
         else if(d.estado==='verificar')pago(d,signal);
       }catch(e){if(sigue(signal))alerta(mensaje(e),true)}

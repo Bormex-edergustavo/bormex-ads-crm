@@ -2810,7 +2810,13 @@ window.crmFicha59?.start(seguimientoApi, () => {
   }
 });
 
-async function resolveSeguimientoChat({chatId,phone}) {
+async function resolveSeguimientoChat({chatId,phone,consulta66}) {
+  if(consulta66===true){
+    if(!/^(whatsapp|messenger|instagram)_\d{5,30}$/.test(chatId))return;
+    const [canal,id]=chatId.split("_"),coincide=x=>x.id===chatId&&x.channel===canal;
+    return state.conversations.find(coincide)||
+      (await api("/api/conversations/search?channel="+canal+"&query="+id+"&limit=100",{cache:"no-store",redirect:"error"})).conversations?.find(coincide);
+  }
   // Some notes contain two Mexican numbers. The alert is linked to the first.
   const digits = String(phone ?? "").replace(/\D/g,"");
   const tel = avatarPhone(digits.length === 20 ? digits.slice(0,10) : digits);
@@ -2847,6 +2853,7 @@ const mensajesCierre65={
   nota_cambio:"La nota cambió en el sistema administrativo. Revisa el folio antes de seguir.",
   otra_nota:"Ya hay otra nota para este cliente. Revisa el chat y los folios.",otro_pago:"Ya hay un pago en Confirmaciones. Revísalo antes de continuar.",
   revisar_datos:"Revisa los datos pendientes y la cotización.",motivo:"Describe el ajuste en 3 a 300 caracteres, sin datos de pago.",
+  folio_manual:"Revisa el folio. Debe corresponder a una nota vigente de este pedido.",
   pdf_version:"La versión del PDF no corresponde a esta aprobación. Recupera el pedido.",
   tamano:"Los archivos exceden el tamaño admitido.",paginas:"Faltan páginas o hay páginas repetidas. Regenera la nota."
 };
@@ -2858,7 +2865,7 @@ async function consulta65(accion,cuerpo={},opciones={}){
   if(opciones.reviewKey&&["pago","comprobante"].includes(accion))headers["x-review-key"]=opciones.reviewKey;
   const archivo=cuerpo instanceof FormData;
   if(!archivo)headers["Content-Type"]="application/json";
-  const sensible=["aprobar","archivo","detener","pago"].includes(accion);
+  const sensible=["aprobar","archivo","detener","pago","registrada","cerrar_manual"].includes(accion);
   let dato,res;
   try{
     res=await fetch(API_BASE.replace(/\/bormex-crm$/,"")+"/bormex-prospectos?cierre65="+encodeURIComponent(accion),{
