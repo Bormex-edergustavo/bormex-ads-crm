@@ -2865,7 +2865,7 @@ async function consulta65(accion,cuerpo={},opciones={}){
   if(opciones.reviewKey&&["pago","comprobante"].includes(accion))headers["x-review-key"]=opciones.reviewKey;
   const archivo=cuerpo instanceof FormData;
   if(!archivo)headers["Content-Type"]="application/json";
-  const sensible=["aprobar","archivo","detener","pago","registrada","cerrar_manual"].includes(accion);
+  const sensible=["aprobar","archivo","detener","pago","registrada","cerrar_manual","vincular"].includes(accion);
   let dato,res;
   try{
     res=await fetch(API_BASE.replace(/\/bormex-crm$/,"")+"/bormex-prospectos?cierre65="+encodeURIComponent(accion),{

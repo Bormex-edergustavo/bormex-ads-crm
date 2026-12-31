@@ -185,10 +185,12 @@
     }
     function fila(n,p,s){
       const tarjeta=elemento(n,'article','card');
-      const tag=elemento(tarjeta,'span','badge',estados.get(p.estado)||'Consultar estado');
+      const tag=elemento(tarjeta,'span','badge',p.seguimiento59&&p.estado==='espera_nota'?'Cotización entregada · Sin anticipo registrado':estados.get(p.estado)||'Consultar estado');
       if(p.estado==='incidencia'||p.estado==='pausa')tag.classList.add('ce-warn');
       if(p.estado==='verificar')tag.classList.add('ce-pay');
       identidad(p,tarjeta);
+      if(p.estado==='revision')elemento(tarjeta,'p','caption','Revisa el destino y la fecha de envío con los datos del chat. El texto de la placa puede ser distinto del destino.');
+      if(p.seguimiento59&&p.estado==='espera_nota')elemento(tarjeta,'p','caption','El equipo ya entregó la nota y los datos de pago. El bot atenderá dudas y podrá enviar un solo recordatorio.');
       if(p.estado==='manual')elemento(tarjeta,'p','caption',incidencias.get(p.motivo)||'Seguimiento manual. Consulta el chat y la nota.');
       if(p.estado==='incidencia'||p.estado==='pausa')elemento(tarjeta,'p','caption',incidencias.get(p.motivo)||'Revisa el chat antes de continuar.');
       const a=elemento(tarjeta,'div','buttons');
@@ -196,6 +198,45 @@
       if(manuales.has(p.estado))boton(a,'Atender manualmente','secondary',()=>atender(p,s));
       if(accion.has(p.estado))
         boton(a,p.estado==='revision'&&(p.cambio===true||p.edicion>0)?'Revisar cambios':accion.get(p.estado),'primary',()=>detalle(p,s));
+    }
+    function vincular(){
+      const s=pagina('Vincular cotización entregada','Solo para WhatsApp, dentro de las últimas 24 horas.');
+      regresar();
+      const caja=elemento(contenido,'div','card');
+      const campo=elemento(elemento(caja,'label','','Folio de la cotización'),'input');
+      campo.placeholder='BM…';campo.maxLength=14;campo.autocomplete='off';
+      const consulta=boton(caja,'Comprobar entrega','secondary',async()=>{
+        if(escritura||!sigue(s))return;
+        const folio=campo.value.trim().toUpperCase();
+        if(!/^BM[1-9]\d{0,11}$/.test(folio)){alerta('Escribe el folio completo que empieza con BM.',true);campo.focus();return}
+        bloquear(true);alerta('Comprobando la nota, el chat y los archivos entregados…');
+        try{
+          const r=await consultar('consultar_vinculo',{folio},s);
+          if(r.folio!==folio||!r.cid||!r.sello||!r.proximo||!r.total||!r.anticipo)throw Error('Faltan datos de la nota.');
+          const hora=new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}).format(new Date(r.proximo));
+          campo.disabled=true;consulta.remove();alerta();
+          elemento(caja,'strong','',folio+' · '+r.cliente+' · '+r.piezas+' piezas');
+          elemento(caja,'p','',r.destino+' · Envío programado para el '+r.fecha);
+          elemento(caja,'p','','Total '+precio(r.total)+' · Anticipo '+precio(r.anticipo));
+          elemento(caja,'p','caption','El chat quedará en Posibles Ventas. Si sigue pendiente, se enviará un recordatorio a partir del '+hora+' (CDMX). El bot no reenviará los archivos ni registrará un pago.');
+          boton(caja,'Ver chat','link',()=>chat(r,s));
+          const l=elemento(caja,'label','check'),check=elemento(l,'input');check.type='checkbox';
+          elemento(l,'span','','Revisé en el chat la versión de la nota y la ficha de pago entregadas. El anticipo sigue pendiente y autorizo el seguimiento.');
+          const aceptar=boton(acciones,'Activar seguimiento','primary',async()=>{
+            if(escritura||!sigue(s)||!check.checked)return;
+            bloquear(true);alerta('Guardando el seguimiento…');
+            try{
+              const datos=await guardar('vincular',{folio,sello:r.sello,confirmar:true},s);
+              if(!datos.activo||datos.folio!==folio)throw errorIncierto('Verifica el estado.');
+              await lista('Seguimiento activo para '+folio+'.');
+            }catch(e){recuperar(e,s)}
+          });
+          aceptar.disabled=true;check.onchange=()=>{aceptar.disabled=!check.checked};
+        }catch(e){if(sigue(s))alerta(mensaje(e,'Revisa la cotización y el chat.'),true)}
+        finally{if(sigue(s))bloquear(false)}
+      });
+      campo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();consulta.click()}};
+      campo.focus();
     }
     async function lista(aviso=''){
       if(cerrado)return;
@@ -208,9 +249,23 @@
         if(!Array.isArray(r.pedidos))throw Error('No se pudo leer la lista de pedidos.');
         const pendientes=r.pedidos.filter(p=>urgentes.has(p.estado));
         const otros=r.pedidos.filter(p=>!urgentes.has(p.estado));
-        resumen.textContent=pendientes.length+' por revisar · '+otros.length+' en seguimiento';
+        const avisos=Array.isArray(r.avisos)?r.avisos:[];
+        resumen.textContent=(pendientes.length+avisos.length)+' por revisar · '+otros.length+' en seguimiento';
         alerta(aviso);
-        if(!r.pedidos.length)elemento(contenido,'p','empty','No hay pedidos pendientes de revisión o seguimiento.');
+        const enlaces=elemento(contenido,'div','buttons');
+        boton(enlaces,'Vincular cotización entregada','secondary',vincular);
+        if(avisos.length){
+          const grupo=elemento(contenido,'section','section');
+          elemento(grupo,'h3','','WhatsApp sin contenido legible');
+          elemento(grupo,'p','caption','Revisa cada chat antes de responder. El canal no permitió leer el mensaje y podría no admitir una respuesta.');
+          for(const a of avisos){
+            const item=elemento(grupo,'article','card');
+            const hora=new Date(a.hora);
+            elemento(item,'strong','','WhatsApp · …'+String(a.cid).slice(-4)+(Number.isFinite(hora.getTime())?' · '+hora.toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'})+' CDMX':''));
+            boton(item,'Ver chat','link',()=>chat(a,s));
+          }
+        }
+        if(!r.pedidos.length&&!avisos.length)elemento(contenido,'p','empty','No hay pedidos pendientes de revisión o seguimiento.');
         for(const [nombre,grupo] of [['Por revisar',pendientes],['En seguimiento',otros]]){
           if(!grupo.length)continue;
           const sec=elemento(contenido,'section','section');
