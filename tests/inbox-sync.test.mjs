@@ -637,3 +637,40 @@ test("Una foto, nota o video que venció en la conversación recupera su vista p
   }
   assert.equal(h.renewals.length,3);
 });
+
+test("Fotos de WhatsApp recibidas y enviadas consultan su copia privada por ID, incluso con URL caducada", async () => {
+  const h=load(["renderMessageAttachments","getAttachmentLabel","getAttachmentType","hydrateMediaAttachments",
+    "authenticatedMediaUrl","mediaUrlFilename","mediaTicketQuery","authenticatedMessageMediaUrl"], {
+    API_BASE:"https://mock.test/crm",escapeHtml:String,renderMediaPreview:url=>url
+  });
+  const photo={id:"501",type:"image",url:"https://example.invalid/old",ticket:"abc",caption:"“Diseño” 🌴"};
+  for(const direction of ["inbound","outbound"]){
+    const m={id:"m",channel:"whatsapp",direction,at:stamp(0)};
+    const render=a=>h.renderMessageAttachments([a],m);
+    const html=render(photo);
+    assert(!html.includes(photo.url) && !html.includes(photo.caption));
+    assert.match(html,/data-whatsapp-media-id="501"/);
+    const frame={dataset:{whatsappMediaId:"501",mediaType:"image",ticket:"abc",mediaLabel:"Foto",
+      whatsappPhoto:html.match(/data-whatsapp-photo="([^"]*)"/)?.[1]},classList:{contains:()=>false,add(){},remove(){}}};
+    await h.hydrateMediaAttachments({querySelectorAll:()=>[frame]});
+    const url=new URL(frame.innerHTML);
+    assert.equal(url.pathname,"/crm/api/media/whatsapp/501/Foto.jpg");
+    assert.equal(url.searchParams.get("photo"),"1");
+    assert.equal(url.searchParams.get("ticket"),"abc");
+    assert.match(render({...photo,storagePath:"private"}),/\/api\/media\/message\/m\/0\/Foto.jpg\?ticket=abc/);
+    for(const type of ["video","sticker","audio","document"]){
+      assert.match(render({id:"502",type}),/data-whatsapp-photo=""/);
+    }
+  }
+});
+
+test("Si faltó el permiso temporal, el CRM lo pide una vez y conserva la foto privada",async()=>{
+  const h=mediaScopeForTest();
+  const card={isConnected:true,matches:()=>true};
+  const media={tagName:"IMG",src:h.API_BASE+"/api/media/whatsapp/101/foto.jpg?photo=1",dataset:{},hasAttribute:()=>true};
+  await h.failed(media,card);
+  assert.equal(new URL(media.src).searchParams.get("ticket"),"newTicket");
+  assert.equal(new URL(media.src).searchParams.get("photo"),"1");
+  assert.equal(card.href,media.src);
+  assert.equal(h.renewals.length,1);
+});

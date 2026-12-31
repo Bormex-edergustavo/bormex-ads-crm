@@ -137,7 +137,7 @@ const threadMedia = (() => {
       const ticket = url.searchParams.get("ticket");
       const expired = ticket && !(Number(ticket.split(".")[0]) > Date.now()/1000 + 60);
       const recentPhoto = media.tagName === "IMG" && !media.hasAttribute("data-old-photo");
-      if (ticket && (recentPhoto || expired)) {
+      if (mediaPath(url) && (!ticket || recentPhoto || expired)) {
         media.dataset.retried = "true";
         try {
           const src = await refreshUrl(media.src, true);
@@ -162,7 +162,7 @@ const threadMedia = (() => {
       ? "El navegador no pudo reproducir " + type + "."
       : "No se pudo cargar " + type + ".";
     if (media.hasAttribute("data-old-photo")) {
-      fallback.querySelector("p").textContent = "Foto antigua sin acceso. El enlace puede haber vencido. Revisa el original en WhatsApp.";
+      fallback.querySelector("p").textContent = "No se pudo abrir esta foto. Reintenta o revisa el original en WhatsApp.";
     }
     const save = fallback.querySelector("a");
     save.href = media.src;
@@ -328,11 +328,11 @@ const threadMedia = (() => {
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     } catch (error) {
       if (!anchor.isConnected || anchor.href !== url) return;
-      const message = error.status === 410 || error.status === 404 ? "El archivo ya no está disponible. Pide que lo reenvíen."
+      const message = error.status === 410 || error.status === 404 ? "El archivo no está disponible en el CRM. Revisa el original en el chat de origen."
         : error.status === 401 || error.status === 403 ? "No se pudo validar el acceso a este archivo."
         : "No se pudo descargar el archivo. Comprueba tu conexión e inténtalo de nuevo.";
       const note = anchor.closest(".thread-media-recovery")?.querySelector("p");
-      if (note && !anchor.closest("[data-received-photo]")?.querySelector("[data-old-photo]")) note.textContent = message;
+      if (note && !anchor.closest("[data-whatsapp-photo]")?.querySelector("[data-old-photo]")) note.textContent = message;
       else if (note) toast(message);
       else if (gallery.open) gallery.querySelector("[role=status]").textContent = message;
       else toast(message);

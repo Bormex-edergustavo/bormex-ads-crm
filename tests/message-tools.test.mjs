@@ -738,3 +738,11 @@ test("Una entrega tardía reemplaza el aviso una sola vez y una respuesta vieja 
     assert.equal(merge(deleted,[row],["at"])[0].text,"");
   }
 });
+
+test("Una foto enviada desde la línea comercial se abre y copia desde el archivo privado", async ()=>{
+  const {actions,paths}=mount();
+  const m={...message,direction:"outbound",attachments:[{type:"image",id:"123"},{type:"video",id:"124"},
+    {type:"image",id:"125",storagePath:"subida"}]};
+  for(const i of [0,1,2])await actions.copyFile(m,i);
+  assert.deepEqual(paths,["/api/media/whatsapp/123/foto.jpg?photo=1","/api/media/whatsapp/124/foto.jpg","/api/media/message/msg/2/foto.jpg"]);
+});

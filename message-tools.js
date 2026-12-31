@@ -402,9 +402,9 @@ const messageTools = (() => {
     const path = m.channel === "whatsapp" && !a.storagePath && a.id
       ? `/api/media/whatsapp/${encodeURIComponent(a.id)}/${filePath}`
       : `/api/media/message/${encodeURIComponent(m.id)}/${index}/${filePath}`;
-    const received = m.channel === "whatsapp" && !a.storagePath && /^\d{1,40}$/.test(a.id) &&
-      m.direction === "inbound" && isPhoto(a);
-    const blob = await apiBlob(path + (received ? "?photo=1" : ""), { signal });
+    const whatsappPhoto = m.channel === "whatsapp" && !a.storagePath && /^\d{1,40}$/.test(a.id) &&
+      isPhoto(a);
+    const blob = await apiBlob(path + (whatsappPhoto ? "?photo=1" : ""), { signal });
     if (!blob.size || /^text\/html\b/i.test(blob.type)) throw new Error("Archivo no disponible");
     const mime = (blob.type && !/^application\/octet-stream/i.test(blob.type) ? blob.type : a.mimeType || blob.type).split(";")[0];
     const ext = { "image/png":"png", "image/webp":"webp", "image/gif":"gif", "audio/mpeg":"mp3",

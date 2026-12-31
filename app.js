@@ -3412,16 +3412,18 @@ function renderMessageAttachments(attachments = [], message = {}) {
           if (message.id && (attachment.storagePath || ["messenger", "instagram"].includes(message.channel))) {
             return renderMediaPreview(authenticatedMessageMediaUrl(message.id, index, label, type, attachment.ticket), type, label, attachment);
           }
-          // Prefer the authenticated media route for WhatsApp documents with
-          // an ID. Never preload a remote URL supplied in a message.
-          if (attachment.url && !(attachment.id && type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(label, attachment.mimeType))) {
+          // WhatsApp images have a private copy keyed by media ID in either direction.
+          // A temporary URL must not hide it. Uploads keep their message-specific route above.
+          const whatsappPhoto = message.channel === "whatsapp" && type === "image" &&
+            String(attachment.type).toLowerCase() !== "sticker" && /^\d{1,40}$/.test(attachment.id);
+          if (attachment.url && !whatsappPhoto && !(attachment.id && type === "document" && typeof pdfPreviews !== "undefined" && pdfPreviews.isPdf(label, attachment.mimeType))) {
             return renderMediaPreview(attachment.url, type, label, attachment);
           }
           if (attachment.id) {
             return `
               <div class="message-media-frame is-loading"
                 data-whatsapp-media-id="${escapeHtml(attachment.id)}" data-ticket="${escapeHtml(attachment.ticket || "")}"
-                data-received-photo="${message.channel === "whatsapp" && message.direction === "inbound" && type === "image" ? escapeHtml(message.at || "unknown") : ""}"
+                data-whatsapp-photo="${whatsappPhoto ? escapeHtml(message.at || "unknown") : ""}"
                 data-media-type="${escapeHtml(type)}" data-media-mime="${escapeHtml(attachment.mimeType)}"
                 data-media-size="${Number(attachment.size) || 0}" data-voice="${attachment.voice === true}"
                 data-media-label="${escapeHtml(label)}">
@@ -3601,13 +3603,13 @@ async function hydrateMediaAttachments(root) {
       if (!mediaId || frame.classList.contains("is-ready")) return;
       try {
         let url = authenticatedMediaUrl(mediaId, label, fallbackType, frame.dataset.ticket);
-        const received = frame.dataset.receivedPhoto;
-        if (received) url += (url.includes("?") ? "&" : "?") + "photo=1";
+        const photoAt = frame.dataset.whatsappPhoto;
+        if (photoAt) url += (url.includes("?") ? "&" : "?") + "photo=1";
         frame.classList.remove("is-loading", "is-error");
         frame.classList.add("is-ready");
         frame.innerHTML = renderMediaPreview(url, fallbackType, label, { voice: frame.dataset.voice === "true",
           mimeType: frame.dataset.mediaMime, size: Number(frame.dataset.mediaSize),
-          oldPhoto: received && Date.now() - Date.parse(received) > 7 * 86400000 });
+          oldPhoto: photoAt && Date.now() - Date.parse(photoAt) > 7 * 86400000 });
       } catch {
         frame.classList.remove("is-loading");
         frame.classList.add("is-error");
