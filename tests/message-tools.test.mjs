@@ -678,6 +678,37 @@ test("Los textos auténticos, las leyendas y los mensajes simultáneos se conser
   assert.match(actions.lastText({...chat,lastMessageId:unavailable.id}),/WhatsApp aún no entregó/);
 });
 
+test("El resumen de WhatsApp sustituye el aviso 131060 solo para su ID y hora", () => {
+  const {actions,ctx}=mount();
+  const chat={id:"c",channel:"whatsapp",lastAt:message.at,lastMessageId:unavailable.id,
+    lastMessage:"WhatsApp aún no entregó el contenido."};
+  const copy={...unavailable,waLeadCopy:"Consulta del anuncio"};
+  ctx.state.messages=[copy,message];
+  assert.equal(actions.lastText(chat),"Copia del anuncio · "+copy.waLeadCopy);
+  assert.equal(actions.canForward(copy),false);
+  ctx.state.messages=[{...message,id:copy.id,type:"text",text:"Texto original"},message];
+  assert.equal(actions.lastText(chat),"Texto original");
+  assert.equal(actions.lastText({...chat,lastMessageId:undefined}),chat.lastMessage);
+  assert.equal(actions.lastText({...chat,lastAt:"2026-12-18T12:00:01Z"}),chat.lastMessage);
+  assert.equal(actions.lastText({...chat,lastMessage:"Consulta posterior"}),"Consulta posterior");
+});
+
+test("La consulta puntual separa la copia del anuncio del original y rechaza coincidencias ambiguas", () => {
+  const {ctx}=mount();
+  const check=runInNewContext(app.slice(app.indexOf("function waitingWhatsApp("),app.indexOf("function recheckWhatsApp("))+"\ncheckedWhatsAppCopy",ctx);
+  const row={...unavailable,from:"12025550123",to:"12025550124",conversationId:"whatsapp_12025550123",
+    sourceField:"messages",status:"received"};
+  const copy={id:row.id,text:"Copia de prueba"};
+  const page={conversationId:row.conversationId,messages:[row],whatsappLeadCopy:copy};
+  assert.equal(check(row,page).lead,copy.text);
+  assert.equal(check(row,{...page,whatsappLeadCopy:{...copy,id:"wamid.other"}}),undefined);
+  const original={...row,type:"text",text:"Texto recibido",unsupportedInfo:undefined};
+  assert.equal(check(row,{...page,messages:[original]}).message,original);
+  for (const messages of [[row,original],[{...original,from:row.to}],[{...original,deleted:true}]]) {
+    assert.equal(check(row,{...page,messages}),undefined);
+  }
+});
+
 test("Una entrega tardía reemplaza el aviso una sola vez y una respuesta vieja no oculta el contenido", () => {
   const {actions,ui,ctx}=mount();
   const merge = runInNewContext(app.slice(app.indexOf("function mergeRemoteRows("),app.indexOf("function persistAndRender(")) + "\nmergeRemoteRows",ctx);

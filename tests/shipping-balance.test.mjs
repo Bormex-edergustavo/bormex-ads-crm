@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { webcrypto } from "node:crypto";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 // Start at a selected quote, leaving the production renderer, events, session
 // guards and purchase logic in place. No network or real purchase is involved.
 const source=readFileSync(new URL("../shipping.js",import.meta.url),"utf8")
-  .replace("return {open,close,sync,clear()", "return {show(s,view){session=s;render(s,view)},open,close,sync,clear()");
+  .replace("return {open,close,sync,clear()", `return {
+    show(s,view){session=s;render(s,view)},
+    startDraft(s,key){session=s;draftKeys.set(s.role,key);return restoreDraft(s,s.overview)},
+    saved(s){return saving.get(s.key)},
+    open,close,sync,clear()`);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const wallet=(balance=100)=>({balance,currency:"MXN",checkedAt:new Date().toISOString()});
 const failure=(status,beforePurchase)=>Object.assign(new Error("No disponible "+status),{status,beforePurchase});
 
 function fixture() {
   const calls=[], confirmations=[], timers=new Map();
-  const buy={}, refresh={}, box={}, note={classList:{toggle(){}}};
+  const buy={}, refresh={}, box={}, note={removeAttribute(){},classList:{toggle(){}}};
   const ui={
     "[data-ship=buy]":buy,"[data-ship=balance]":refresh,"[data-ship-balance]":box,
     "[role=status]":note,"[data-ship=chat]":{setAttribute(){}}
@@ -27,7 +32,7 @@ function fixture() {
   });
   const pane=element();
   const env={
-    window:{confirm:message=>{confirmations.push(message);return env.accept},
+    window:{addEventListener(){},confirm:message=>{confirmations.push(message);return env.accept},
       BormexShippingCatalog:{keys:{consignment:"consignmentNote",package:"packageType"}}},
     document:{getElementById:element,createElement:tag=>tag==="div"?pane:element()},
     structuredClone,
@@ -45,7 +50,7 @@ function fixture() {
   };
   const show=(chat=s,view="review")=>panel.show(chat,view);
   const click=(ship,device)=>pane.click({detail:1,target:{closest:()=>({dataset:{ship,device}})}});
-  return {show,click,s,env,pane,buy,box,refresh,note,calls,confirmations,timers,ui};
+  return {panel,show,click,s,env,pane,buy,box,refresh,note,calls,confirmations,timers,ui};
 }
 
 test("Editar seguro invalida el saldo y sólo permite pagar la nueva tarifa al volver a confirmarla",async()=>{
@@ -331,4 +336,60 @@ test("Historial bloquea impresión, PDF y rastreo de guías aún en proceso o fa
       }
     }
   }
+});
+
+
+// Each fixture starts a fresh panel. Only the simulated browser's device key
+// and storage survive. Exercise the real input, close, save and restore paths.
+test("Salir justo al escribir conserva el borrador del chat sin compartirlo con otro",async()=>{
+  const key=await webcrypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  const records=new Map();
+  const localStorage={getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)};
+  async function enter(chat,activation=null) {
+    const {panel,env,pane,ui}=fixture();
+    Object.assign(env,{crypto:webcrypto,localStorage,TextEncoder,TextDecoder,atob,btoa,queueMicrotask});
+    const s={key:chat,role:"sales",view:"new",fields:{},overview:{configured:true,shipments:[],activation}};
+    await panel.startDraft(s,key);
+    const elements=new Proxy({},{get:(fields,name)=>fields[name]??={value:""}});
+    ui["#shippingDraft"]={elements};
+    pane.replaceChildren=()=>{};
+    return {s,async edit(street,folio){
+      elements["to.street"].value=street;
+      elements["to.postalCode"].value="06000";
+      elements["parcel.weight"].value="2.5";
+      elements.folio.value=folio;
+      pane.input({target:{name:"folio",matches:()=>true,closest:()=>true,setCustomValidity(){}}});
+      panel.close();
+      await panel.saved(s);
+      assert.equal(s.draftStatus,"saved");
+    }};
+  }
+  const first=await enter("chat-A");
+  await first.edit("Calle Norte 12","A-01");
+  const second=await enter("chat-B");
+  assert.equal(second.s.draft,undefined);
+  await second.edit("Calle Sur 54","B-02");
+  assert.equal(records.size,2);
+  assert.equal((await enter("chat-A",{code:"00000000"})).s.draft,undefined);
+  const {s:{draft}}=await enter("chat-A");
+  assert.equal(draft.to.street,"Calle Norte 12");
+  assert.equal(draft.to.postalCode,"06000");
+  assert.equal(draft.parcel.weight,"2.5");
+  assert.equal(draft.folio,"A-01");
+  assert.equal((await enter("chat-B")).s.draft.folio,"B-02");
+});
+
+test("Una cotización anterior ya comprada no elimina la captura de un pedido diferente",async()=>{
+  const {show,s,env,calls}=fixture();
+  const current={from:{},to:{street:"Calle Nueva 16"},parcel:{weight:"3"},folio:"NUEVO-03"};
+  s.beforeResume={draft:current,restored:true,draftQuoteId:null};
+  let removed=false;
+  s.store={remove(){removed=true;return true}};
+  env.handle=()=>({shipment:{id:s.quote.quoteId,status:"ready",amount:99.99}});
+  show();
+  await tick();
+  assert.equal(s.view,"history");
+  assert.equal(removed,false);
+  assert.deepEqual(s.draft,current);
+  assert.deepEqual(calls.map(c=>c.action),["balance"]);
 });

@@ -2758,6 +2758,76 @@ function pruneConversationMessageCache(activeId) {
   }
 }
 
+// The inbox cursor can advance while history is still loading. Recheck
+// only the unresolved ID, outside the history cursor and the composer.
+// A linked ad record is a separate read-only reference, never a message.
+function waitingWhatsApp(m) {
+  return m?.channel==="whatsapp" && m.direction==="inbound" && m.status==="received" &&
+    m.sourceField==="messages" && m.unsupportedInfo?.code===131060 && !m.attachments?.length &&
+    /^wamid\.\S{1,506}$/.test(m.id) && m.conversationId==="whatsapp_"+m.from &&
+    /^[1-9]\d{10,14}$/.test(m.from) && /^[1-9]\d{10,14}$/.test(m.to) && m.to!==m.from &&
+    !messageTools.isHidden(m) && !!messageTools.whatsAppNotice(m);
+}
+
+function checkedWhatsAppCopy(original,page) {
+  if (!waitingWhatsApp(original) || page?.conversationId!==original.conversationId ||
+      !Array.isArray(page.messages) || page.messages.some(m=>m?.conversationId!==original.conversationId)) return;
+  const matched=page.messages.filter(m=>m.id===original.id);
+  if (matched.length!==1) return;
+  const [row]=matched;
+  if (["id","conversationId","from","to","direction","channel","sourceField","status","at"].some(k=>row[k]!==original[k]) ||
+      (original.replyToId && row.replyToId!==original.replyToId) ||
+      messageTools.isHidden(row) || row.revoked || row.hidden) return;
+  if (waitingWhatsApp(row)) {
+    const copy=page.whatsappLeadCopy;
+    if (copy?.id===row.id && typeof copy.text==="string" && copy.text.trim() && copy.text.length<=4096) {
+      return {lead:copy.text};
+    }
+    return;
+  }
+  const readable=["text","button","interactive"].includes(row.type) && typeof row.text==="string" && row.text.trim();
+  const media=["image","video","audio","sticker","document"].includes(row.type) && row.attachments?.[0]?.type===row.type;
+  if (!row.unsupportedInfo && (readable || media)) return {message:row};
+}
+
+function recheckWhatsApp(chat,meta,rows) {
+  if (chat.channel!=="whatsapp" || document.hidden || !meta.loaded || meta.waChecking) return;
+  const attempts=meta.waChecks ??= new Map();
+  const pending=rows.findLast(row=>waitingWhatsApp(row) && !row.waLeadCopy && !attempts.get(row.id)?.done);
+  if (!pending) return;
+  const {id,conversationId}=pending;
+  const session=remoteSession;
+  const current=()=>session===remoteSession && activeConversationId===conversationId &&
+    conversationMessageState.get(conversationId)===meta && getActiveView()==="crm" && !document.hidden &&
+    messageTools.history(conversationId).find(row=>row.id===id);
+  const attempt=attempts.get(id) || {count:0};
+  attempts.set(id,attempt);
+  meta.waChecking=true;
+  setTimeout(async()=>{
+    try {
+      const row=current();
+      if (!waitingWhatsApp(row)) return;
+      attempt.count++;
+      const page=await api("/api/inbox/context",{method:"POST",cache:"no-store",redirect:"error",
+        body:JSON.stringify({conversationId,messageId:id}),signal:AbortSignal.timeout(8000)});
+      const live=current();
+      if (!waitingWhatsApp(live)) return;
+      const found=checkedWhatsAppCopy(live,page);
+      attempt.done=!!found || attempt.count>=3 || Date.now()-Date.parse(row.at)>120000;
+      if (!found) return;
+      const update=found.message || {...live,waLeadCopy:found.lead};
+      state.messages=mergeRemoteRows(state.messages,[update],["at"]);
+      renderCrm();
+    } catch {
+      // A temporary read failure does not consume a message or mark it read.
+      attempt.done=attempt.count>=3;
+    } finally {
+      meta.waChecking=false;
+      if (current()) recheckWhatsApp(chat,meta,messageTools.history(conversationId));
+    }
+  },[2200,9000,30000][Math.min(attempt.count,2)]);
+}
+
 function scheduleConversationSearch() {
   clearTimeout(crmSearchTimer);
   const requestVersion = ++crmSearchRequestVersion;
@@ -3206,6 +3276,7 @@ function renderCrm({ listOnly = false } = {}) {
     return;
   }
 
+  recheckWhatsApp(active,messageLoad,liveHistory);
   const historyControl = messageLoad.error
     ? `<div class="thread-history-action" data-thread-key="history"><span>${escapeHtml(messageLoad.error)}</span><button class="secondary-button compact" data-retry-message-history type="button">Reintentar</button></div>`
     : history !== liveHistory ? inboxSearch.earlierControl()
@@ -3225,13 +3296,17 @@ function renderCrm({ listOnly = false } = {}) {
       const outbound = message.direction === "outbound";
       const notice = messageTools.whatsAppNotice(message);
       const showNotice = notice && !message.attachments?.length;
+      const detail=showNotice && waitingWhatsApp(message)
+        ? message.waLeadCopy ? "Copia del registro del anuncio · "+message.waLeadCopy
+          : "WhatsApp no compartió el contenido con el CRM. Revísalo en el teléfono de WhatsApp Business."
+        : notice;
       const receipt = outbound && !showNotice && ["sent", "delivered", "read"].includes(message.status)
         ? `<span class="message-receipt ${message.status === "read" ? "is-read" : ""}" aria-label="${{sent:"Enviado",delivered:"Entregado",read:"Leído"}[message.status]}">${crmIcon(message.status === "sent" ? "check" : "checks")}</span>` : "";
       const shippingFlow = outbound && message.channel === "whatsapp" && message.shippingFlow === true;
-      const contentKey = escapeHtml(JSON.stringify([message.text, notice, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
+      const contentKey = escapeHtml(JSON.stringify([message.text, detail, message.attachments?.map(({ ticket, ...a }) => a), message.direction, message.deliveryError, shippingFlow]));
       return `${divider}<div class="message-bubble ${outbound ? "outbound" : "inbound"}${showNotice ? " is-wa-notice" : ""}" data-thread-key="msg:${escapeHtml(message.id)}" data-content-key="${contentKey}">
         ${renderMessageAttachments(message.attachments, message)}
-        ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<span>${escapeHtml(notice)}</span></div>` : ""}
+        ${showNotice ? `<div class="wa-notice" role="note">${crmIcon("info")}<span dir="auto">${escapeHtml(detail)}</span></div>` : ""}
         ${notice ? "" : renderMessageBody(message)}
         ${shippingFlow ? '<span class="shipping-flow-cta">Completar datos</span>' : ""}
         ${outbound && message.status === "failed" ? `<p class="message-delivery-error" role="status">${escapeHtml(message.deliveryError?.message || "Meta no entregó este mensaje. El contenido se conserva.")}</p>` : ""}
@@ -3878,7 +3953,7 @@ function openShipping() {
   const phone = chat.channel === "whatsapp" ? chat.phone || chat.contactId :
     (chat.phone === chat.contactId ? "" : chat.phone);
   shippingPanel.open({
-    conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
+    server:API_BASE, conversationId:id, name:name !== chat.contactId && /\p{L}/u.test(name) ? name : "", role:accessRole,
     phone:phone || "", channel, identity:[channel,chat.businessAccountId,chat.contactId,chat.phone],
     messages:shippingMessages(id,channel),
     history:shippingHistory(id,channel),
@@ -4278,6 +4353,7 @@ function mergeRemoteRow(existing, incoming, dateFields = []) {
       merged.attachments = original.attachments || [];
       merged.type = original.type;
       if (!original.unsupportedInfo) delete merged.unsupportedInfo;
+      delete merged.waLeadCopy;
     }
   }
   // The form indicator is removed from the complete chat row when seen.

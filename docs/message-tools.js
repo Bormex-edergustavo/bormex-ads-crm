@@ -142,9 +142,12 @@ const messageTools = (() => {
     if (at && at === lastAt && (!id || removed.has(id))) return "Mensaje eliminado";
     // A summary can lag behind the message update. Never guess which
     // message was last in a same-second batch without an explicit ID.
-    if (last?.channel === "whatsapp" && chat.channel === "whatsapp" && isPlaceholder(chat.lastMessage) && Date.parse(last.at) === lastAt &&
+    const laggingNotice=chat.lastMessageId && last?.direction==="inbound" &&
+      chat.lastMessage==="WhatsApp aún no entregó el contenido.";
+    if (last?.channel === "whatsapp" && chat.channel === "whatsapp" && (isPlaceholder(chat.lastMessage) || laggingNotice) && Date.parse(last.at) === lastAt &&
         (chat.lastMessageId || !rows.some(row => row !== last && Date.parse(row.at) === lastAt))) {
       if (isRemoved(last.id)) return "Mensaje eliminado";
+      if (whatsAppNotice(last) && last.waLeadCopy) return "Copia del anuncio · "+last.waLeadCopy;
       return whatsAppNotice(last) ? messageActions.preview(last) : last.text || messageActions.preview(last);
     }
     return chat.lastMessage;

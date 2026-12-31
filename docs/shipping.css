@@ -422,3 +422,7 @@
 #shippingPane .ship-grid input[aria-invalid=true] { border: 1.5px solid #bd4527; background: #fff9f7; }
 #shippingPane .ship-grid input[aria-invalid=true]:focus { box-shadow: 0 0 0 3px #bd452724; }
 #shippingPane .ship-grid .ship-field-error { font-size: 12px; color: #9c351d; font-weight: 550; line-height: 1.35; }
+
+#shippingPane .ship-draft { display: grid; gap: 2px; line-height: 1.3; }
+#shippingPane .ship-draft button { justify-self: start; min-height: 28px; font-size: 12px; text-align: left; }
+#shippingPane .ship-draft + button { flex-shrink: 0; }

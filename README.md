@@ -294,8 +294,12 @@ Despues de completar Coexistence, ejecuta `POST /api/meta/coexistence/sync` desd
 ## Guías por conversación
 
 El camión del chat y **Guías de envío con Skydropx** en la ficha abren
-el mismo panel para WhatsApp, Messenger e Instagram. Los borradores son
-locales a la sesión. Las sugerencias de domicilio requieren selección del
+el mismo panel para WhatsApp, Messenger e Instagram. Cada captura se guarda automáticamente por chat
+y perfil en el navegador autorizado. Espera a ver **Borrador guardado en este
+navegador** antes de cerrar la pestaña. Al regresar, abre el mismo chat y
+entra en **Guías**. Si borras los datos del sitio perderás los borradores.
+Una captura pendiente de autorización permanece solo en la pestaña.
+Las sugerencias de domicilio requieren selección del
 operador. Verificar el nombre del destinatario, teléfono, domicilio, contenido
 y medidas antes de confirmar. La referencia de pedido es opcional.
 

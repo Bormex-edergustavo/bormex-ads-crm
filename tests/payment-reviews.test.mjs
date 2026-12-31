@@ -423,7 +423,7 @@ test("Revalidar el chat tras preparar comprobantes evita guardar un folio con co
   const ctx={form:{elements:[],reset(){}},choice:{open:false},$:()=>null,workspace:{hidden:false},role:"reviewer",
     selectedNote:first.get("note"),proofs:{files:()=>[first.get("proof"),new File(["otro"],"abono.pdf")]},
     kind:"sale",fileLimit:16*1024*1024,origin:{chatId:"chat-a",valid:()=>valid},adLookup:Promise.resolve("1122334455"),
-    epoch:1,uploading:false,requestId:"",uploadBatch:"",FormData,crypto,uploadStatus:text=>feedback.push(text),
+    epoch:1,uploading:false,requestId:"",uploadBatch:"",FormData,crypto,TextEncoder,uploadStatus:text=>feedback.push(text),
     request:async(path,{body})=>{
       posts.push({path,body});
       if(path==="/proof-uploads" && posts.length===1)valid=false;

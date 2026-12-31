@@ -1,5 +1,4 @@
-// Only the CRM session adapter knows the access code. Drafts live in this tab
-// and are keyed by chat and role. A quote always refers to one frozen draft.
+// Keep each capture separate from frozen quotes and payment state.
 window.BormexShipping = (() => {
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
@@ -793,6 +792,70 @@ window.BormexShipping = (() => {
       </section>`).join("") || `<p class="ship-card">${s.unverified ? "El resultado de la compra está pendiente de verificación." : "Todavía no hay guías en este chat."}</p>`}`;
   }
 
+  // Keep unfinished captures on this browser. Only open the store after
+  // the server has checked access. Neither the panel code nor any Skydropx
+  // secret participates in the draft. Use a non-exportable device key.
+  const draftPrefix = role => "bormex.guia.v1."+role+".";
+  const draftKeys = new Map();
+  async function deviceKey(role) {
+    const candidate=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+    return new Promise((resolve,reject)=>{
+      const db=indexedDB.open("bormex.guias.v1",1);
+      db.onupgradeneeded=()=>db.result.createObjectStore("keys");
+      db.onerror=db.onblocked=()=>reject(new Error("Sin acceso al almacenamiento"));
+      db.onsuccess=()=>{
+        const conn=db.result;
+        try {
+          const tx=conn.transaction("keys","readwrite");
+          const store=tx.objectStore("keys"), current=store.get(role);
+          current.onsuccess=()=>{ if (!current.result) store.add(candidate,role); };
+          tx.oncomplete=()=>resolve(current.result || candidate);
+          tx.onabort=()=>reject(tx.error);
+        } catch (e) { reject(e); }
+        finally { conn.close(); }
+      };
+    });
+  }
+
+  async function openDraftStore(role,scope) {
+    if (!draftKeys.has(role)) draftKeys.set(role,deviceKey(role).catch(e=>{draftKeys.delete(role);throw e;}));
+    const aad=new TextEncoder().encode(scope);
+    const [key,hash]=await Promise.all([draftKeys.get(role),crypto.subtle.digest("SHA-256",aad)]);
+    const name=draftPrefix(role)+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+    const params=iv=>({name:"AES-GCM",iv,additionalData:aad});
+    let previous=localStorage.getItem(name), change=0;
+    let saved;
+    if (previous) {
+      const bytes=Uint8Array.from(atob(previous),c=>c.charCodeAt(0));
+      const plain=await crypto.subtle.decrypt(params(bytes.slice(0,12)),key,bytes.slice(12));
+      saved=JSON.parse(new TextDecoder().decode(plain));
+      if (!saved?.draft?.to || !saved.draft.from || !saved.draft.parcel) throw new Error("Borrador incompleto");
+    }
+    return {
+      saved,
+      name,
+      async write(json) {
+        const revision=++change, iv=crypto.getRandomValues(new Uint8Array(12));
+        const sealed=await crypto.subtle.encrypt(params(iv),key,new TextEncoder().encode(json));
+        if (change!==revision) return;
+        // A stale tab must not replace edits or recreate a purchased package.
+        if (localStorage.getItem(name)!==previous) return "conflict";
+        const payload=btoa(String.fromCharCode(...iv,...new Uint8Array(sealed)));
+        localStorage.setItem(name,payload);
+        previous=payload;
+        return "saved";
+      },
+      remove() {
+        change++;
+        if (localStorage.getItem(name)!==previous) return false;
+        localStorage.removeItem(name);
+        previous=null;
+        return true;
+      },
+      cancel() { change++; }
+    };
+  }
+
   function create({api,download,share,print,syncRequest}) {
     const dialog = document.createElement("dialog");
     dialog.id = "shippingDialog";
@@ -811,6 +874,116 @@ window.BormexShipping = (() => {
     const buying = new Set();
     let session;
 
+    const saving=new Map();
+    const labels={
+      saving:"Guardando borrador…", saved:"Borrador guardado en este navegador",
+      restored:"Borrador recuperado", unavailable:"Sin guardar en este navegador",
+      pending:"Borrador solo en esta pestaña", conflict:"Otra pestaña cambió el borrador. Reabre Guías."
+    };
+    function draftStatus(s,status) {
+      s.draftStatus=status;
+      if (session!==s || s.view!=="new") return;
+      const label=$("[data-draft-status]");
+      if (!label) return;
+      label.textContent=labels[status] || "Envío nacional · México";
+      label.classList.toggle("ship-warn",["unavailable","conflict"].includes(status));
+      $("[data-ship=discard]").hidden=!(s.dirty || s.restored) || status==="conflict";
+    }
+    function saveCapture(s,pending) {
+      const source={draftQuoteId:s.draftQuoteId,addressAt:s.addressAt,verified:s.verified,reviewName:s.reviewName,
+        manualAddress:s.manualAddress,applied:s.applied,usedMessage:s.usedMessage,
+        customerForm:s.applied ? s.customerForm : null};
+      const record={draft:s.draft,pending,source};
+      const json=JSON.stringify(record);
+      draftsText.set(s.draft,pending);
+      draftSources.set(s.draft,source);
+      if (s.lastCapture===json || s.draftStatus==="conflict") return;
+      s.lastCapture=json;
+      drafts.delete(s.key);
+      drafts.set(s.key,s.draft);
+      if (drafts.size>30) drafts.delete(drafts.keys().next().value);
+      if (s.overview?.activation) {
+        pendingDrafts.add(s.draft);
+        return draftStatus(s,"pending");
+      }
+      if (!s.store) return draftStatus(s,"unavailable");
+      draftStatus(s,"saving");
+      const job=s.store.write(json).then(status=>{
+        if (!status || s.lastCapture!==json) return;
+        if (status==="conflict" || drafts.get(s.key)===record.draft) drafts.delete(s.key);
+        draftStatus(s,status);
+      }).catch(()=>{
+        if (s.lastCapture===json) {
+          s.lastCapture=null;
+          draftStatus(s,"unavailable");
+        }
+      }).finally(()=>{ if (saving.get(s.key)===job) saving.delete(s.key); });
+      saving.set(s.key,job);
+    }
+    function changedDraft(s) {
+      s.draftQuoteId=null;
+      s.dirty=true;
+      // A catalog choice and a pasted address update several controls in
+      // one event. Snapshot them together, before the next user action.
+      if (s.scheduled) return;
+      s.scheduled=true;
+      queueMicrotask(()=>{
+        s.scheduled=false;
+        if (session===s && s.dirty && s.view==="new") readDraft(s);
+      });
+    }
+    function forgetDraft(s) {
+      drafts.delete(s.key);
+      s.lastCapture=null;
+      s.draftStatus="";
+      try { return s.store?.remove()!==false; }
+      catch { return false; }
+    }
+    function revokeDraftAccess(s) {
+      s.store?.cancel();
+      s.store=null;
+      s.lastCapture=null;
+      s.draftStatus="";
+      // Device access was withdrawn. Do not expose old captures if the
+      // owner later registers this browser again.
+      try {
+        const prefix=draftPrefix(s.role);
+        for (const name of Object.keys(localStorage)) if (name.startsWith(prefix)) localStorage.removeItem(name);
+      } catch { /* Server authorization is still required on every open. */ }
+    }
+    async function restoreDraft(s,data) {
+      if (s!==session || s.store || data?.activation || typeof data?.configured!=="boolean" ||
+          !Array.isArray(data.shipments) || buying.has(s.key)) return;
+      try {
+        await saving.get(s.key);
+        if (s!==session) return;
+        const store=await openDraftStore(s.role,s.key);
+        if (s!==session) return;
+        s.store=store;
+        if (s.draft || !store.saved) return;
+        const {draft,pending,source}=store.saved;
+        if (source.draftQuoteId && data.shipments.some(row=>row.id===source.draftQuoteId && row.status!=="failed")) {
+          store.remove();
+          return;
+        }
+        s.draft=draft;
+        s.restored=true;
+        Object.assign(s,source);
+        draftsText.set(draft,pending || {});
+        s.lastCapture=JSON.stringify(store.saved);
+        s.draftStatus="restored";
+      } catch {
+        if (s===session) s.draftStatus="unavailable";
+      }
+    }
+    window.addEventListener?.("storage",event=>{
+      const s=session;
+      if (!s?.store || (event.key!==null && event.key!==s.store.name)) return;
+      s.store.cancel();
+      drafts.delete(s.key);
+      draftStatus(s,"conflict");
+    });
+
     function readDraft(s) {
       const form = $("#shippingDraft");
       if (!form || s !== session) return;
@@ -826,14 +999,8 @@ window.BormexShipping = (() => {
         if (!parcel[key]) pending[key] = controller.text();
       }
       s.draft = {from:group("from",addressKeys),to:group("to",addressKeys),parcel,folio:form.elements.folio.value.trim()};
-      if (s.dirty) {
-        if (s.overview?.activation) pendingDrafts.add(s.draft);
-        draftsText.set(s.draft,pending);
-        draftSources.set(s.draft,{addressAt:s.addressAt,verified:s.verified,reviewName:s.reviewName,applied:s.applied,customerForm:s.applied ? s.customerForm : null});
-        drafts.delete(s.key);
-        drafts.set(s.key,s.draft);
-        if (drafts.size > 30) drafts.delete(drafts.keys().next().value);
-      }
+      if (s.dirty) saveCapture(s,pending);
+      else draftsText.set(s.draft,pending);
     }
 
     function close() {
@@ -868,7 +1035,8 @@ window.BormexShipping = (() => {
         view === "review" ? review(s) : view === "history" ? history(s) :
         view === "devices" ? devices(s) :
         view === "error" ? '<button type="button" data-ship="retry">Volver a consultar</button>' : "";
-      const footer = view === "new" ? `<span>Envío nacional · México</span><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
+      const footer = view === "new" ? `<div class="ship-draft"><span data-draft-status aria-live="polite"></span>
+          <button type="button" class="ship-text" data-ship="discard" hidden>Descartar borrador</button></div><button form="shippingDraft" type="submit" class="ship-primary" data-ship="quote" ${s.overview.configured ? "" : "disabled"}>Cotizar envío</button>` :
         view === "rates" ? `<button type="button" data-ship="back">Editar datos</button>
           ${s.quote.quoteId ? `<button type="button" class="ship-primary" data-ship="share" ${!s.quote.options.length || oldProposal(s.quote) || expired(s.quote) ? "disabled" : ""}>${parts.length > 1 ? "Ver "+parts.length+" mensajes" : "Pasar al chat ("+s.quote.options.length+")"}</button>` : ""}` :
         view === "parts" ? '<button type="button" data-ship="rates">Volver a tarifas</button>' :
@@ -909,10 +1077,14 @@ window.BormexShipping = (() => {
         else describeParcel(s);
       }
       if (view === "new") {
+        draftStatus(s,s.draftStatus);
         chat.locate(s);
         const form=$("#shippingDraft");
         s.postal=Object.fromEntries(["from","to"].map(key=>[key,postalFields(form,key,()=>session===s && form.isConnected,
-          key==="to" ? ()=>refreshFormReview(s) : null,()=>key==="to" && appliedForm(s))]));
+          ()=>{
+            if (key==="to") refreshFormReview(s);
+            if (s.dirty) changedDraft(s);
+          },()=>key==="to" && appliedForm(s))]));
         refreshFormReview(s);
         watchForm(s);
         const pending = draftsText.get(s.draft) || {};
@@ -922,7 +1094,7 @@ window.BormexShipping = (() => {
             esc,search:s.search,initial:s.draft.parcel[key],pending:pending[key],enabled:s.overview.configured,
             valid:()=>session===s && s.view==="new" && !s.busy,
             dirty:()=>{
-              s.dirty=true;
+              changedDraft(s);
               if (s.catalogError===key) { s.catalogError=null; feedback(); }
             }
           });
@@ -1180,7 +1352,12 @@ window.BormexShipping = (() => {
     }
     function load(s,view) {
       const wasBuying = buying.has(s.key);
-      return run(s,"Consultando guías…",() => s.api("overview"), data => {
+      if (s.view==="new") readDraft(s);
+      return run(s,"Consultando guías…",async () => {
+        const data=await s.api("overview");
+        await restoreDraft(s,data);
+        return data;
+      }, data => {
         if (typeof data?.configured !== "boolean" || !Array.isArray(data.shipments) ||
             (data.quotes != null && !Array.isArray(data.quotes))) {
           throw new Error("El CRM no devolvió los datos de Guías. Vuelve a consultar.");
@@ -1189,6 +1366,9 @@ window.BormexShipping = (() => {
         if (data.form || data.activation) syncRequest?.(s.conversationId,data.form?.pending?.id);
         data.quotes ||= [];
         if (data.activation) {
+          revokeDraftAccess(s);
+          if (pendingDrafts.has(s.draft)) s.draftStatus="pending";
+          s.beforeResume=null;
           view = "new";
           s.quote = s.rate = null;
           s.origins = [];
@@ -1198,7 +1378,9 @@ window.BormexShipping = (() => {
           for (const [key,draft] of drafts) if (!pendingDrafts.has(draft)) drafts.delete(key);
           if (!pendingDrafts.has(s.draft)) {
             s.draft = null;
-            s.applied=s.customerForm=null;
+            s.applied=s.customerForm=s.reviewName=s.verified=s.addressAt=null;
+            s.usedMessage="";
+            s.manualAddress=s.fromQuote=false;
             s.restored = s.dirty = s.autoFilled = false;
           }
         }
@@ -1213,6 +1395,12 @@ window.BormexShipping = (() => {
             from:address(data.origin),parcel:{packageType:"4G"},folio:""};
           const latest=freshest(s);
           if (latest) fillForm(s,latest);
+        }
+        if (s.dirty && !data.activation && s.draft && !s.lastCapture && s.draftStatus!=="conflict" && !s.quote) {
+          if (pendingDrafts.has(s.draft) && data.origin && !Object.values(s.draft.from).some(Boolean)) {
+            s.draft.from=address(data.origin);
+          }
+          saveCapture(s,draftsText.get(s.draft) || {});
         }
         const pending = wasBuying || buying.has(s.key);
         s.unverified = pending;
@@ -1250,6 +1438,8 @@ window.BormexShipping = (() => {
           return;
         }
         if (typeof data?.configured !== "boolean" || !Array.isArray(data.shipments)) throw new Error();
+        await restoreDraft(s,data);
+        if (!valid()) return;
         const current = document.activeElement;
         const input = current?.closest("#shippingDraft") ? current.name : "";
         const pos = input ? current.selectionStart : null;
@@ -1264,7 +1454,9 @@ window.BormexShipping = (() => {
         }
         const latest=freshest(s);
         if (latest) fillForm(s,latest);
+        s.lastCapture=null;
         render(s,"new","Equipo autorizado. Ya puedes consultar las guías de Ventas.");
+        if (s.dirty) changedDraft(s);
         const next = input && $("#shippingDraft").elements[input];
         if (next) {
           next.focus({preventScroll:true});
@@ -1310,11 +1502,13 @@ window.BormexShipping = (() => {
       close();
       if (!context?.conversationId) return;
       const {conversationId,name,role} = context;
-      const key = JSON.stringify([role,conversationId,context.identity]);
+      const key = JSON.stringify([context.server,role,context.channel,conversationId,context.identity]);
+      const memory=drafts.get(key);
       const s = session = {
         key, conversationId, role, contact:{name,phone:phone(context.phone)},
-        draft:drafts.get(key), restored:drafts.has(key), channel:context.channel,
-        ...draftSources.get(drafts.get(key)),
+        draft:memory, restored:!!memory, dirty:!!memory, channel:context.channel,
+        draftStatus:memory ? pendingDrafts.has(memory) ? "pending" : "restored" : "",
+        ...draftSources.get(memory),
         api:(action,fields) => api(action,{...fields,conversationId})
       };
       s.search = catalog.source(s.api);
@@ -1425,7 +1619,7 @@ window.BormexShipping = (() => {
         input.value = a[k];
         input.setCustomValidity("");
       }
-      session.dirty = true;
+      changedDraft(session);
       session.postal[group]();
       const invalid=group==="to" && refreshFormReview(session);
       if (!focus) return;
@@ -1508,7 +1702,7 @@ window.BormexShipping = (() => {
         name.value=corrected.name;
         name.setCustomValidity("");
         form.elements["to.company"].value=corrected.company;
-        s.dirty=true;
+        changedDraft(s);
         s.reviewName=corrected.name;
         $("[data-ship-name-review]").hidden=false;
         $("[data-ship-name-signs]").hidden=!/[.·]/.test(name.value);
@@ -1558,6 +1752,10 @@ window.BormexShipping = (() => {
       run(s,"Buscando tarifas en Skydropx…",() => s.api("quote",{draft:{...s.draft,parcel}}), data => {
         if (data.quoteId && s.applied) markSeen(s,s.applied);
         setQuote(s,data);
+        if (data.quoteId) {
+          s.draftQuoteId=data.quoteId;
+          saveCapture(s,{});
+        }
         render(s,"rates");
       });
     }
@@ -1677,7 +1875,7 @@ window.BormexShipping = (() => {
               !["buying","pending","ready","failed","uncertain"].includes(item.status)) {
             return blockPurchase(s,"No se pudo verificar la guía de esta cotización. Revisa el Historial antes de pagar.");
           }
-          drafts.delete(s.key);
+          if (!separateCapture(s,quoteId)) forgetDraft(s);
           return showShipment(s,quoteId,item,item.status==="ready" && item.hasLabel && s.channel!=="instagram" ?
             "Esta guía ya está comprada. Pulsa «Enviar guía» para preparar el PDF en el chat." :
             "Esta cotización ya está en el Historial. Revisa el estado de la guía.");
@@ -1707,15 +1905,27 @@ window.BormexShipping = (() => {
       }, message=>blockPurchase(s,message+" Si ya pagaste, busca la guía en Historial."));
     }
 
+    // A resumed quote may belong to an earlier order in the same chat.
+    // Its purchase must never discard the new order, even on failure.
+    function separateCapture(s,quoteId) {
+      const previous=s.beforeResume;
+      return !!previous && (previous.dirty || previous.restored) && previous.draftQuoteId!==quoteId;
+    }
     function showShipment(s,quoteId,shipment,notice="") {
       s.quote = s.rate = null;
-      s.beforeResume=null;
+      const unrelated=separateCapture(s,quoteId);
+      if (!unrelated) s.beforeResume=null;
       s.fromQuote=false;
       s.overview.quotes = s.overview.quotes.filter(q => q.quoteId !== quoteId);
       s.autoFilled = false;
       s.overview.shipments = [shipment,...s.overview.shipments.filter(item => item.id !== shipment.id)];
-      if (shipment.status === "failed") {
-        drafts.set(s.key,s.draft);
+      if (unrelated) {
+        Object.assign(s,s.beforeResume);
+        s.beforeResume=null;
+      } else if (shipment.status === "failed") {
+        s.draftQuoteId=null;
+        s.dirty=true;
+        saveCapture(s,{});
       } else {
         s.overview.origin = s.draft.from;
         s.overview.recipient = s.draft.to;
@@ -1737,7 +1947,11 @@ window.BormexShipping = (() => {
       buying.add(s.key);
       // Even if the dialog closes before a response, never offer the same
       // package as a fresh draft unless the provider rejected it explicitly.
-      drafts.delete(s.key);
+      const unrelated=separateCapture(s,quoteId);
+      if (!unrelated && !forgetDraft(s)) {
+        buying.delete(s.key);
+        return feedback("El borrador cambió o no se pudo retirar. Vuelve a abrir Guías y revisa el historial antes de comprar.",true);
+      }
       clearTimeout(s.balanceTimer);
       s.balance=null;
       s.quote = s.rate = null;
@@ -1752,13 +1966,20 @@ window.BormexShipping = (() => {
         if (error?.beforePurchase===true && [402,403,412,503].includes(error.status)) {
           s.quote=check.quote;
           s.rate=check.rate;
+          if (!unrelated) {
+            s.dirty=true;
+            saveCapture(s,{});
+          }
           blockPurchase(s,message);
           feedback("La compra no se inició. Consulta el saldo antes de volver a confirmar.",true);
           return;
         }
         s.unverified = true;
-        s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
-        s.dirty = s.restored = false;
+        if (!unrelated) {
+          s.beforeResume=null;
+          s.draft = {from:s.draft.from,to:s.draft.to,parcel:{packageType:"4G"},folio:""};
+          s.dirty = s.restored = false;
+        }
         render(s,"history",message + " Recarga el historial y verifica el envío en Skydropx antes de comprar otra guía.",true);
       });
     }
@@ -1822,7 +2043,7 @@ window.BormexShipping = (() => {
         $("#shippingDraft").elements["parcel.declaredValue"].disabled=!field.checked;
       }
       if (field.name.endsWith(".street")) $("#shippingDraft").elements[field.name.replace(".street",".interior")].setCustomValidity("");
-      session.dirty = true;
+      changedDraft(session);
       if (field.name.startsWith("to.")) {
         session.manualAddress=true;
         $("[data-destination-note]").textContent="Domicilio editado en esta guía. Revísalo antes de cotizar.";
@@ -1878,7 +2099,7 @@ window.BormexShipping = (() => {
           if (s.view!=="new" || !needsReview(s)) return;
           if (!$("#shippingDraft").elements["to.street"].value.trim()) return feedback("Escribe el domicilio actualizado antes de confirmarlo.",true);
           s.verified=s.correction.id;
-          s.dirty=true;
+          changedDraft(s);
           showCorrection(s);
           $("[data-destination-note]").textContent="Domicilio revisado tras la corrección del cliente.";
           return feedback("Domicilio revisado. Puedes cotizar.");
@@ -1891,6 +2112,14 @@ window.BormexShipping = (() => {
           markSeen(s,latest.id);
           return;
         }
+        case "discard":
+          if (s.view!=="new" || !window.confirm("¿Descartar la captura de este chat? Se conservarán los formularios, las cotizaciones y los envíos.")) return;
+          if (!forgetDraft(s)) return feedback("El borrador cambió o no se pudo descartar. Vuelve a abrir Guías.",true);
+          s.dirty=s.restored=s.autoFilled=s.manualAddress=s.fromQuote=false;
+          s.applied=s.customerForm=s.reviewName=s.verified=s.addressAt=s.beforeResume=null;
+          s.usedMessage="";
+          s.draft={from:address(s.overview.origin),to:address(s.contact),parcel:{packageType:"4G"},folio:""};
+          return render(s,"new","Borrador descartado. Puedes capturar un nuevo envío.");
         case "check-device": return checkDevice(s);
         case "devices":
         case "grant-buy":
@@ -1919,7 +2148,7 @@ window.BormexShipping = (() => {
         case "resume":
           if (!s.overview.quotes[i] || buying.has(s.key)) return;
           readDraft(s);
-          s.beforeResume ||= {draft:s.draft, applied:s.applied, customerForm:s.customerForm, autoFilled:s.autoFilled,
+          s.beforeResume ||= {draft:s.draft, draftQuoteId:s.draftQuoteId, applied:s.applied, customerForm:s.customerForm, autoFilled:s.autoFilled,
             usedMessage:s.usedMessage, restored:s.restored, dirty:s.dirty, fromQuote:s.fromQuote,
             manualAddress:s.manualAddress, addressAt:s.addressAt, verified:s.verified};
           s.applied=s.customerForm=null;
@@ -1929,10 +2158,11 @@ window.BormexShipping = (() => {
           s.verified=null;
           s.addressAt=s.overview.quotes[i].createdAt;
           setQuote(s,s.overview.quotes[i]);
+          s.draftQuoteId=s.quote.quoteId;
           if (recipientFromLabel(s.draft.to)) {
             // A saved quote is immutable. Reopen its data for a fresh quote.
             s.quote=s.rate=null;
-            s.dirty=true;
+            changedDraft(s);
             s.autoFilled=false;
             return render(s,"new","Revisa el nombre completo y vuelve a cotizar.");
           }
@@ -1949,7 +2179,8 @@ window.BormexShipping = (() => {
           s.fromQuote=false;
           s.beforeResume=null;
           s.autoFilled = false;
-          s.restored = s.dirty = true;
+          s.restored = true;
+          changedDraft(s);
           return render(s,"new","Revisa los datos antes de volver a cotizar.");
         case "reload": return load(s,"history");
         case "new":

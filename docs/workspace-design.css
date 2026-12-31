@@ -413,8 +413,9 @@ body[data-view="reviews"] .topbar-actions .secondary-button:hover { color: var(-
 }
 #crmView .message-bubble.is-wa-notice .message-meta { flex:none; margin:0; font-size:11px; }
 #crmView .wa-notice {
-  display: flex; align-items: flex-start; gap: 8px; max-width: 345px; font-size: 13px; line-height: 1.42;
+  display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 345px; font-size: 13px; line-height: 1.42;
 }
+#crmView .wa-notice span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 #crmView .wa-notice svg { flex: 0 0 18px; height: 18px; color: var(--bx-tint); }
 #crmView .message-bubble:has(+ .inbound).inbound { border-bottom-left-radius: 10px; }
 #crmView .message-bubble:has(+ .outbound).outbound { border-bottom-right-radius: 10px; }
